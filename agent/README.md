@@ -55,11 +55,17 @@ Du plus simple au plus solide :
    Le pire possible devient « des branches poussées sur ce projet », au lieu de « tout ce que ta clé SSH ouvre ».
 3. **Faire tourner Claude ailleurs que sous ton compte**, avec le réglage `sandbox` : une commande placée devant `claude`, où `{repo}` est remplacé par le chemin du dépôt. Par exemple un conteneur qui ne voit que le clone :
    ```json
-   "sandbox": ["docker", "run", "--rm", "-v", "{repo}:/work", "-w", "/work", "-e", "ANTHROPIC_API_KEY", "todoom-agent"]
+   "sandbox": ["docker", "run", "--rm", "-v", "{repo}:/work",
+               "-v", "{repo}/.git/config:/work/.git/config:ro",
+               "-v", "{repo}/.git/hooks:/work/.git/hooks:ro",
+               "-v", "{repo}/.git/info:/work/.git/info:ro",
+               "-w", "/work", "-e", "ANTHROPIC_API_KEY", "todoom-agent"]
    ```
    où `todoom-agent` est une image contenant Go et Claude Code. Cet exemple est à adapter, il n'a pas été testé tel quel. Un compte Windows dédié est l'autre option, mais il ne voit pas ton Google Drive : seul l'appel à Claude doit y tourner, pas l'agent qui lit le tableau.
 
-   Le conteneur voit aussi `.git` : un hook ou une ligne de `.git/config` (`core.fsmonitor`, `core.sshCommand`…) écrits depuis le bac à sable s'exécuteraient sur ton ordinateur au git suivant de l'agent. Avec `sandbox`, l'agent relit donc `.git/config`, `.git/hooks` et `.git/info` après Claude, sans lancer git : s'ils ont changé, il ne pousse rien, l'écrit sur la carte et s'arrête, le temps que tu vérifies.
+   Le conteneur voit aussi `.git` : un hook ou une ligne de `.git/config` (`core.fsmonitor`, `core.sshCommand`…) écrits depuis le bac à sable s'exécuteraient sur ton ordinateur au git suivant de l'agent. D'où les trois montages en lecture seule de l'exemple : `config`, `hooks` et `info`, ce qui fait tourner des commandes. Le reste de `.git` reste inscriptible, car Claude committe depuis le bac à sable (monter tout `.git` en lecture seule l'en empêcherait). Un dépôt avec des sous-modules ajoute de même `.git/modules`.
+
+   En plus, avec `sandbox`, l'agent relit ces fichiers sans lancer git : avant le premier appel à Claude (qui choisit déjà le nom de la branche), puis après chaque appel. Il compare leur contenu, leur mode (un hook rendu exécutable), les liens, ceux des sous-modules (`.git/modules`) et l'entrée `.git` du dépôt (remplacée par un fichier `gitdir: …`, elle enverrait git ailleurs). Si quelque chose a changé, il ne lance plus git, ne pousse rien, l'écrit sur la carte et s'arrête, le temps que tu vérifies. Les branches et commits écrits dans `.git` ne sont pas surveillés : ils ne font rien tourner, et l'agent ne pousse que la branche du ticket.
 
 Quoi qu'il arrive, l'agent ne suit que des identifiants de carte de la forme de ceux de Todoom, égaux au nom de leur fichier (un `../` mènerait hors du dossier), et ne reprend une branche citée dans un commentaire (« Branche : … ») que si elle a la forme des siennes (`feature/…`, `bugfix/…`) : jamais `develop`, une branche de release ou la branche de base. Sous Windows, l'agent SSH et le gestionnaire d'identifiants git restent joignables sans variable d'environnement : seul `sandbox` ou un jeton limité (point 2) les met hors de portée.
 

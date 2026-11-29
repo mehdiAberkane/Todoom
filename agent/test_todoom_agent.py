@@ -135,6 +135,85 @@ class SyncedFolderTest(unittest.TestCase):
                 self.assertTrue(agent.git_setup_changed(before))
 
 
+    def make_git_dir(self, tmp):
+        git_dir = Path(tmp) / ".git"
+        (git_dir / "hooks").mkdir(parents=True)
+        (git_dir / "config").write_text("[core]\n")
+        (git_dir / "hooks" / "pre-push").write_text("#!/bin/sh\n")
+        return git_dir
+
+    @unittest.skipIf(os.name == "nt", "no executable bit on Windows")
+    def test_making_a_hook_executable_is_a_change(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = self.make_git_dir(tmp)
+            with mock.patch.object(agent, "git", return_value=str(git_dir)):
+                before = agent.git_setup()
+            (git_dir / "hooks" / "pre-push").chmod(0o755)
+            self.assertTrue(agent.git_setup_changed(before))
+
+    def test_a_submodule_config_or_hook_is_watched_too(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = self.make_git_dir(tmp)
+            sub = git_dir / "modules" / "lib" / "inner"
+            (sub / "hooks").mkdir(parents=True)
+            (sub / "config").write_text("[core]\n")
+            with mock.patch.object(agent, "git", return_value=str(git_dir)):
+                before = agent.git_setup()
+            self.assertFalse(agent.git_setup_changed(before))
+            (sub / "config").write_text("[core]\n\tfsmonitor = touch planted\n")
+            self.assertTrue(agent.git_setup_changed(before))
+            (sub / "config").write_text("[core]\n")
+            (sub / "hooks" / "post-checkout").write_text("touch planted\n")
+            self.assertTrue(agent.git_setup_changed(before))
+
+    def test_the_repository_git_dir_replaced_by_a_gitdir_file_is_a_change(self):
+        import shutil, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = self.make_git_dir(tmp)
+            with mock.patch.object(agent, "REPO", Path(tmp)):
+                with mock.patch.object(agent, "git", return_value=str(git_dir)):
+                    before = agent.git_setup()
+                self.assertFalse(agent.git_setup_changed(before))
+                # Same setup files kept elsewhere, and .git now a file sending git to another folder.
+                shutil.copytree(git_dir, Path(tmp) / "kept")
+                shutil.rmtree(git_dir)
+                (Path(tmp) / ".git").write_text("gitdir: elsewhere\n")
+                self.assertTrue(agent.git_setup_changed(before))
+
+    def test_a_hook_replaced_by_a_link_is_a_change(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = self.make_git_dir(tmp)
+            target = Path(tmp) / "elsewhere"
+            target.write_text("#!/bin/sh\n")
+            with mock.patch.object(agent, "git", return_value=str(git_dir)):
+                before = agent.git_setup()
+            (git_dir / "hooks" / "pre-push").unlink()
+            try:
+                (git_dir / "hooks" / "pre-push").symlink_to(target)
+            except OSError:
+                self.skipTest("creating a link needs rights here")
+            self.assertTrue(agent.git_setup_changed(before))
+
+    def test_the_setup_is_taken_before_naming_the_branch_and_checked_before_switching(self):
+        calls = []
+        card = {"id": "abc123", "title": "t", "description": "", "checklist": []}
+        setup = {"dir": Path("x"), "files": {}}
+
+        def git(*args, **kwargs):
+            calls.append(("git",) + args)
+            return ""
+
+        with mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
+            with self.assertRaises(SystemExit):
+                agent.process(Path("c.json"), card, {})
+        order = [c for c in calls if isinstance(c, str)]
+        self.assertEqual(order, ["setup", "update", "branch", "check"])
+        self.assertNotIn(("git", "switch"), [c[:2] for c in calls if isinstance(c, tuple)])
+
+
 class ForgeTest(unittest.TestCase):
     def test_the_forge_is_read_from_the_remote_host_not_from_anywhere_in_its_address(self):
         for url, host in [("git@github.com:me/r.git", "github.com"), ("https://github.com/me/r", "github.com"),

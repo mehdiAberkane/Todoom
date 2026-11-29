@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import socket
 import subprocess
 import sys
@@ -469,16 +470,48 @@ def git_setup():
     With SANDBOX, ticket code can write the repository, .git included when it is
     mounted. A hook or a config entry (core.fsmonitor, core.sshCommand…) planted
     there would run on this computer at the agent's next git command, outside the
-    sandbox: process() compares this before and after Claude, and stops if it changed.
+    sandbox: process() takes this before the first sandboxed call, compares it
+    after each one, and stops if it changed.
     """
     git_dir = Path(git("rev-parse", "--absolute-git-dir"))
     return {"dir": git_dir, "files": read_setup(git_dir)}
 
 
+def setup_files(git_dir):
+    """config, hooks and info of the repository and of its submodules (.git/modules/…)."""
+    dirs = [git_dir]
+    modules = git_dir / "modules"
+    if modules.is_dir() and not modules.is_symlink():
+        dirs += [p.parent for p in modules.rglob("config")]
+    files = []
+    for d in dirs:
+        files += [d / "config", *(d / "hooks").glob("*"), *(d / "info").glob("*")]
+    return files
+
+
+def read_entry(p):
+    """What git would run from p: its content, its mode (an executable bit), or where a link points.
+
+    Read without following a link, and without running git (git would run a planted fsmonitor).
+    """
+    try:
+        st = p.lstat()
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        return ("link", os.readlink(p))
+    if stat.S_ISREG(st.st_mode):
+        return ("file", stat.S_IMODE(st.st_mode), p.read_bytes())
+    return None
+
+
 def read_setup(git_dir):
-    """The files themselves, read without running git (git would run a planted fsmonitor)."""
-    files = [git_dir / "config", *(git_dir / "hooks").glob("*"), *(git_dir / "info").glob("*")]
-    return {str(p): p.read_bytes() for p in files if p.is_file()}
+    """The setup files, plus the repository's own .git entry: a .git file (« gitdir: … ») sends git elsewhere."""
+    entries = {str(p): read_entry(p) for p in setup_files(git_dir)}
+    entries = {k: v for k, v in entries.items() if v is not None}
+    if REPO is not None:
+        entries[".git"] = read_entry(Path(REPO) / ".git") or ("dir",)
+    return entries
 
 
 def git_setup_changed(before):
@@ -565,12 +598,16 @@ def process(card_path, card, cols):
     branch, commits, dirty, mr_url = "", "", "", None
     setup = None
     try:
+        # Before the first sandboxed call: naming the branch already runs Claude there.
+        setup = git_setup() if SANDBOX else None
         update_base()
         branch = branch_for(card)
+        # Checked before the next git command on this computer (switch runs hooks).
+        if setup is not None and git_setup_changed(setup):
+            stop_on_changed_setup(card_path, card, cols)
         log.info("ticket « %s » -> branche %s", title, branch)
         # A failed ticket sent back to En cours resumes on its existing branch.
         git("switch", *([branch] if git("branch", "--list", branch) else ["-c", branch]))
-        setup = git_setup() if SANDBOX else None
         ok, summary = run_claude(card, branch)
     except subprocess.TimeoutExpired:
         ok, summary = False, f"Arrêté après {TICKET_TIMEOUT // 60} minutes."
