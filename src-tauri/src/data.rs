@@ -341,6 +341,9 @@ pub(crate) fn load_files(
     }
 
     let cached = cache.lock().unwrap();
+    // Counted on `todo` itself: the cache may have been emptied meanwhile (another
+    // folder, a snapshot restored), so more files can be pending than were to read.
+    let read_now = todo.iter().filter(|l| is_fresh(l, &cached)).count();
     let (mut files, mut pending) = (Vec::new(), Vec::new());
     for l in &listed {
         match cached.get(&l.path) {
@@ -361,7 +364,7 @@ pub(crate) fn load_files(
         log::info!(
             "chargement : {} fichiers en {ms} ms ({} lus, {} depuis le cache, {} en attente)",
             listed.len(),
-            todo.len() - pending.len(),
+            read_now,
             listed.len() - todo.len(),
             pending.len()
         );
@@ -492,6 +495,27 @@ pub(crate) fn logged<T>(what: String, result: Result<T, String>) -> Result<T, St
     result
 }
 
+/// What the cache holds for `target`, or under it, is dropped once it is written
+/// or removed: the next load reads it again. Its size and date alone could stay
+/// the same (same length, within the time step of a virtual drive).
+pub(crate) fn forget_cached(cache: &FileCache, target: &Path) {
+    cache.lock().unwrap().retain(|p, _| !p.starts_with(target));
+}
+
+/// Writes a data file the interface asked for, and drops what the cache had of it.
+pub(crate) fn write_data(cache: &FileCache, target: &Path, content: &str) -> Result<(), String> {
+    let written = write_atomic(target, content);
+    forget_cached(cache, target);
+    written
+}
+
+/// Removes a data file or folder, and what the cache had of it.
+pub(crate) fn remove_data(cache: &FileCache, target: &Path) -> Result<(), String> {
+    let removed = remove_target(target);
+    forget_cached(cache, target);
+    removed
+}
+
 #[tauri::command]
 pub(crate) async fn write_file(
     app: AppHandle,
@@ -510,7 +534,7 @@ pub(crate) async fn write_file(
         let root = data_root(&state)?;
         let target = prepare_write(&root, &path)?;
         remember(&state, &root, &target, false);
-        write_atomic(&target, &content)
+        write_data(&state.files, &target, &content)
     })
     .await;
     logged(what, result)
@@ -524,7 +548,7 @@ pub(crate) async fn remove_path(app: AppHandle, path: String) -> Result<(), Stri
         let root = data_root(&state)?;
         let target = prepare_remove(&root, &path)?;
         remember(&state, &root, &target, true);
-        remove_target(&target)
+        remove_data(&state.files, &target)
     })
     .await;
     logged(what, result)
@@ -583,6 +607,78 @@ mod tests {
             .collect();
         files.sort();
         files
+    }
+
+    #[test]
+    fn a_cache_emptied_during_a_load_does_not_break_the_count() {
+        // As in the app: the counts are only computed when the summary is logged.
+        log::set_max_level(log::LevelFilter::Info);
+        let root = std::env::temp_dir().join(format!("todoom-emptied-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let cards = root.join("boards/b1/cards");
+        fs::create_dir_all(&cards).unwrap();
+        fs::write(root.join("boards/b1/board.json"), "board").unwrap();
+        for i in 0..5 {
+            fs::write(cards.join(format!("c{i}.json")), "card").unwrap();
+        }
+        let (cache, reading): (FileCache, Arc<Mutex<HashSet<PathBuf>>>) = Default::default();
+        let deadline = Duration::from_millis(300);
+        assert_eq!(
+            load_files(&root, &cache, &reading, deadline, slow_read)
+                .files
+                .len(),
+            6
+        );
+
+        // One file to read, slowly; meanwhile the cache is emptied (another folder chosen).
+        fs::write(cards.join("slow.json"), "s").unwrap();
+        let emptier = {
+            let cache = cache.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                cache.lock().unwrap().clear();
+            })
+        };
+        // More pending (7) than there were to read (1): answers without panicking.
+        let loaded = load_files(&root, &cache, &reading, deadline, slow_read);
+        emptier.join().unwrap();
+        assert_eq!(loaded.pending.len(), 7);
+        thread::sleep(Duration::from_millis(700));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn what_the_app_writes_or_removes_is_read_again() {
+        let root = std::env::temp_dir().join(format!("todoom-forget-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        let card = root.join("boards/b1/cards/c1.json");
+        fs::write(&card, r#"{"id":"c1","t":"a"}"#).unwrap();
+        let cache: FileCache = Default::default();
+        load(&root, &cache);
+        let modified = fs::metadata(&card).unwrap().modified().unwrap();
+
+        // Same length, and the same date as before (a drive's time step): only
+        // dropping the cache shows the new content.
+        let target = prepare_write(&root, "boards/b1/cards/c1.json").unwrap();
+        write_data(&cache, &target, r#"{"id":"c1","t":"b"}"#).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&card)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(load(&root, &cache).contains(&(
+            "boards/b1/cards/c1.json".to_string(),
+            r#"{"id":"c1","t":"b"}"#.to_string()
+        )));
+
+        // A removed folder: nothing of it stays in the cache.
+        let folder = prepare_remove(&root, "boards/b1").unwrap();
+        remove_data(&cache, &folder).unwrap();
+        assert!(cache.lock().unwrap().is_empty());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     fn slow_read(path: &Path) -> std::io::Result<String> {
