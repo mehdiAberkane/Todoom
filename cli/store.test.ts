@@ -641,3 +641,24 @@ describe("never undoing what's on disk (TOD-89)", () => {
     rmSync(lockDir, { recursive: true, force: true });
   });
 });
+
+describe("an MCP server limited to one board (TOD-93)", () => {
+  it("sees, reads and writes that board only", () => {
+    mkdirSync(join(dir, "boards", "b2", "cards"), { recursive: true });
+    writeFileSync(join(dir, "boards", "b2", "board.json"), JSON.stringify({ id: "b2", name: "Nyx", key: "NYX", columns: [{ id: "n0", name: "À faire" }], labels: [] }));
+    const other = store.create("Nyx", "Secret de Nyx");
+    const mine = store.create("Todoom", "Carte de Todoom");
+    const limited = new Store(dir);
+    limited.restrictTo("todoom");
+    expect(limited.boards().map((b) => b.name)).toEqual(["Todoom"]);
+    expect(() => limited.board("Nyx")).toThrow(/introuvable/);
+    expect(() => limited.card(other.id)).toThrow();
+    expect(() => limited.card(other.ref!)).toThrow();
+    expect(() => limited.comment(other.id, "x")).toThrow();
+    expect(() => limited.moveToBoard(mine.id, "Nyx")).toThrow(/introuvable/);
+    expect(() => limited.createBoard("Nouveau")).toThrow(/Limité à un tableau/);
+    expect(limited.search("Secret").length).toBe(0);
+    expect(limited.card(mine.id).card.title).toBe("Carte de Todoom");
+    expect(() => new Store(dir).restrictTo("Inconnu")).toThrow(/introuvable/);
+  });
+});

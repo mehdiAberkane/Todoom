@@ -53,7 +53,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom comment <carte> <texte>              commentaire daté et signé (PC, TODOOM_AGENT)
   todoom archive <carte>
   todoom restore <carte>
-  todoom mcp                                  serveur MCP (stdio) pour Claude
+  todoom mcp [--board <tableau>]              serveur MCP (stdio) pour Claude ; --board limite
+                                              ses outils à ce seul tableau
 
 Tableaux, colonnes et étiquettes se désignent par leur nom : casse et accents
 ignorés, un début de nom suffit s'il est unique. Une carte se désigne par son
@@ -129,7 +130,7 @@ export async function main(argv: string[]): Promise<number> {
 
   switch (command) {
     case "mcp":
-      await serveMcp(findDataDir(o.dir));
+      await serveMcp(findDataDir(o.dir), o.board);
       return 0;
 
     case "boards":

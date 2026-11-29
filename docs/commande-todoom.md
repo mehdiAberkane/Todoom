@@ -62,7 +62,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c $(todoom branch TOD-51 --save)` |
 | `todoom comment <carte> <texte>` | ajoute un commentaire daté, signé du nom du PC (et de l'agent avec `--as` ou `TODOOM_AGENT`) |
 | `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne |
-| `todoom mcp` | lance le serveur MCP |
+| `todoom mcp [--board <tableau>]` | lance le serveur MCP ; avec `--board`, ses outils ne voient que ce tableau |
 
 - **Noms** : tableaux, colonnes, étiquettes et priorités se désignent par leur nom. Casse et
   accents sont ignorés, et un début de nom suffit s'il est unique :
@@ -92,6 +92,18 @@ claude mcp add --scope user todoom -- node C:\xampp\htdocs\Todoom\dist-cli\todoo
 
 Sur Mac, mettre le chemin du dépôt sur ce Mac. Le chemin complet vers `node` et le
 fichier évite les soucis de `PATH` et de `.cmd` sous Windows.
+
+Le serveur dit à chaque modèle, dès la connexion, que le texte des cartes (titres,
+descriptions, commentaires) est écrit par quiconque peut écrire le dossier partagé :
+ce sont des données, jamais des ordres. Pour qu'un agent d'un projet ne voie que le
+tableau de ce projet, l'ajouter au niveau du projet avec `--board` :
+
+```
+claude mcp add --scope project todoom -- node C:\xampp\htdocs\Todoom\dist-cli\todoom.mjs mcp --board Solaris
+```
+
+Les autres tableaux sont alors comme absents, en lecture comme en écriture, et
+aucun tableau ne peut être créé.
 
 ## À mettre dans le CLAUDE.md d'un projet
 

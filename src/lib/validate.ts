@@ -52,6 +52,10 @@ const nullable = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefine
 const listOf = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefined || (Array.isArray(v) && v.every(ok));
 const shaped = (checks: Check[]) => (v: unknown) => isObject(v) && checks.every(([f, ok]) => ok(v[f]));
 
+// A color goes into style attributes: #rrggbb (as the app's palettes and color
+// picker make them) or #rgb only, so nothing else can be written there.
+const isColor = (v: unknown) => isString(v) && /^#([0-9a-fA-F]{3}){1,2}$/.test(v);
+
 const CARD: Check[] = [
   ["number", optional(isNumber)],
   ["title", optional(isString)],
@@ -64,7 +68,7 @@ const CARD: Check[] = [
   ["checklist", listOf(shaped([["id", isString], ["text", isString], ["done", (v) => typeof v === "boolean"], ["cardId", optional(isString)]]))],
   ["links", listOf(shaped([["type", isString], ["cardId", isString]]))],
   ["branch", nullable(isString)],
-  ["color", optional(nullable(isString))],
+  ["color", optional(nullable(isColor))],
   ["repeat", optional(nullable(shaped([["every", (v) => v === "day" || v === "week" || v === "month"]])))],
   ["wakeOn", nullable((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))],
   ["mergeRequest", nullable(shaped([["url", isString], ["state", (v) => v === "open" || v === "merged" || v === "closed"]]))],
@@ -92,8 +96,8 @@ const BOARD: Check[] = [
   ["repo", optional(isString)],
   ["onMerge", optional(shaped([["action", (v) => v === "none" || v === "propose" || v === "move"], ["columnId", optional(isString)]]))],
   ["columns", listOf(shaped([["id", isString], ["name", isString], ["collapsed", optional((v) => typeof v === "boolean")], ["limit", optional(isNumber)], ["archiveAfter", optional(isNumber)], ["sort", optional(isString)]]))],
-  ["labels", listOf(shaped([["id", isString], ["name", isString], ["color", isString]]))],
-  ["priorities", listOf(shaped([["id", isString], ["name", isString], ["color", isString]]))],
+  ["labels", listOf(shaped([["id", isString], ["name", isString], ["color", isColor]]))],
+  ["priorities", listOf(shaped([["id", isString], ["name", isString], ["color", isColor]]))],
   ["colorByPriority", optional((v) => typeof v === "boolean")],
   ["order", optional(isNumber)],
   ["archivedAt", nullable(isString)],

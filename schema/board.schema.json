@@ -93,7 +93,8 @@
           },
           "color": {
             "type": "string",
-            "description": "CSS color, e.g. #ff4d2e."
+            "pattern": "^#([0-9a-fA-F]{3}){1,2}$",
+            "description": "Color #rrggbb (or #rgb), e.g. #ff4d2e."
           }
         }
       },
@@ -118,7 +119,8 @@
           },
           "color": {
             "type": "string",
-            "description": "CSS color, e.g. #ff4d2e."
+            "pattern": "^#([0-9a-fA-F]{3}){1,2}$",
+            "description": "Color #rrggbb (or #rgb), e.g. #ff4d2e."
           }
         }
       }

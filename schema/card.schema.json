@@ -150,7 +150,8 @@
         "string",
         "null"
       ],
-      "description": "Color of the band at the top of the card (#rrggbb), or null for none."
+      "pattern": "^#([0-9a-fA-F]{3}){1,2}$",
+      "description": "Color of the band at the top of the card (#rrggbb, or #rgb), or null for none."
     },
     "wakeOn": {
       "type": [

@@ -297,8 +297,27 @@ export class Store {
       .map((d) => d.name);
   }
 
+  /**
+   * The one board this Store may see, when it is restricted to it (`todoom mcp
+   * --board`): the others are as if they didn't exist, for reading as for writing.
+   */
+  private scope?: string;
+
+  /** Restricts this Store to one board, given by name: an agent of a project only sees its board. */
+  restrictTo(boardName: string): Board {
+    const board = byName(this.allBoards(true), boardName, "Tableau");
+    this.scope = board.id;
+    return board;
+  }
+
   /** Boards that read and pass the checks; broken files are skipped, as in the app. */
   boards(includeTrashed = false): Board[] {
+    const all = this.allBoards(includeTrashed);
+    return this.scope ? all.filter((b) => b.id === this.scope) : all;
+  }
+
+  /** Every board of the folder, whatever the restriction (keys must stay unique across all). */
+  private allBoards(includeTrashed = false): Board[] {
     const boards: Board[] = [];
     for (const id of this.boardIds()) {
       try {
@@ -392,6 +411,7 @@ export class Store {
   createBoard(name: string, opts: { template?: string; description?: string; repo?: string } = {}) {
     const title = name.trim();
     if (!title) throw new TodoomError("Nom de tableau vide");
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : pas de nouveau tableau.");
     const boards = this.boards(true);
     if (boards.some((b) => !b.archivedAt && normalize(b.name) === normalize(title))) throw new TodoomError(`Un tableau « ${title} » existe déjà`);
     const wanted = (opts.template ?? "dev").trim();
@@ -449,7 +469,7 @@ export class Store {
   /** The board's key, given now (and written) if it has none yet, by the same rule as the app. */
   private ensureKey(board: Board): Board {
     if (board.key) return board;
-    const key = deriveKey(board.name, this.boards(true).map((b) => b.key).filter((k): k is string => !!k));
+    const key = deriveKey(board.name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k));
     const path = join(this.boardDir(board.id), "board.json");
     const raw = readJson(this.dir, path) as Board;
     writeAtomic(this.dir, path, { ...raw, key, updatedAt: nextUpdatedAt(raw.updatedAt) });
