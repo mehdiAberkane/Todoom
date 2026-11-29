@@ -237,10 +237,19 @@ def add_comment(card, text):
 def record_history(card, events):
     """Appends to this agent's own history file of the card, which nothing else writes."""
     path = BOARD_DIR / "history" / card["id"] / f"{WRITER}.json"
+    # Only a missing file starts a new history: one that can't be read (cut by
+    # Drive, too big, not a history) is never written over, as in the app.
     try:
-        earlier = read_json(path).get("events", [])
-    except (OSError, json.JSONDecodeError, AttributeError):
+        raw = read_json(path)
+        earlier = raw["events"] if isinstance(raw, dict) else None
+    except FileNotFoundError:
         earlier = []
+    except (OSError, ValueError, KeyError):
+        earlier = None
+    if not isinstance(earlier, list):
+        log.warning("historique de « %s » illisible (%s) : pas écrasé, ce changement n'y est pas noté",
+                    card.get("title", card["id"]), path)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, {"cardId": card["id"], "writer": WRITER, "events": earlier + events})
 

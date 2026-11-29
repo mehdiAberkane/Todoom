@@ -123,11 +123,29 @@ function readJson(root: string, path: string): unknown {
   }
 }
 
+/** The path as the app names it: relative to the data folder, with « / ». */
+const shown = (root: string, path: string) => relative(root, path).split(sep).join("/");
+
+/**
+ * Never writes over a file that couldn't be read, as the app: the app lists it
+ * for the user to repair, and writing over it would destroy what is left of it.
+ */
+function refuseUnreadable(root: string, path: string) {
+  try {
+    readJson(root, path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (e instanceof TodoomError) throw e; // too big, or through a link: already said
+    throw new TodoomError(`${shown(root, path)} est illisible : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
+  }
+}
+
 /** Writes through a temporary file, so the app and Drive never see half a file; never past MAX_DATA_FILE_BYTES. */
 function writeAtomic(root: string, path: string, data: unknown) {
   const text = JSON.stringify(data, null, 2) + "\n";
   if (Buffer.byteLength(text) > MAX_DATA_FILE_BYTES) throw new TodoomError(`Refusé : le fichier dépasserait 5 Mo (${path}).`);
   refuseLinks(root, path);
+  refuseUnreadable(root, path);
   const tmp = `${path}.${process.pid}.tmp`;
   // Never written through a link left there: removed (the link, not its target), then created new.
   rmSync(tmp, { force: true, recursive: true });
@@ -516,12 +534,19 @@ export class Store {
     if (!events.length) return;
     const writer = writerName(this.who.author.host, this.who.tool);
     const path = join(this.dir, historyPath(board.id, next.id, writer));
+    // Only a missing file starts a new history: one that can't be read is never written over.
+    const unreadable = () =>
+      new TodoomError(`Changement enregistré, mais son historique ${shown(this.dir, path)} est illisible : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
     let earlier: HistoryEvent[] = [];
+    let raw: unknown;
     try {
-      const raw = readJson(this.dir, path);
-      if (!historyProblem(raw)) earlier = (raw as { events: HistoryEvent[] }).events;
-    } catch {
-      /* first change recorded by this tool */
+      raw = readJson(this.dir, path);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw unreadable();
+    }
+    if (raw !== undefined) {
+      if (historyProblem(raw)) throw unreadable();
+      earlier = (raw as { events: HistoryEvent[] }).events;
     }
     mkdirUnder(this.dir, dirname(path));
     writeAtomic(this.dir, path, { cardId: next.id, writer, events: [...earlier, ...events] });
@@ -644,21 +669,49 @@ export class Store {
       order: this.position(target, column.id, "bottom"),
       number: nextNumber(this.cards(target)),
     };
-    // Comments, history and attachments: their folders move as they are.
-    for (const kind of ["comments", "history", "attachments"]) {
-      const from = join(this.boardDir(source.id), kind, card.id);
-      refuseLinks(this.dir, from);
-      if (!existsSync(from)) continue;
-      const to = join(this.boardDir(target.id), kind, card.id);
-      refuseLinks(this.dir, to);
-      mkdirUnder(this.dir, dirname(to));
-      renameSync(from, to);
-    }
     const saved = { ...moved, updatedAt: nextUpdatedAt(card.updatedAt) };
     const problem = cardProblem(saved);
     if (problem) throw new TodoomError(refusal("Carte", problem));
-    writeAtomic(this.dir, join(this.boardDir(target.id), "cards", `${card.id}.json`), saved);
-    rmSync(join(this.boardDir(source.id), "cards", `${card.id}.json`), { force: true });
+    // Everything checked before anything moves: a refusal leaves the card as it was.
+    const sourcePath = join(this.boardDir(source.id), "cards", `${card.id}.json`);
+    const targetPath = join(this.boardDir(target.id), "cards", `${card.id}.json`);
+    if (existsSync(targetPath)) throw new TodoomError(`Le tableau « ${target.name} » a déjà une carte ${card.id} : rien n'est déplacé.`);
+    // Comments, history and attachments: their folders move as they are.
+    const folders = ["comments", "history", "attachments"]
+      .map((kind) => ({ kind, from: join(this.boardDir(source.id), kind, card.id), to: join(this.boardDir(target.id), kind, card.id) }))
+      .filter(({ from, to }) => {
+        refuseLinks(this.dir, from);
+        refuseLinks(this.dir, to);
+        return existsSync(from);
+      });
+    for (const { kind, to } of folders) {
+      if (existsSync(to)) throw new TodoomError(`Le tableau « ${target.name} » a déjà un dossier ${kind}/${card.id} : rien n'est déplacé.`);
+    }
+    // Read again just before moving: changed since (by the app), the operation starts over.
+    this.beforeWrite?.(card);
+    if ((readJson(this.dir, sourcePath) as Card).updatedAt !== card.updatedAt) {
+      throw new StaleCard(`La carte ${card.id} a changé pendant le déplacement : réessaie.`);
+    }
+    const done: { from: string; to: string }[] = [];
+    try {
+      for (const { from, to } of folders) {
+        mkdirUnder(this.dir, dirname(to));
+        renameSync(from, to);
+        done.push({ from, to });
+      }
+      writeAtomic(this.dir, targetPath, saved);
+    } catch (e) {
+      // Put back what already moved: the card stays whole on its board.
+      for (const { from, to } of done.reverse()) {
+        try {
+          renameSync(to, from);
+        } catch {
+          /* left where it is: the error says what failed */
+        }
+      }
+      throw e;
+    }
+    rmSync(sourcePath, { force: true });
     const columnName0 = source.columns.find((c) => c.id === card.columnId)?.name ?? "?";
     this.appendEvents(target, saved, [
       { at: new Date().toISOString(), by: this.who.author, field: "board", from: `${source.name} / ${columnName0}`, to: `${target.name} / ${column.name}` },
@@ -901,7 +954,7 @@ export class Store {
 }
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

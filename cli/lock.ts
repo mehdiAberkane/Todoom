@@ -45,6 +45,9 @@ function deadOwner(path: string): boolean {
     process.kill(pid, 0);
     return false;
   } catch (e) {
+    // Empty or cut: its writer stopped between creating and writing it (the
+    // caller only asks once the lock is older than SURELY_ABANDONED_MS).
+    if (e instanceof SyntaxError) return true;
     return (e as NodeJS.ErrnoException).code === "ESRCH";
   }
 }

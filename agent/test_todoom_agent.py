@@ -261,6 +261,23 @@ class FreshCardTest(unittest.TestCase):
         self.assertEqual(written[0]["description"], "nouvelle")
 
 
+class HistoryTest(unittest.TestCase):
+    def test_a_history_file_that_cant_be_read_is_never_written_over(self):
+        import tempfile
+        card = {"id": "abc", "title": "T"}
+        event = {"at": "2026-11-29T10:00:00.000Z", "by": agent.AUTHOR, "field": "column", "from": "A", "to": "B"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(agent, "BOARD_DIR", Path(tmp)):
+            # Missing: started.
+            agent.record_history(card, [event])
+            path = Path(tmp) / "history" / "abc" / f"{agent.WRITER}.json"
+            self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["events"]), 1)
+            # Cut by Drive, or not a history: left as it is.
+            for broken in ('{"cardId": "coupé', '{"cardId": "abc"}', '[1, 2]'):
+                path.write_text(broken, encoding="utf-8")
+                agent.record_history(card, [event])
+                self.assertEqual(path.read_text(encoding="utf-8"), broken)
+
+
 class UpdatedAtTest(unittest.TestCase):
     def test_updated_at_always_moves_forward(self):
         ahead = "2999-01-01T00:00:00.000Z"

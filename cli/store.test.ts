@@ -576,3 +576,68 @@ describe("links under the data folder (TOD-85)", () => {
     rmSync(other, { recursive: true, force: true });
   });
 });
+
+describe("never undoing what's on disk (TOD-89)", () => {
+  const historyFile = (id: string) => {
+    const folder = join(dir, "boards", "b1", "history", id);
+    return join(folder, readdirSync(folder)[0]);
+  };
+  const nyx = () => {
+    mkdirSync(join(dir, "boards", "b2", "cards"), { recursive: true });
+    writeFileSync(join(dir, "boards", "b2", "board.json"), JSON.stringify({ id: "b2", name: "Nyx", key: "NYX", columns: [{ id: "n0", name: "Backlog" }], labels: [] }));
+  };
+
+  it("never writes over a history file it can't read: cut by Drive, or not a history", () => {
+    const a = store.create("Todoom", "Carte");
+    const file = historyFile(a.id);
+    for (const broken of ['{"cardId": "coupé par Dri', '{"something": "else"}']) {
+      writeFileSync(file, broken);
+      expect(() => store.update(a.id, { title: `Renommée ${broken.length}` })).toThrow(/historique .*illisible : il n'est pas écrasé/);
+      expect(readFileSync(file, "utf8")).toBe(broken);
+      // The change itself is saved, and says so.
+      expect(onDisk(a.id).title).toBe(`Renommée ${broken.length}`);
+    }
+  });
+
+  it("moves nothing to another board when its folders there are already taken", () => {
+    nyx();
+    const a = store.create("Todoom", "Carte");
+    store.comment(a.id, "Reste ici");
+    mkdirSync(join(dir, "boards", "b2", "comments", a.id), { recursive: true });
+    expect(() => store.moveToBoard(a.id, "nyx")).toThrow(/déjà un dossier comments/);
+    expect(onDisk(a.id).boardId).toBe("b1");
+    expect(store.comments(store.board("Todoom"), a.id).map((c) => c.text)).toEqual(["Reste ici"]);
+    expect(existsSync(join(dir, "boards", "b1", "history", a.id))).toBe(true);
+    expect(existsSync(join(dir, "boards", "b2", "cards", `${a.id}.json`))).toBe(false);
+  });
+
+  it("moves the card as it is on disk when the app changed it meanwhile", () => {
+    nyx();
+    const a = store.create("Todoom", "Carte");
+    let once = true;
+    store.beforeWrite = () => {
+      if (!once) return;
+      once = false;
+      const file = join(cardsDir(), `${a.id}.json`);
+      const card = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...card, title: "Renommée dans l'app", updatedAt: new Date(Date.parse(card.updatedAt) + 1000).toISOString() }));
+    };
+    const moved = store.moveToBoard(a.id, "nyx");
+    expect(moved).toMatchObject({ board: "Nyx", title: "Renommée dans l'app" });
+    expect(existsSync(join(cardsDir(), `${a.id}.json`))).toBe(false);
+  });
+
+  it("takes over at once an empty lock file left by a process stopped before writing it", () => {
+    const lockDir = mkdtempSync(join(tmpdir(), "todoom-lock-"));
+    mkdirSync(join(lockDir, "locks"), { recursive: true });
+    const empty = lockPath(dir, lockDir);
+    writeFileSync(empty, "");
+    const old = new Date(Date.now() - 5000);
+    utimesSync(empty, old, old);
+    acquireLock(dir, { dir: lockDir, waitMs: 50 })();
+    // Just made (its writer may be writing it now): left alone.
+    writeFileSync(empty, "");
+    expect(() => acquireLock(dir, { dir: lockDir, waitMs: 50 })).toThrow(LockBusy);
+    rmSync(lockDir, { recursive: true, force: true });
+  });
+});
