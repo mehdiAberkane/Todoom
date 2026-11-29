@@ -87,3 +87,26 @@ describe("a link that would close a cycle", () => {
     expect(createsCycle("c", "relatesTo", "a", deps)).toBe(false);
   });
 });
+
+describe("a board where « A verifier » is enough (TOD-102)", () => {
+  const cols = [...columns.slice(0, 2), { id: "review", name: "A verifier" }, columns[2]];
+  const quick = { ...board("q"), columns: cols, dependencyDoneAt: "review" } as Board;
+  const plain = { ...board("p"), columns: cols } as Board;
+  const graph = (b: Board) =>
+    dependencyGraph(b, indexCards([b], { [b.id]: [card("first", b.id, [], { columnId: "review" }), card("next", b.id, [dep("first")])] }));
+  const node = (g: ReturnType<typeof graph>, id: string) => g.nodes.find((x) => x.card.id === id)!;
+
+  it("the next card is ready once the first waits for review, and the first is not one to take", () => {
+    const g = graph(quick);
+    expect(node(g, "next")).toMatchObject({ ready: true, state: "todo" });
+    expect(node(g, "first")).toMatchObject({ ready: false, unblocks: 0 });
+    expect(node(g, "first").state).not.toBe("done");
+    expect(g.longestChain).toEqual([]);
+  });
+
+  it("elsewhere, the card in review still holds the next one back", () => {
+    const g = graph(plain);
+    expect(node(g, "next")).toMatchObject({ ready: false, state: "blocked" });
+    expect(node(g, "first")).toMatchObject({ ready: true, unblocks: 1 });
+  });
+});

@@ -703,6 +703,7 @@ textarea { resize: vertical; }
 .branch-format label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .branch-format input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .branch-format .hint { margin: 4px 0 0; }
+.dependency-setting input[type="checkbox"] { flex: none; margin: 0; }
 .mr-state { margin-top: 6px; width: 100%; }
 .mr-open { color: var(--accent-2); }
 .mr-merged { color: var(--merged); }

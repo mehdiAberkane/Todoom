@@ -10,7 +10,7 @@ import type { Board, Card, Column } from "../src/types";
 import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
-import { inverseOf, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
+import { blocksNoMore, inverseOf, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
 import { deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
@@ -755,7 +755,11 @@ export class Store {
     return this.view(this.save(board, next, card), board);
   }
 
-  /** The card with its links spelled out: the other card's title, board, column, and whether it is finished. */
+  /**
+   * The card with its links spelled out: the other card's title, board, column,
+   * whether it is finished, and whether it still blocks (unblocked: finished, or
+   * in « A verifier » on a board that says so, TOD-102).
+   */
   detail(card: Card, board: Board) {
     const links = card.links.map((l) => {
       try {
@@ -768,6 +772,7 @@ export class Store {
           board: other.board.name,
           column: other.board.columns.find((c) => c.id === other.card.columnId)?.name ?? null,
           finished: isFinished(other.card, other.board),
+          unblocked: blocksNoMore(other.card, other.board),
         };
       } catch {
         return { type: l.type, cardId: l.cardId, missing: true };
@@ -930,7 +935,7 @@ export class Store {
         if (l.type !== "dependsOn") return false;
         try {
           const other = this.card(l.cardId);
-          return !isFinished(other.card, other.board);
+          return !blocksNoMore(other.card, other.board);
         } catch {
           return false; // a card gone blocks nothing
         }

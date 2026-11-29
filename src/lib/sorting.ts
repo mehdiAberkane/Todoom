@@ -1,7 +1,7 @@
 // Sorting a column, filtering by due date, and the filter each board remembers.
 
 import type { Board, Card, Column } from "../types";
-import { isDoneName } from "./links";
+import { isDoneName, isReviewName } from "./links";
 import { prioritiesOf } from "./priority";
 import { addDays, localGet, localSet, toISODate } from "./utils";
 
@@ -12,11 +12,8 @@ export const SORT_KEYS: SortKey[] = ["priority", "due", "created", "updated"];
 export type ColumnSort = "manual" | SortKey;
 export const COLUMN_SORTS: ColumnSort[] = ["manual", ...SORT_KEYS];
 
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-/** Columns where cards wait for the user's review: taken in the order they arrived. */
-const REVIEW_NAMES = ["a verifier", "a valider", "to review", "review", "in review"];
-/** « A verifier » and its other names: work done, waiting for the user's review. */
-export const isReviewName = (name: string) => REVIEW_NAMES.includes(plain(name));
+// « A verifier » and its other names live in links.ts (blocking needs them too).
+export { isReviewName };
 
 /**
  * The sort of a column: its own choice, else one fitting its name. « Terminé »:
@@ -27,7 +24,7 @@ export const isReviewName = (name: string) => REVIEW_NAMES.includes(plain(name))
 export function columnSort(column: Pick<Column, "name" | "sort">): ColumnSort {
   if (column.sort && (COLUMN_SORTS as string[]).includes(column.sort)) return column.sort as ColumnSort;
   if (isDoneName(column.name)) return "updated";
-  if (REVIEW_NAMES.includes(plain(column.name))) return "manual";
+  if (isReviewName(column.name)) return "manual";
   return "priority";
 }
 

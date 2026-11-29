@@ -172,7 +172,7 @@ describe("writes", () => {
     const a = store.create("Todoom", "Un");
     const b = store.create("Nyx", "Autre");
     const linked = store.link(a.id, "depends-on", b.id);
-    expect(linked.links).toEqual([{ type: "dependsOn", cardId: b.id, ref: "NYX-1", title: "Autre", board: "Nyx", column: "À faire", finished: false }]);
+    expect(linked.links).toEqual([{ type: "dependsOn", cardId: b.id, ref: "NYX-1", title: "Autre", board: "Nyx", column: "À faire", finished: false, unblocked: false }]);
     expect(store.card(b.id).card.links).toEqual([{ type: "blocks", cardId: a.id }]);
     store.move(b.id, "terminé");
     expect(store.detail(store.card(a.id).card, store.board("Todoom")).links[0]).toMatchObject({ finished: true });
@@ -496,6 +496,17 @@ describe("what an agent needs to work without going around the tool (TOD-70)", (
     store.move(blocker.id, "Terminé");
     expect(store.next("Todoom")).toMatchObject({ title: "Basse", links: [{ type: "dependsOn", finished: true }] });
     expect(store.next("Todoom", { column: "en cours" })).toBeNull();
+  });
+
+  it("takes a card whose dependency waits for review, on a board set so (TOD-102)", () => {
+    const raw = JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+    const file = join(dir, "boards", "b1", "board.json");
+    const first = store.create("Todoom", "Prérequis", { column: "A verifier" });
+    const next = store.create("Todoom", "Suite");
+    store.link(next.id, "depends-on", first.id);
+    expect(store.next("Todoom")).toBeNull();
+    writeFileSync(file, JSON.stringify({ ...raw, dependencyDoneAt: "review" }));
+    expect(store.next("Todoom")).toMatchObject({ title: "Suite", links: [{ type: "dependsOn", finished: false, unblocked: true }] });
   });
 
   it("puts a card just before or after another one, in that one's column", () => {

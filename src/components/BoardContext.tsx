@@ -20,6 +20,8 @@ export function BoardContext({ board, onSave, onClose }: { board: Board; onSave:
   // When a card's PR/MR is merged (TOD-69): what to do, and to which column ("" : « A verifier »).
   const [mergeAction, setMergeAction] = useState<MergeAction>(board.onMerge?.action ?? "propose");
   const [mergeColumn, setMergeColumn] = useState(board.onMerge?.columnId ?? "");
+  // A card in « A verifier » no longer blocks those depending on it (TOD-102).
+  const [reviewUnblocks, setReviewUnblocks] = useState(board.dependencyDoneAt === "review");
 
   const close = () => {
     const value = text.trim() ? text.replace(/\s+$/, "") : "";
@@ -29,9 +31,17 @@ export function BoardContext({ board, onSave, onClose }: { board: Board; onSave:
     // The default (offer, to « A verifier ») is not written.
     const onMerge = mergeAction === "propose" && !mergeColumn ? undefined : { action: mergeAction, ...(mergeColumn ? { columnId: mergeColumn } : {}) };
     const mergeChanged = JSON.stringify(onMerge ?? null) !== JSON.stringify(board.onMerge ?? null);
-    if (value !== (board.description ?? "") || branchFormat !== board.branchFormat || repoValue !== board.repo || mergeChanged) {
-      const { branchFormat: _old, repo: _oldRepo, onMerge: _oldMerge, ...rest } = board;
-      onSave({ ...rest, description: value, ...(branchFormat ? { branchFormat } : {}), ...(repoValue ? { repo: repoValue } : {}), ...(onMerge ? { onMerge } : {}) });
+    const dependencyChanged = reviewUnblocks !== (board.dependencyDoneAt === "review");
+    if (value !== (board.description ?? "") || branchFormat !== board.branchFormat || repoValue !== board.repo || mergeChanged || dependencyChanged) {
+      const { branchFormat: _old, repo: _oldRepo, onMerge: _oldMerge, dependencyDoneAt: _oldDeps, ...rest } = board;
+      onSave({
+        ...rest,
+        description: value,
+        ...(branchFormat ? { branchFormat } : {}),
+        ...(repoValue ? { repo: repoValue } : {}),
+        ...(onMerge ? { onMerge } : {}),
+        ...(reviewUnblocks ? { dependencyDoneAt: "review" as const } : {}),
+      });
     }
     onClose();
   };
@@ -107,6 +117,13 @@ export function BoardContext({ board, onSave, onClose }: { board: Board; onSave:
           <p className="hint">{mergeAction !== "none" && !mergeColumn && !defaultColumn ? t("context.onMergeNoColumn") : t("context.onMergeHint")}</p>
         </div>
       )}
+      <div className="branch-format dependency-setting">
+        <label className="check">
+          <input type="checkbox" checked={reviewUnblocks} onChange={(e) => setReviewUnblocks(e.target.checked)} />
+          {t("context.reviewUnblocks")}
+        </label>
+        <p className="hint">{t("context.reviewUnblocksHint")}</p>
+      </div>
       <div className="branch-format">
         <label>
           {t("context.branchFormat")}

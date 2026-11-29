@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { checklistDone, indexCards, inverseOf, isFinished, openBlockers, withLink, withoutLink } from "./links";
+import { blocksNoMore, checklistDone, indexCards, inverseOf, isFinished, openBlockers, withLink, withoutLink } from "./links";
 import { cardProblem } from "./validate";
 
 const board = (id: string, columns: string[]): Board => ({
@@ -92,5 +92,29 @@ describe("links", () => {
   it("is checked when files are read", () => {
     expect(cardProblem({ id: "x", links: [{ type: "dependsOn", cardId: "y" }] })).toBeNull();
     expect(cardProblem({ id: "x", links: [{ type: "dependsOn" }] })).toEqual({ code: "bad_field", field: "links" });
+  });
+});
+
+describe("a dependency done from « A verifier » (TOD-102)", () => {
+  const plainBoard = board("p", ["À faire", "En cours", "A verifier", "Terminé"]);
+  const quick: Board = { ...board("q", ["À faire", "En cours", "A verifier", "Terminé"]), dependencyDoneAt: "review" };
+
+  it("only on a board set so, and only for blocking: really done stays « Terminé »", () => {
+    const inReview = (b: Board) => card("x", b.id, `${b.id}-c2`);
+    expect(blocksNoMore(inReview(plainBoard), plainBoard)).toBe(false);
+    expect(blocksNoMore(inReview(quick), quick)).toBe(true);
+    expect(isFinished(inReview(quick), quick)).toBe(false);
+    // In progress or to do still blocks; finished or archived never does.
+    expect(blocksNoMore(card("x", "q", "q-c1"), quick)).toBe(false);
+    expect(blocksNoMore(card("x", "p", "p-c3"), plainBoard)).toBe(true);
+    expect(blocksNoMore(card("x", "p", "p-c0", { archivedAt: "2026-11-29T10:00:00.000Z" }), plainBoard)).toBe(true);
+  });
+
+  it("follows the board of the card that blocks, not the one waiting", () => {
+    const onQuick = card("onQuick", "q", "q-c2");
+    const onPlain = card("onPlain", "p", "p-c2");
+    const waiting = card("waiting", "p", "p-c0", { links: [{ type: "dependsOn", cardId: "onQuick" }, { type: "dependsOn", cardId: "onPlain" }] });
+    const index = indexCards([plainBoard, quick], { p: [onPlain, waiting], q: [onQuick] });
+    expect(openBlockers(waiting, index).map((l) => l.card.id)).toEqual(["onPlain"]);
   });
 });

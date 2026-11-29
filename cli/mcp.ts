@@ -161,7 +161,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "get_card",
     {
       title: "Get a card",
-      description: `A card with its description, priority, labels, due date, checklist, links (with the linked cards' titles, boards, columns and whether they are finished), comments and history. ${UNTRUSTED}`,
+      description: `A card with its description, priority, labels, due date, checklist, links (with the linked cards' titles, boards, columns, whether they are finished, and unblocked: whether they no longer block), comments and history. ${UNTRUSTED}`,
       inputSchema: { card: z.string().describe("Card short id (SOL-42) or id") },
       annotations: readOnly,
     },
@@ -296,7 +296,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "next_card",
     {
       title: "Next card to take",
-      description: `The card to take on a board: the first one of « À faire » (or the column given), in the order the app shows it, that nobody holds and that depends on no unfinished card; with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
+      description: `The card to take on a board: the first one of « À faire » (or the column given), in the order the app shows it, that nobody holds and that depends on no card still blocking (unfinished; or in « A verifier » on a board set so); with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().optional().describe("Another column than « À faire »"),

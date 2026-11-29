@@ -44,6 +44,27 @@ export function isFinished(card: Card, board: Board | undefined): boolean {
 /** A column name meaning finished: « Terminé », « Done »… (case and accents ignored). */
 export const isDoneName = (name: string) => DONE_NAMES.includes(plain(name));
 
+/** Columns where cards wait for the user's review: taken in the order they arrived. */
+const REVIEW_NAMES = ["a verifier", "a valider", "to review", "review", "in review"];
+/** « A verifier » and its other names: work done, waiting for the user's review. */
+export const isReviewName = (name: string) => REVIEW_NAMES.includes(plain(name));
+
+/** The board lets its cards stop blocking once they wait for review (TOD-102); off unless chosen. */
+export const reviewUnblocks = (board: Board | undefined) => board?.dependencyDoneAt === "review";
+
+/**
+ * A card no longer holds back the cards that depend on it: finished, or in
+ * « A verifier » on a board that says so (the board of this card, the one that
+ * blocks). Only for blocking: what counts as really done (metrics, calendar,
+ * the week's summary, archiving) stays isFinished.
+ */
+export function blocksNoMore(card: Card, board: Board | undefined): boolean {
+  if (isFinished(card, board)) return true;
+  if (!reviewUnblocks(board)) return false;
+  const column = board?.columns.find((c) => c.id === card.columnId);
+  return !!column && isReviewName(column.name);
+}
+
 export interface Located {
   card: Card;
   board: Board;
@@ -64,10 +85,10 @@ export function checklistDone(card: Card, index: Map<string, Located>): number {
   }).length;
 }
 
-/** The cards this one depends on that aren't finished yet. */
+/** The cards this one depends on that still hold it back (see blocksNoMore). */
 export function openBlockers(card: Card, index: Map<string, Located>): Located[] {
   return card.links
     .filter((l: CardLink) => l.type === "dependsOn")
     .map((l) => index.get(l.cardId))
-    .filter((t): t is Located => !!t && !isFinished(t.card, t.board));
+    .filter((t): t is Located => !!t && !blocksNoMore(t.card, t.board));
 }

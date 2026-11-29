@@ -125,6 +125,12 @@
         }
       }
     },
+    "dependencyDoneAt": {
+      "enum": [
+        "review"
+      ],
+      "description": "\"review\": a card of this board in « A verifier » no longer blocks the cards depending on it. Absent: only once finished (« Terminé ») or archived."
+    },
     "onMerge": {
       "type": "object",
       "required": [

@@ -2,7 +2,7 @@
 // across boards too. « A depends on B » is stored on A (and « B blocks A » on B):
 // here it is the edge B → A, B to finish first. Pure, tested; DependencyGraph draws it.
 import type { Board, Card } from "../types";
-import { isFinished, type Located } from "./links";
+import { blocksNoMore, isFinished, type Located } from "./links";
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const DOING = ["en cours", "in progress", "doing"];
@@ -115,7 +115,8 @@ export function dependencyGraph(board: Board, index: Map<string, Located>): Depe
   const edges = nodesIds.flatMap((to) => (deps.get(to) ?? []).filter((from) => ids.has(from)).map((from) => ({ from, to })));
   const cycles = cyclesOf(nodesIds, deps);
   const inCycle = new Set(cycles.flat());
-  const finished = (id: string) => isFinished(index.get(id)!.card, index.get(id)!.board);
+  // For blocking: finished, or in review on a board that says so (TOD-102).
+  const finished = (id: string) => blocksNoMore(index.get(id)!.card, index.get(id)!.board);
 
   // Layers: the furthest dependency plus one. A cycle is cut at the one edge that
   // leads back to a card being placed, so its cards still go left to right.
@@ -162,7 +163,7 @@ export function dependencyGraph(board: Board, index: Map<string, Located>): Depe
     const { card, board: b } = index.get(id)!;
     const waiting = (deps.get(id) ?? []).some((d) => !finished(d));
     const state = stateOf(card, b, waiting);
-    return { card, board: b, outside: b.id !== board.id, state, layer: layer.get(id) ?? 0, ready: state !== "done" && !waiting, unblocks: finished(id) ? 0 : reach(id), inCycle: inCycle.has(id) };
+    return { card, board: b, outside: b.id !== board.id, state, layer: layer.get(id) ?? 0, ready: !finished(id) && !waiting, unblocks: finished(id) ? 0 : reach(id), inCycle: inCycle.has(id) };
   });
   nodes.sort((a, b) => a.layer - b.layer || Number(a.outside) - Number(b.outside) || a.card.title.localeCompare(b.card.title));
   return { nodes, edges, longestChain: longestChain.length > 1 ? longestChain : [], cycles };

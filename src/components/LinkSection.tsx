@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Card, LinkType } from "../types";
-import { isFinished, LINK_TYPES, type Located } from "../lib/links";
+import { blocksNoMore, isFinished, LINK_TYPES, type Located } from "../lib/links";
 import { refOf, refsIn } from "../lib/shortid";
 import { createsCycle, dependsOnIn } from "../lib/depGraph";
 import { t } from "../lib/i18n";
@@ -60,6 +60,8 @@ export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps
               .map((l) => {
                 const target = index.get(l.cardId);
                 const done = target && isFinished(target.card, target.board);
+                // Waiting for review on a board where that is enough (TOD-102): no longer blocks.
+                const reviewed = !done && target && blocksNoMore(target.card, target.board);
                 return (
                   <li key={l.cardId} className={done ? "done" : ""}>
                     <span className="link-type">{t(`link.${kind}`)}</span>
@@ -80,7 +82,12 @@ export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps
                     {target?.card.archivedAt ? (
                       <span className="muted">{t("links.archived")}</span>
                     ) : (
-                      done && <span className="link-done">✓ {t("links.finished")}</span>
+                      (done && <span className="link-done">✓ {t("links.finished")}</span>) ||
+                      (reviewed && (
+                        <span className="link-done" title={t("links.reviewedTitle")}>
+                          ✓ {t("links.reviewed")}
+                        </span>
+                      ))
                     )}
                     <button className="icon-btn" onClick={() => onUnlink(l.cardId)} title={t("links.remove")}>
                       ✕
