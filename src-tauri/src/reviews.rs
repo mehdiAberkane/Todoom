@@ -113,7 +113,7 @@ pub(crate) fn token_vars_to_drop(tool: &str, host: &str) -> &'static [&'static s
             "GITHUB_ENTERPRISE_TOKEN",
             "GH_HOST",
         ],
-        (_, true) => &["GITLAB_HOST", "GL_HOST"],
+        (_, true) => &["GITLAB_HOST", "GL_HOST", "GITLAB_URI", "GITLAB_API_HOST"],
         _ => &[
             "GITLAB_TOKEN",
             "GITLAB_ACCESS_TOKEN",
@@ -121,6 +121,8 @@ pub(crate) fn token_vars_to_drop(tool: &str, host: &str) -> &'static [&'static s
             "CI_JOB_TOKEN",
             "GITLAB_HOST",
             "GL_HOST",
+            "GITLAB_URI",
+            "GITLAB_API_HOST",
         ],
     }
 }
@@ -178,15 +180,24 @@ pub(crate) fn review_args(
 
 /// Where gh or glab is: on the PATH, else where their installers put them
 /// (an app opened from the Dock or the Start menu doesn't get the shell's PATH).
+/// The folders of PATH, absolute ones only: an empty entry (`;;`, a leading `;`)
+/// or a relative one (`.`) would look for gh in the current folder.
+pub(crate) fn path_dirs(path: Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    path.map(|p| {
+        std::env::split_paths(&p)
+            .filter(|d| d.is_absolute())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 pub(crate) fn find_tool(name: &str) -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
     } else {
         name.to_string()
     };
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
+    let mut dirs = path_dirs(std::env::var_os("PATH"));
     if cfg!(windows) {
         for var in ["ProgramFiles", "LOCALAPPDATA"] {
             if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
@@ -416,6 +427,15 @@ mod tests {
         // glab sends GITLAB_TOKEN / GITLAB_ACCESS_TOKEN to any host (checked: Private-Token header).
         assert!(token_vars_to_drop("glab", "git.example.fr").contains(&"GITLAB_TOKEN"));
         assert!(token_vars_to_drop("glab", "git.example.fr").contains(&"GITLAB_ACCESS_TOKEN"));
+        // Every variable glab reads a host from, for gitlab.com as for another host.
+        for host in ["gitlab.com", "git.example.fr"] {
+            for var in ["GITLAB_HOST", "GL_HOST", "GITLAB_URI", "GITLAB_API_HOST"] {
+                assert!(
+                    token_vars_to_drop("glab", host).contains(&var),
+                    "{host} {var}"
+                );
+            }
+        }
         assert!(!token_vars_to_drop("glab", "gitlab.com").contains(&"GITLAB_TOKEN"));
         assert!(!token_vars_to_drop("gh", "github.com").contains(&"GH_TOKEN"));
         assert!(token_vars_to_drop("gh", "github.com").contains(&"GH_ENTERPRISE_TOKEN"));
@@ -446,5 +466,21 @@ mod tests {
             "notfound"
         );
         assert_eq!(review_error("gh", "\nboom\nmore"), "failed:boom");
+    }
+
+    #[test]
+    fn tools_are_never_looked_for_in_the_current_folder() {
+        let (abs, other) = if cfg!(windows) {
+            (r"C:\Tools", r"D:\Bin")
+        } else {
+            ("/usr/bin", "/opt/bin")
+        };
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let path = [sep, abs, sep, sep, ".", sep, "bin", sep, other].concat();
+        assert_eq!(
+            path_dirs(Some(path.into())),
+            vec![PathBuf::from(abs), PathBuf::from(other)]
+        );
+        assert!(path_dirs(None).is_empty());
     }
 }

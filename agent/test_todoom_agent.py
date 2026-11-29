@@ -17,13 +17,23 @@ class ClaudeEnvTest(unittest.TestCase):
             "GITLAB_TOKEN": "glpat-x", "GH_TOKEN": "ghp-x", "DB_PASSWORD": "p", "OPENAI_API_KEY": "k",
             "SSH_AUTH_SOCK": "/tmp/agent", "SSH_AGENT_PID": "42", "GIT_ASKPASS": "helper",
             "AWS_SECRET_ACCESS_KEY": "a", "AWS_PROFILE": "prod", "TAURI_SIGNING_PRIVATE_KEY": "key",
+            # Secrets that don't look like one: only a list of what is needed leaves them out.
+            "DATABASE_URL": "postgres://u:p@db", "COMPOSER_AUTH": "{}", "NPM_CONFIG__AUTH": "x",
+            "KUBECONFIG": "C:/k", "DOCKER_AUTH_CONFIG": "{}", "GOOGLE_APPLICATION_CREDENTIALS": "C:/g.json",
+            "HTTPS_PROXY": "http://u:p@proxy",
         }
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(agent, "ENV_KEEP", []):
             kept = agent.claude_env()
         self.assertEqual(
             sorted(kept),
             sorted(["PATH", "USERPROFILE", "GOPATH", "GOPRIVATE", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"]),
         )
+
+    def test_env_keep_adds_variables_by_name_whatever_their_case(self):
+        env = {"PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy", "Docker_Host": "npipe://x", "KUBECONFIG": "k"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(agent, "ENV_KEEP", ["https_proxy", "DOCKER_HOST"]):
+            self.assertEqual(sorted(k.upper() for k in agent.claude_env()), ["DOCKER_HOST", "HTTPS_PROXY", "PATH"])
 
 
 class ClaudeCmdTest(unittest.TestCase):

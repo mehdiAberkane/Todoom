@@ -104,14 +104,29 @@ Ticket : {title}
 """
 
 # Ticket text is untrusted input, and Claude may run `go run` / `go test`, which
-# execute any code. Whatever runs under it doesn't inherit tokens, passwords or
-# the SSH agent's socket variable; Claude's own login (ANTHROPIC_*, CLAUDE_*) is
-# kept. Files the user can read (~/.ssh, …) stay readable, and on Windows the
-# SSH agent and git's credential manager answer without any variable: only
+# execute any code. Whatever runs under it gets only the variables listed here
+# (a list of what is needed, not of what looks secret: DATABASE_URL,
+# KUBECONFIG or COMPOSER_AUTH look like nothing), Claude's own login
+# (ANTHROPIC_*, CLAUDE_*), and those named in « env_keep » of config.json.
+# Files the user can read (~/.ssh, …) stay readable, and on Windows the SSH
+# agent and git's credential manager answer without any variable: only
 # SANDBOX removes that.
-SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|PRIVATE_KEY|CREDENTIAL|ASKPASS|SSH_AUTH_SOCK|SSH_AGENT"
-                        r"|^AWS_|^AZURE_|^GOOGLE_APPLICATION", re.IGNORECASE)
-KEEP_ENV = re.compile(r"^(ANTHROPIC_|CLAUDE_)", re.IGNORECASE)
+SYSTEM_ENV = {
+    # Windows
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
+    "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "USERNAME", "USERDOMAIN", "COMPUTERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "TEMP", "TMP",
+    # macOS, Linux
+    "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM", "LANG", "LANGUAGE", "TZ",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    # Go, Rust, Node: where their tools and caches are
+    "GOPATH", "GOROOT", "GOCACHE", "GOMODCACHE", "GOENV", "GOFLAGS", "GOPROXY", "GOPRIVATE",
+    "GONOPROXY", "GONOSUMDB", "GOTOOLCHAIN", "CARGO_HOME", "RUSTUP_HOME",
+}
+KEEP_ENV = re.compile(r"^(ANTHROPIC_|CLAUDE_|LC_)", re.IGNORECASE)
+# Named in config.json (« env_keep »): a proxy, a certificate, a tool's home…
+ENV_KEEP = set()
 
 BRANCH_RE = re.compile(r"(feature|hotfix|bugfix|security|quality)/[a-z0-9]+(-[a-z0-9]+)*")
 # A card id as the app makes them, and the only form joined into a path: a
@@ -519,7 +534,9 @@ def git_setup_changed(before):
 
 
 def claude_env():
-    return {k: v for k, v in os.environ.items() if KEEP_ENV.match(k) or not SECRET_ENV.search(k)}
+    """The environment Claude and what it runs get: only the variables known to be needed."""
+    keep = SYSTEM_ENV | {k.upper() for k in ENV_KEEP}
+    return {k: v for k, v in os.environ.items() if k.upper() in keep or KEEP_ENV.match(k)}
 
 
 def board_context():
@@ -792,7 +809,7 @@ def use(t):
 
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, TARGETS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, TARGETS
     try:
         cfg = read_json(CONFIG_PATH)
     except FileNotFoundError:
@@ -802,6 +819,9 @@ def load_config():
     SANDBOX = cfg.get("sandbox", [])
     if not strings(SANDBOX):
         sys.exit("« sandbox » doit être une liste de chaînes, par exemple [\"docker\", \"run\", …].")
+    ENV_KEEP = cfg.get("env_keep", [])
+    if not strings(ENV_KEEP):
+        sys.exit("« env_keep » doit être une liste de noms de variables, par exemple [\"HTTPS_PROXY\"].")
     shared = {k: cfg[k] for k in PER_BOARD if k in cfg}
     boards = cfg.get("boards")
     if boards is not None and not (isinstance(boards, list) and boards and all(isinstance(b, dict) for b in boards)):

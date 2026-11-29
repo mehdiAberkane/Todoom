@@ -41,7 +41,7 @@ La merge request passe par les options de push de GitLab : aucun token n'est né
 - **toute personne ou tout programme qui peut écrire dans le dossier Todoom sur Drive** : créer ou modifier un ticket dans « En cours » suffit ;
 - **tout texte qui finit dans un ticket** : copier un message d'erreur, une issue ou une page web dans une description ou un commentaire, c'est le donner en instruction à Claude.
 
-Sans isolation, ce code tourne **avec tes droits** : tes fichiers, ton navigateur, tes clés SSH (`~/.ssh`) et ce qu'elles ouvrent, tes autres dépôts. L'agent retire déjà de l'environnement de Claude les variables qui ressemblent à des secrets (jetons, mots de passe, agent SSH), mais pas les fichiers que ton compte peut lire. Au démarrage, `agent.log` le rappelle tant qu'aucune isolation n'est configurée.
+Sans isolation, ce code tourne **avec tes droits** : tes fichiers, ton navigateur, tes clés SSH (`~/.ssh`) et ce qu'elles ouvrent, tes autres dépôts. L'agent ne passe déjà à Claude que les variables d'environnement nécessaires (système, Go, Rust, et sa propre connexion `ANTHROPIC_*` / `CLAUDE_*`), plus celles nommées dans `env_keep` : un jeton, un mot de passe, `DATABASE_URL` ou `KUBECONFIG` ne lui parviennent pas. Mais les fichiers que ton compte peut lire, si. Au démarrage, `agent.log` le rappelle tant qu'aucune isolation n'est configurée.
 
 ### Réduire le risque
 
@@ -95,8 +95,9 @@ Copier `config.example.json` en `config.json` et le remplir :
 | `remote` | dépôt distant où pousser (`origin` par défaut) |
 | `poll_seconds`, `ticket_timeout_minutes` | rythme de surveillance et durée maximale d'un ticket |
 | `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) |
+| `env_keep` | variables d'environnement à passer en plus à Claude, par leur nom (vide par défaut). Par exemple `["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]` derrière un proxy, ou `["DOCKER_HOST"]` pour `sandbox` |
 
-Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tableau prend ses propres clés, sinon celles du haut du fichier, sinon les valeurs par défaut. `poll_seconds`, `ticket_timeout_minutes` et `sandbox` valent pour tous. L'ancien format, un seul tableau en haut du fichier, marche toujours.
+Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tableau prend ses propres clés, sinon celles du haut du fichier, sinon les valeurs par défaut. `poll_seconds`, `ticket_timeout_minutes`, `sandbox` et `env_keep` valent pour tous. L'ancien format, un seul tableau en haut du fichier, marche toujours.
 
 ```json
 {
