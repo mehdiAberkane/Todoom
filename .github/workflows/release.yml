@@ -12,8 +12,12 @@
 #   beforeBuildCommand is emptied there and cargo finds everything up to date,
 #   so no dependency code (vite, plugins, build.rs, macros) runs next to the key;
 # - no cache is restored in the build job (a CI run could have written it);
-# - only the two steps that sign receive the key, and only from the
-#   "release" environment, which only runs from v* tags can enter;
+# - before the build, the key is only checked for presence, in plain shell
+#   (no npx, nothing from node_modules): dependency code running there could
+#   read the key and change the sources the build is about to compile;
+# - only the two steps that sign, after the build, run code with the key, and
+#   receive it through the environment, never on a command line; only from
+#   the "release" environment, which only runs from v* tags can enter;
 # - the checks of ci.yml (tests, Clippy, audits) must pass first.
 # Replacing a leaked key: docs/cle-de-signature.md.
 name: Release
@@ -70,10 +74,11 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      # Fails in seconds, before the long build, when the update signing secrets
-      # are missing or don't match. Errors go to annotations, which are readable
-      # without signing in (unlike the job logs).
-      - name: Check update signing secrets
+      # Fails in seconds, before the long build, when an update signing secret
+      # is missing. Plain shell only: no dependency code runs next to the key
+      # before the build. Errors go to annotations, which are readable without
+      # signing in (unlike the job logs).
+      - name: Check update signing secrets are set
         shell: bash
         env:
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -81,12 +86,7 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY absent ou vide"; exit 1; }
           [ -n "$PASSWORD" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD absent ou vide"; exit 1; }
-          echo probe > "$RUNNER_TEMP/probe.txt"
-          if ! out=$(npx tauri signer sign -k "$KEY" -p "$PASSWORD" "$RUNNER_TEMP/probe.txt" 2>&1); then
-            echo "::error::Clé de signature refusée : $(echo "$out" | tail -n 2 | tr '\n' ' ')"
-            exit 1
-          fi
-          echo "Clé et mot de passe de signature valides."
+          echo "Secrets de signature présents."
 
       # Everything that runs dependency code, without the key: the interface,
       # then the Rust build with the very config of the signing step (same
@@ -98,6 +98,24 @@ jobs:
         run: |
           npm run build
           npx tauri build --no-bundle $TARGET --config src-tauri/tauri.sign.conf.json
+
+      # Whether the key and its password match, before the bundling: a clear
+      # annotation instead of a failure deep in tauri-action's log. After the
+      # build, so nothing it compiles can be changed from here; the key comes
+      # through the environment, never on the command line.
+      - name: Check the update signing key
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          echo probe > "$RUNNER_TEMP/probe.txt"
+          if ! out=$(npx tauri signer sign "$RUNNER_TEMP/probe.txt" 2>&1); then
+            echo "::error::Clé de signature refusée : $(echo "$out" | tail -n 2 | tr '\n' ' ')"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/probe.txt.sig"
+          echo "Clé et mot de passe de signature valides."
 
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
