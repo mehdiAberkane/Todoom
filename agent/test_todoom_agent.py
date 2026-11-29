@@ -278,6 +278,78 @@ class HistoryTest(unittest.TestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), broken)
 
 
+def link_dir(target, link):
+    """A folder link: a junction on Windows (no rights needed), a symbolic link elsewhere."""
+    if os.name == "nt":
+        import subprocess
+        subprocess.run(["cmd", "/C", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        os.symlink(target, link)
+
+
+class LinksTest(unittest.TestCase):
+    """Nothing of the data folder is read or written through a link (TOD-103, as TOD-85 for the app)."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.board = base / "data" / "boards" / "b1"
+        (self.board / "cards").mkdir(parents=True)
+        self.outside = base / "outside"
+        self.outside.mkdir()
+        patcher = mock.patch.object(agent, "BOARD_DIR", self.board)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        # Links first, so nothing is removed through them.
+        for p in sorted(Path(self.tmp.name).rglob("*"), key=lambda x: len(x.parts), reverse=True):
+            if agent.is_link(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    os.rmdir(p)
+        self.tmp.cleanup()
+
+    def test_a_linked_cards_folder_is_not_read(self):
+        (self.outside / "secret.json").write_text('{"id": "secret"}', encoding="utf-8")
+        os.rmdir(self.board / "cards")
+        link_dir(self.outside, self.board / "cards")
+        with self.assertRaises(agent.LinkRefused):
+            agent.read_json(self.board / "cards" / "secret.json")
+        # Outside the data folder (config.json): not concerned.
+        (self.outside / "config.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(agent.read_json(self.outside / "config.json"), {})
+
+    def test_a_comment_is_not_written_through_a_linked_folder(self):
+        (self.board / "comments").mkdir()
+        link_dir(self.outside, self.board / "comments" / "abc")
+        with self.assertRaises(agent.LinkRefused):
+            agent.add_comment({"id": "abc"}, "Bonjour")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_no_folder_is_made_through_a_link(self):
+        link_dir(self.outside, self.board / "history")
+        with self.assertRaises(agent.LinkRefused):
+            agent.make_dir(self.board / "history" / "abc")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_a_temp_file_left_as_a_link_is_not_written_through(self):
+        card = self.board / "cards" / "abc.json"
+        link_dir(self.outside, card.with_suffix(".tmp"))
+        agent.write_json(card, {"id": "abc"})
+        self.assertEqual(json.loads(card.read_text(encoding="utf-8")), {"id": "abc"})
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_the_agent_status_is_not_written_through_a_link(self):
+        link_dir(self.outside, self.board / "agents")
+        agent._status.clear()
+        with self.assertLogs(agent.log, "WARNING"):
+            agent.write_status("idle", force=True)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+
 class UpdatedAtTest(unittest.TestCase):
     def test_updated_at_always_moves_forward(self):
         ahead = "2999-01-01T00:00:00.000Z"

@@ -169,7 +169,60 @@ def next_updated_at(previous):
 MAX_DATA_FILE_BYTES = 5 * 1024 * 1024
 
 
+class LinkRefused(OSError):
+    """A path of the data folder that goes through a link: it could lead out of the folder."""
+
+
+def is_link(path):
+    """A symbolic link, or a junction on Windows (it leads elsewhere too).
+
+    Read without following it. Cloud placeholders (OneDrive, Dropbox) are
+    reparse points with other tags: they are files, not links.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return getattr(st, "st_reparse_tag", 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def data_root():
+    """The Todoom folder (above boards/<id>), else the board's own folder."""
+    return BOARD_DIR.parent.parent if BOARD_DIR.parent.name == "boards" else BOARD_DIR
+
+
+def refuse_links(path):
+    """No path of the data folder is read or written through a link, as in the app and the command (TOD-85).
+
+    The folder itself is the user's choice, and may be one. Paths outside it
+    (config.json, the repository) are not concerned.
+    """
+    if BOARD_DIR is None:
+        return
+    root = Path(os.path.abspath(data_root()))
+    try:
+        rel = Path(os.path.abspath(path)).relative_to(root)
+    except ValueError:
+        return
+    at = root
+    for part in rel.parts:
+        at = at / part
+        if not os.path.lexists(at):
+            return  # nothing there yet: what follows doesn't exist either
+        if is_link(at):
+            raise LinkRefused(f"{rel.as_posix()} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.")
+
+
+def make_dir(path):
+    """A folder of the data folder, made if missing, never through a link."""
+    refuse_links(path)
+    path.mkdir(parents=True, exist_ok=True)
+
+
 def read_json(path):
+    refuse_links(path)
     if os.path.getsize(path) > MAX_DATA_FILE_BYTES:
         raise OSError(f"{path} : plus de 5 Mo, ignoré")
     with open(path, encoding="utf-8-sig") as f:
@@ -178,8 +231,17 @@ def read_json(path):
 
 def write_json(path, data):
     # Write then rename, so Drive and the app never see a half-written file.
+    refuse_links(path)
     tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    # Never written through a link left at its place: removed (the link, not
+    # where it points), then created only if nothing is there.
+    if os.path.lexists(tmp):
+        try:
+            os.unlink(tmp)
+        except OSError:
+            os.rmdir(tmp)  # a junction to a folder
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+    with open(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
 
@@ -230,7 +292,7 @@ def comments_of(card):
 def add_comment(card, text):
     comment = {"id": uid(), "cardId": card["id"], "createdAt": now(), "author": AUTHOR, "text": text}
     path = BOARD_DIR / "comments" / card["id"] / f"{comment['id']}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_dir(path.parent)
     write_json(path, comment)
 
 
@@ -250,7 +312,7 @@ def record_history(card, events):
         log.warning("historique de « %s » illisible (%s) : pas écrasé, ce changement n'y est pas noté",
                     card.get("title", card["id"]), path)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_dir(path.parent)
     write_json(path, {"cardId": card["id"], "writer": WRITER, "events": earlier + events})
 
 
@@ -753,7 +815,7 @@ def write_status(state, card=None, force=False):
             "since": since, "heartbeat": now(), "pollSeconds": POLL_SECONDS}
     try:
         folder = BOARD_DIR / "agents"
-        folder.mkdir(parents=True, exist_ok=True)
+        make_dir(folder)
         write_json(folder / f"{WRITER}.json", data)
     except OSError as e:
         log.warning("état de l'agent non écrit : %s", e)
