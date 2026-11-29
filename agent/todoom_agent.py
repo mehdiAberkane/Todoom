@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CONFIG_PATH = Path(__file__).with_name("config.json")
@@ -148,6 +148,22 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def next_updated_at(previous):
+    """Now, or 1 ms after `previous` if that is later: updatedAt always moves forward, as nextUpdatedAt in the app.
+
+    The app keeps the most recent version of a file seen twice: a write dated
+    before the one it replaces (clocks of two computers) would be taken as older.
+    """
+    clock = datetime.now(timezone.utc)
+    try:
+        prev = datetime.fromisoformat(previous.replace("Z", "+00:00")) if isinstance(previous, str) else None
+    except ValueError:
+        prev = None
+    if prev is not None and prev.tzinfo is not None:
+        clock = max(clock, prev + timedelta(milliseconds=1))
+    return clock.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 # The biggest data file read (MAX_DATA_FILE_BYTES of the app): one past it is a
 # fault (sync accident, faulty script) and is skipped like an unreadable file.
 MAX_DATA_FILE_BYTES = 5 * 1024 * 1024
@@ -186,7 +202,7 @@ def ensure_columns(board_path):
             col = {"id": uid(), "name": name}
             board["columns"].append(col)
             names[name] = col["id"]
-        board["updatedAt"] = now()
+        board["updatedAt"] = next_updated_at(board.get("updatedAt"))
         write_json(board_path, board)
         log.info("colonnes ajoutées : %s", ", ".join(missing))
     return names
@@ -287,7 +303,7 @@ def mark_merged():
         if not git("branch", "--merged", BASE_BRANCH, "--list", branch, check=False):
             continue
         card["mergeRequest"] = {**mr, "state": "merged"}
-        card["updatedAt"] = now()
+        card["updatedAt"] = next_updated_at(card.get("updatedAt"))
         write_json(path, card)
         record_history(card, [{"at": card["updatedAt"], "by": AUTHOR, "field": "mergeRequest",
                                "from": mr_text(mr), "to": mr_text(card["mergeRequest"])}])
@@ -300,7 +316,7 @@ def move(card_path, card, column, cols):
     before = names.get(card.get("columnId"))
     card["columnId"] = cols[column]
     card["order"] = time.time()  # lands at the bottom of the column
-    card["updatedAt"] = now()
+    card["updatedAt"] = next_updated_at(card.get("updatedAt"))
     write_json(card_path, card)
     if before != column:
         record_history(card, [{"at": card["updatedAt"], "by": AUTHOR, "field": "column", "from": before, "to": column}])
@@ -599,11 +615,36 @@ def stop_on_changed_setup(card_path, card, cols):
     sys.exit("configuration git du dépôt modifiée pendant le ticket : agent arrêté (voir le commentaire de la carte)")
 
 
+def still_to_take(card_path, cols):
+    """The card as it is on disk now, if it is still ours to take; else None.
+
+    The listing of the turn can be old by the time a card comes up (a ticket
+    takes up to TICKET_TIMEOUT): it may have been changed, taken, moved or
+    archived meanwhile, and writing the old copy would undo that.
+    """
+    try:
+        card = read_json(card_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not (isinstance(card, dict) and isinstance(card.get("id"), str) and card["id"] == card_path.stem
+            and isinstance(card.get("title"), str)):
+        return None
+    if card.get("columnId") != cols.get(COL_TRIGGER) or card.get("archivedAt") or asleep(card) or held_by_other(card):
+        return None
+    return card
+
+
 def process(card_path, card, cols):
+    """Works the card through; returns whether it was taken (False: left as it is)."""
+    fresh = still_to_take(card_path, cols)
+    if fresh is None:
+        log.info("« %s » a changé depuis la lecture du tableau (déplacée, prise ou archivée) : laissée", card.get("title"))
+        return False
+    card = fresh
     title = card["title"]
     if git("status", "--porcelain", "--untracked-files=no"):
         log.warning("dépôt modifié, ticket « %s » laissé en attente", title)
-        return
+        return False
     claim_events = set_claim(card, True)
     move(card_path, card, COL_LOCK, cols)
     write_status("working", card)
@@ -679,6 +720,7 @@ def process(card_path, card, cols):
         log.info("    Raison : %s", (summary or "inconnue").splitlines()[0])
     write_status("idle")
     log.info("En attente du prochain ticket...")
+    return True
 
 
 STATUS_EVERY = 60
@@ -756,7 +798,9 @@ def tick(dry_run=False):
         if dry_run:
             log.info("[dry-run] prendrait « %s »", card["title"])
         else:
-            process(path, card, cols)
+            # One card per turn: a ticket takes long, the next turn reads the board afresh.
+            if process(path, card, cols):
+                return
 
 
 tick.trash_logged = set()

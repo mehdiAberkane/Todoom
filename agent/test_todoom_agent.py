@@ -1,5 +1,6 @@
 """Tests for what the agent hands to Claude. Run: python -m unittest discover -s agent"""
 
+import json
 import os
 import time
 import unittest
@@ -216,12 +217,59 @@ class SyncedFolderTest(unittest.TestCase):
             calls.append(("git",) + args)
             return ""
 
-        with mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
+        with mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "still_to_take", return_value=card),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
             with self.assertRaises(SystemExit):
                 agent.process(Path("c.json"), card, {})
         order = [c for c in calls if isinstance(c, str)]
         self.assertEqual(order, ["setup", "update", "branch", "check"])
         self.assertNotIn(("git", "switch"), [c[:2] for c in calls if isinstance(c, tuple)])
+
+
+class FreshCardTest(unittest.TestCase):
+    cols = {"En cours": "c1", "Agent": "c2", "A verifier": "c3", "Echec": "c4"}
+
+    def on_disk(self, tmp, card):
+        path = Path(tmp) / f"{card['id']}.json"
+        path.write_text(json.dumps(card), encoding="utf-8")
+        return path
+
+    def test_the_card_is_read_again_before_it_is_taken(self):
+        import tempfile
+        card = {"id": "abc", "title": "T", "columnId": "c1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.on_disk(tmp, {**card, "description": "changée entre-temps"})
+            self.assertEqual(agent.still_to_take(path, self.cols)["description"], "changée entre-temps")
+            for changed in ({"columnId": "c3"}, {"archivedAt": "2026-11-29T10:00:00.000Z"},
+                            {"claimedBy": {"host": "Mac", "agent": "Claude", "conversation": "x"}}):
+                path = self.on_disk(tmp, {**card, **changed})
+                self.assertIsNone(agent.still_to_take(path, self.cols), changed)
+            (Path(tmp) / "abc.json").unlink()
+            self.assertIsNone(agent.still_to_take(path, self.cols))
+
+    def test_a_card_changed_meanwhile_is_left_untouched(self):
+        stale = {"id": "abc", "title": "T", "columnId": "c1"}
+        with mock.patch.object(agent, "still_to_take", return_value=None),              mock.patch.object(agent, "move", side_effect=AssertionError("must not be written")),              mock.patch.object(agent, "git", side_effect=AssertionError("no git")):
+            self.assertFalse(agent.process(Path("abc.json"), stale, self.cols))
+
+    def test_the_fresh_copy_is_the_one_written(self):
+        stale = {"id": "abc", "title": "T", "columnId": "c1", "description": "vieille"}
+        fresh = {**stale, "description": "nouvelle"}
+        written = []
+        with mock.patch.object(agent, "still_to_take", return_value=fresh),              mock.patch.object(agent, "git", return_value=""),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "move", side_effect=lambda p, c, col, cols: written.append(dict(c)) or (_ for _ in ()).throw(SystemExit)):
+            with self.assertRaises(SystemExit):
+                agent.process(Path("abc.json"), stale, self.cols)
+        self.assertEqual(written[0]["description"], "nouvelle")
+
+
+class UpdatedAtTest(unittest.TestCase):
+    def test_updated_at_always_moves_forward(self):
+        ahead = "2999-01-01T00:00:00.000Z"
+        self.assertEqual(agent.next_updated_at(ahead), "2999-01-01T00:00:00.001Z")
+        late = agent.next_updated_at("2020-01-01T00:00:00.000Z")
+        self.assertGreater(late, "2026-01-01")
+        self.assertTrue(late.endswith("Z") and len(late) == 24, late)
+        for broken in (None, "", "pas une date", 42):
+            self.assertGreater(agent.next_updated_at(broken), "2026-01-01")
 
 
 class ForgeTest(unittest.TestCase):
@@ -446,9 +494,14 @@ class ClaimTest(unittest.TestCase):
              mock.patch.object(agent, "read_json", side_effect=lambda p: files.get(p.name, board)), \
              mock.patch.object(agent, "ensure_columns", return_value=cols), \
              mock.patch.object(agent, "write_status"), \
-             mock.patch.object(agent, "process") as process:
+             mock.patch.object(agent, "process", return_value=False) as process:
             agent.tick()
+        # Left by process (False): the next one is tried in the same turn.
         self.assertEqual(sorted(call.args[1]["id"] for call in process.call_args_list), ["a", "b"])
+        with mock.patch.object(agent, "BOARD_DIR", FakePath("board")),              mock.patch.object(agent, "read_json", side_effect=lambda p: files.get(p.name, board)),              mock.patch.object(agent, "ensure_columns", return_value=cols),              mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "process", return_value=True) as process:
+            agent.tick()
+        # One ticket per turn: the next turn reads the board afresh.
+        self.assertEqual(len(process.call_args_list), 1)
 
     def test_take_and_release_are_recorded(self):
         card = {"id": "x"}
