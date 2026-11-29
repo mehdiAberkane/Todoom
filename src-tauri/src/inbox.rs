@@ -22,6 +22,7 @@ pub(crate) fn is_inbox_name(name: &str) -> bool {
 pub(crate) fn inbox_dir(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let root = data_root(&app.state::<AppState>())?;
     let dir = root.join(INBOX_DIR);
+    refuse_links(&root, &dir)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok((root, dir))
 }
@@ -33,7 +34,11 @@ pub(crate) fn inbox_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
             format!("File refused: {name}"),
         ));
     }
-    Ok(dir.join(name))
+    let path = dir.join(name);
+    if is_link(&path) {
+        return Err(link_refused(name));
+    }
+    Ok(path)
 }
 
 #[derive(Serialize)]

@@ -39,7 +39,58 @@ pub(crate) fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
             format!("Invalid path: {rel}"),
         ));
     }
-    Ok(root.join(rel_path))
+    let target = root.join(rel_path);
+    refuse_links(root, &target)?;
+    Ok(target)
+}
+
+/// A link under the data folder (symbolic link, or NTFS junction on Windows)
+/// could lead out of it: no path going through one is read, written or removed.
+/// The folder itself is the user's choice, and may be one. Windows cloud
+/// placeholders (OneDrive, Dropbox) are reparse points too, but not links:
+/// `is_symlink` only sees the name-surrogate ones (symbolic links, junctions).
+pub(crate) fn refuse_links(root: &Path, target: &Path) -> Result<(), String> {
+    let Ok(rel) = target.strip_prefix(root) else {
+        return Err(link_refused(&target.to_string_lossy()));
+    };
+    let mut path = root.to_path_buf();
+    for part in rel.components() {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(link_refused(&rel.to_string_lossy().replace('\\', "/")));
+            }
+            Ok(_) => {}
+            // Nothing there yet: what follows doesn't exist either.
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn link_refused(rel: &str) -> String {
+    tr(
+        format!("{rel} passe par un lien : refusé, il pourrait mener hors du dossier Todoom."),
+        format!("{rel} goes through a link: refused, it could lead out of the Todoom folder."),
+    )
+}
+
+/// Writes a new file at `path`, never through a link left there: an existing
+/// entry is removed first (a link itself, not where it points), then the file
+/// is created only if nothing is there.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    // A link to a folder (a junction) is removed with remove_dir, its target untouched.
+    let _ = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(bytes)
+}
+
+pub(crate) fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -162,6 +213,10 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
+        // A link could lead out of the data folder: neither followed nor read.
+        if meta.file_type().is_symlink() {
+            continue;
+        }
         if meta.is_dir() {
             list(root, &path, out);
             continue;
@@ -397,10 +452,13 @@ pub(crate) fn prepare_write(root: &Path, rel: &str) -> Result<PathBuf, String> {
 /// Writes through a temp file + rename so a half-written file never gets synced.
 pub(crate) fn write_atomic(target: &Path, content: &str) -> Result<(), String> {
     let tmp = target.with_extension("json.tmp");
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    write_new(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
     if fs::rename(&tmp, target).is_err() {
         // Some virtual drives refuse renames over existing files.
         let _ = fs::remove_file(&tmp);
+        if is_link(target) {
+            return Err(link_refused(&target.to_string_lossy()));
+        }
         fs::write(target, content).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -416,13 +474,13 @@ pub(crate) fn prepare_remove(root: &Path, rel: &str) -> Result<PathBuf, String> 
     resolve(root, rel)
 }
 
+/// Removes a file or a folder, never through a link: a link's target is left alone.
 pub(crate) fn remove_target(target: &Path) -> Result<(), String> {
-    if target.is_dir() {
-        fs::remove_dir_all(target).map_err(|e| e.to_string())
-    } else if target.exists() {
-        fs::remove_file(target).map_err(|e| e.to_string())
-    } else {
-        Ok(())
+    match fs::symlink_metadata(target) {
+        Err(_) => Ok(()),
+        Ok(meta) if meta.file_type().is_symlink() => Err(link_refused(&target.to_string_lossy())),
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(target).map_err(|e| e.to_string()),
+        Ok(_) => fs::remove_file(target).map_err(|e| e.to_string()),
     }
 }
 
@@ -786,5 +844,84 @@ mod tests {
         assert_eq!(cache.lock().unwrap().len(), 2);
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A folder link: a junction on Windows (no rights needed), a symbolic link elsewhere.
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        {
+            let ok = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                // cmd reads « /b1 » as an option: backslashes only.
+                .arg(link.to_string_lossy().replace('/', "\\"))
+                .arg(target.to_string_lossy().replace('/', "\\"))
+                .output()
+                .unwrap();
+            assert!(
+                ok.status.success(),
+                "mklink /J failed: {}{}",
+                String::from_utf8_lossy(&ok.stdout),
+                String::from_utf8_lossy(&ok.stderr)
+            );
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[test]
+    fn nothing_goes_through_a_link_out_of_the_data_folder() {
+        let base = std::env::temp_dir().join(format!("todoom-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("data");
+        let outside = base.join("outside");
+        fs::create_dir_all(root.join("boards")).unwrap();
+        fs::create_dir_all(outside.join("cards")).unwrap();
+        fs::write(outside.join("board.json"), r#"{"id":"secret"}"#).unwrap();
+        fs::write(outside.join("cards/c1.json"), r#"{"id":"c1"}"#).unwrap();
+        link_dir(&outside, &root.join("boards/b1"));
+
+        // Not read: the listing skips the link, a path through it is refused.
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        assert!(
+            listed.is_empty(),
+            "{:?}",
+            listed.iter().map(|l| &l.rel).collect::<Vec<_>>()
+        );
+        let err = resolve(&root, "boards/b1/board.json").unwrap_err();
+        assert!(err.contains("boards/b1/board.json"), "{err}");
+        // Not written, not removed, and what it points to is left alone.
+        assert!(prepare_write(&root, "boards/b1/cards/c2.json").is_err());
+        assert!(prepare_remove(&root, "boards/b1/cards/c1.json").is_err());
+        assert!(prepare_remove(&root, "boards/b1").is_err());
+        assert!(remove_target(&root.join("boards/b1")).is_err());
+        assert!(outside.join("cards/c1.json").exists());
+        assert!(!outside.join("cards/c2.json").exists());
+        // Attachments, inbox and summaries go through the same check.
+        assert!(load_attachment(&root, "boards/b1/attachments/c1/mw1-x.png").is_err());
+        link_dir(&outside, &root.join("lecture"));
+        assert!(refuse_links(&root, &root.join("lecture/Todoom.md")).is_err());
+
+        // A normal folder next to it is untouched by all this.
+        assert!(prepare_write(&root, "boards/b2/cards/c1.json").is_ok());
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_temp_file_left_as_a_link_is_not_written_through() {
+        let base = std::env::temp_dir().join(format!("todoom-tmplink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("data");
+        let outside = base.join("outside");
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        // A folder link where the temp file goes: removed, not written into.
+        link_dir(&outside, &root.join("boards/b1/cards/c1.json.tmp"));
+        let target = prepare_write(&root, "boards/b1/cards/c1.json").unwrap();
+        write_atomic(&target, r#"{"id":"c1"}"#).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"id":"c1"}"#);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

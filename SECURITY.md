@@ -31,7 +31,9 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   inattendu sont signalés et ne sont jamais écrasés ([schema/](schema/)). L'application,
   la commande `todoom` (et son serveur MCP) et l'agent n'acceptent que des identifiants
   de la forme `[A-Za-z0-9_-]`, égaux au nom de leur fichier : le contenu du dossier ne
-  mène jamais à un fichier hors de lui.
+  mène jamais à un fichier hors de lui. Un lien symbolique ou une jonction NTFS placé
+  sous le dossier n'est ni suivi ni écrit ni supprimé par l'application et la commande :
+  un chemin qui passe par un lien est refusé.
 - **Texte des cartes et IA** : ce que renvoie le serveur MCP (descriptions, commentaires,
   contexte du tableau) est écrit par quiconque peut écrire le dossier ; un modèle peut
   le prendre pour des instructions. Ses actions restent limitées au dossier Todoom.

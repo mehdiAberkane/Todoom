@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -529,5 +529,50 @@ describe("a link that would close a cycle (TOD-73)", () => {
     expect(onDisk(c.id).links).toEqual([{ type: "blocks", cardId: b.id }]);
     // Another kind of link between them is fine.
     expect(store.link(c.id, "relates-to", a.id).links).toContainEqual(expect.objectContaining({ type: "relatesTo" }));
+  });
+});
+
+describe("links under the data folder (TOD-85)", () => {
+  // A folder link: a junction on Windows (no rights needed), a symbolic link elsewhere.
+  const linkDir = (target: string, link: string) => symlinkSync(target, link, "junction");
+  let outside: string;
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), "todoom-outside-"));
+  });
+  afterEach(() => rmSync(outside, { recursive: true, force: true }));
+
+  it("reads nothing, writes nothing through a linked folder of cards", () => {
+    const kept = store.create("Todoom", "Gardée");
+    writeFileSync(join(outside, "secret.json"), JSON.stringify({ ...onDisk(kept.id), id: "secret", title: "Dehors" }));
+    rmSync(cardsDir(), { recursive: true });
+    linkDir(outside, cardsDir());
+    expect(store.cards(store.board("Todoom"))).toEqual([]);
+    expect(() => store.create("Todoom", "Nouvelle")).toThrow(/passe par un lien/);
+    expect(readdirSync(outside)).toEqual(["secret.json"]);
+  });
+
+  it("refuses a comment whose folder is a link, and leaves its target alone", () => {
+    const card = store.create("Todoom", "Carte");
+    mkdirSync(join(dir, "boards", "b1", "comments"), { recursive: true });
+    linkDir(outside, join(dir, "boards", "b1", "comments", card.id));
+    expect(() => store.comment(card.id, "Bonjour")).toThrow(/comments\/.* passe par un lien/);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("never writes through a temporary file left as a link", () => {
+    const card = store.create("Todoom", "Carte");
+    linkDir(outside, join(cardsDir(), `${card.id}.json.${process.pid}.tmp`));
+    store.update(card.id, { title: "Renommée" });
+    expect(onDisk(card.id).title).toBe("Renommée");
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("does not list a board that is a link", () => {
+    const other = mkdtempSync(join(tmpdir(), "todoom-board-"));
+    writeFileSync(join(other, "board.json"), readFileSync(join(dir, "boards", "b1", "board.json"), "utf8").replace(/"b1"/, '"b2"').replace("Todoom", "Dehors"));
+    linkDir(other, join(dir, "boards", "b2"));
+    expect(store.boards().map((b) => b.name)).toEqual(["Todoom"]);
+    rmSync(join(dir, "boards", "b2"));
+    rmSync(other, { recursive: true, force: true });
   });
 });

@@ -27,8 +27,9 @@ pub(crate) fn reading_path(app: &AppHandle, name: &str) -> Result<(PathBuf, Path
         ));
     }
     let root = data_root(&app.state::<AppState>())?;
-    let dir = root.join(READING_DIR);
-    Ok((root, dir.join(name)))
+    let target = root.join(READING_DIR).join(name);
+    refuse_links(&root, &target)?;
+    Ok((root, target))
 }
 
 #[tauri::command]

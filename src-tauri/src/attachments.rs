@@ -43,7 +43,7 @@ pub(crate) fn store_attachment(root: &Path, rel: &str, bytes: &[u8]) -> Result<P
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let tmp = target.with_extension("part");
-    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    write_new(&tmp, bytes).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
     Ok(target)
 }

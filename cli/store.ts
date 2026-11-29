@@ -3,9 +3,9 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Board, Card, Column } from "../src/types";
 import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
@@ -82,8 +82,36 @@ function byName<T extends { id: string; name: string }>(items: T[], wanted: stri
   );
 }
 
+/**
+ * A path under the data folder that goes through a link (symbolic link, or
+ * NTFS junction on Windows) could lead out of it: refused, as in the app. The
+ * folder itself is the user's choice, and may be one.
+ */
+export function refuseLinks(root: string, path: string) {
+  const rel = relative(root, path);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new TodoomError(`Hors du dossier de données : ${path}`);
+  let at = root;
+  for (const part of rel.split(sep)) {
+    at = join(at, part);
+    let link: boolean;
+    try {
+      link = lstatSync(at).isSymbolicLink();
+    } catch {
+      return; // nothing there yet: what follows doesn't exist either
+    }
+    if (link) throw new TodoomError(`${rel.split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
+  }
+}
+
+/** A folder under the data folder, made if missing, never through a link. */
+function mkdirUnder(root: string, dir: string) {
+  refuseLinks(root, dir);
+  mkdirSync(dir, { recursive: true });
+}
+
 /** A data file, unless it is over MAX_DATA_FILE_BYTES: then not read at all (the callers skip it, as the app does). */
-function readJson(path: string): unknown {
+function readJson(root: string, path: string): unknown {
+  refuseLinks(root, path);
   // Opened once: the size checked is the size of the file read, even if it is replaced meanwhile.
   const fd = openSync(path, "r");
   try {
@@ -96,11 +124,14 @@ function readJson(path: string): unknown {
 }
 
 /** Writes through a temporary file, so the app and Drive never see half a file; never past MAX_DATA_FILE_BYTES. */
-function writeAtomic(path: string, data: unknown) {
+function writeAtomic(root: string, path: string, data: unknown) {
   const text = JSON.stringify(data, null, 2) + "\n";
   if (Buffer.byteLength(text) > MAX_DATA_FILE_BYTES) throw new TodoomError(`Refusé : le fichier dépasserait 5 Mo (${path}).`);
+  refuseLinks(root, path);
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, "utf8");
+  // Never written through a link left there: removed (the link, not its target), then created new.
+  rmSync(tmp, { force: true, recursive: true });
+  writeFileSync(tmp, text, { encoding: "utf8", flag: "wx" });
   renameSync(tmp, path);
 }
 
@@ -253,7 +284,7 @@ export class Store {
     const boards: Board[] = [];
     for (const id of this.boardIds()) {
       try {
-        const raw = readJson(join(this.boardDir(id), "board.json"));
+        const raw = readJson(this.dir, join(this.boardDir(id), "board.json"));
         // The id is also the folder name: one that differs (« ../x ») would lead out of the data folder.
         if (boardProblem(raw) || (raw as Board).id !== id) continue;
         const b = raw as Board;
@@ -276,7 +307,7 @@ export class Store {
     for (const f of readdirSync(dir)) {
       if (!f.endsWith(".json")) continue;
       try {
-        const raw = readJson(join(dir, f));
+        const raw = readJson(this.dir, join(dir, f));
         // Same for a card and its file name.
         if (cardProblem(raw) || `${(raw as Card).id}.json` !== f) continue;
         cards.push(withDefaults(raw as Card, board));
@@ -309,7 +340,7 @@ export class Store {
   }
 
   private readCard(board: Board, id: string): Card {
-    const raw = readJson(join(this.boardDir(board.id), "cards", `${id}.json`));
+    const raw = readJson(this.dir, join(this.boardDir(board.id), "cards", `${id}.json`));
     const problem = cardProblem(raw) ?? ((raw as Card).id !== id ? { code: "bad_field", field: "id" } : null);
     if (problem) throw new TodoomError(`Fichier de la carte ${id} invalide (${problem.code}${problem.field ? ` : ${problem.field}` : ""})`);
     return withDefaults(raw as Card, board);
@@ -369,15 +400,15 @@ export class Store {
     };
     const problem = boardProblem(board);
     if (problem) throw new TodoomError(refusal("Tableau", problem));
-    mkdirSync(join(this.boardDir(board.id), "cards"), { recursive: true });
-    writeAtomic(join(this.boardDir(board.id), "board.json"), board);
+    mkdirUnder(this.dir, join(this.boardDir(board.id), "cards"));
+    writeAtomic(this.dir, join(this.boardDir(board.id), "board.json"), board);
     return this.boardDetail(board.id);
   }
 
   /** The interface language set in Todoom (shared settings), French when none. */
   private language(): "fr" | "en" {
     try {
-      const raw = readJson(join(this.dir, "settings.json")) as { language?: unknown };
+      const raw = readJson(this.dir, join(this.dir, "settings.json")) as { language?: unknown };
       return raw.language === "en" ? "en" : "fr";
     } catch {
       return "fr";
@@ -388,12 +419,12 @@ export class Store {
   setBoardDescription(wanted: string, text: string) {
     const board = this.board(wanted);
     const path = join(this.boardDir(board.id), "board.json");
-    const raw = readJson(path) as Board;
+    const raw = readJson(this.dir, path) as Board;
     const description = text.replace(/\s+$/, "");
     const next = { ...raw, description, updatedAt: nextUpdatedAt(raw.updatedAt) };
     const problem = boardProblem(next);
     if (problem) throw new TodoomError(refusal("Tableau", problem));
-    writeAtomic(path, next);
+    writeAtomic(this.dir, path, next);
     return this.boardDetail(board.id);
   }
 
@@ -402,8 +433,8 @@ export class Store {
     if (board.key) return board;
     const key = deriveKey(board.name, this.boards(true).map((b) => b.key).filter((k): k is string => !!k));
     const path = join(this.boardDir(board.id), "board.json");
-    const raw = readJson(path) as Board;
-    writeAtomic(path, { ...raw, key, updatedAt: nextUpdatedAt(raw.updatedAt) });
+    const raw = readJson(this.dir, path) as Board;
+    writeAtomic(this.dir, path, { ...raw, key, updatedAt: nextUpdatedAt(raw.updatedAt) });
     return { ...board, key };
   }
 
@@ -469,9 +500,9 @@ export class Store {
     const path = join(this.boardDir(board.id), "cards", `${card.id}.json`);
     // Read again just before writing: changed since (by the app, or before the lock), the operation starts over.
     this.beforeWrite?.(card);
-    const onDisk = existsSync(path) ? (readJson(path) as Card).updatedAt : undefined;
+    const onDisk = existsSync(path) ? (readJson(this.dir, path) as Card).updatedAt : undefined;
     if (onDisk !== previous?.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
-    writeAtomic(path, saved);
+    writeAtomic(this.dir, path, saved);
     this.record(board, previous, saved);
     return saved;
   }
@@ -487,13 +518,13 @@ export class Store {
     const path = join(this.dir, historyPath(board.id, next.id, writer));
     let earlier: HistoryEvent[] = [];
     try {
-      const raw = readJson(path);
+      const raw = readJson(this.dir, path);
       if (!historyProblem(raw)) earlier = (raw as { events: HistoryEvent[] }).events;
     } catch {
       /* first change recorded by this tool */
     }
-    mkdirSync(dirname(path), { recursive: true });
-    writeAtomic(path, { cardId: next.id, writer, events: [...earlier, ...events] });
+    mkdirUnder(this.dir, dirname(path));
+    writeAtomic(this.dir, path, { cardId: next.id, writer, events: [...earlier, ...events] });
   }
 
   /** Comments of a card, oldest first. */
@@ -518,7 +549,7 @@ export class Store {
       .filter((f) => f.endsWith(".json"))
       .flatMap((f) => {
         try {
-          return [readJson(join(dir, f))];
+          return [readJson(this.dir, join(dir, f))];
         } catch {
           return [];
         }
@@ -616,15 +647,17 @@ export class Store {
     // Comments, history and attachments: their folders move as they are.
     for (const kind of ["comments", "history", "attachments"]) {
       const from = join(this.boardDir(source.id), kind, card.id);
+      refuseLinks(this.dir, from);
       if (!existsSync(from)) continue;
       const to = join(this.boardDir(target.id), kind, card.id);
-      mkdirSync(dirname(to), { recursive: true });
+      refuseLinks(this.dir, to);
+      mkdirUnder(this.dir, dirname(to));
       renameSync(from, to);
     }
     const saved = { ...moved, updatedAt: nextUpdatedAt(card.updatedAt) };
     const problem = cardProblem(saved);
     if (problem) throw new TodoomError(refusal("Carte", problem));
-    writeAtomic(join(this.boardDir(target.id), "cards", `${card.id}.json`), saved);
+    writeAtomic(this.dir, join(this.boardDir(target.id), "cards", `${card.id}.json`), saved);
     rmSync(join(this.boardDir(source.id), "cards", `${card.id}.json`), { force: true });
     const columnName0 = source.columns.find((c) => c.id === card.columnId)?.name ?? "?";
     this.appendEvents(target, saved, [
@@ -861,8 +894,8 @@ export class Store {
     const { card, board } = this.card(cardId);
     const comment: CardComment = { id: uid(), cardId: card.id, createdAt: new Date().toISOString(), author: this.who.author, text: text.trim() };
     const path = join(this.dir, commentPath(comment, board.id));
-    mkdirSync(dirname(path), { recursive: true });
-    writeAtomic(path, comment);
+    mkdirUnder(this.dir, dirname(path));
+    writeAtomic(this.dir, path, comment);
     return { ...comment, ref: refOf(board, card) };
   }
 }
