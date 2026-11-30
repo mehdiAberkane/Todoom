@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Card, LinkType } from "../types";
-import { blocksNoMore, isFinished, LINK_TYPES, type Located } from "../lib/links";
+import { blocksNoMore, isFinished, knownLinks, LINK_TYPES, type Located } from "../lib/links";
 import { refOf, refsIn } from "../lib/shortid";
 import { createsCycle, dependsOnIn } from "../lib/depGraph";
 import { t } from "../lib/i18n";
@@ -52,7 +52,7 @@ export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps
   return (
     <>
       <h4>{t("field.links")}</h4>
-      {card.links.length > 0 && (
+      {knownLinks(card).length > 0 && (
         <ul className="links">
           {LINK_TYPES.flatMap((kind) =>
             card.links

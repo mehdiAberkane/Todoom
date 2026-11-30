@@ -164,6 +164,15 @@ describe("writes", () => {
     expect(() => store.update(a.id, { priority: "P9" })).toThrow(/Priorité.*P1/);
   });
 
+  it("reads a due date written wrong as none, and keeps a link of an unknown type (TOD-94)", () => {
+    const a = store.create("Todoom", "Un");
+    writeFileSync(join(cardsDir(), `${a.id}.json`), JSON.stringify({ ...onDisk(a.id), due: "31/12/2026", links: [{ type: "supersedes", cardId: "x" }] }));
+    expect(store.detail(store.card(a.id).card, store.board("Todoom"))).toMatchObject({ due: null });
+    store.update(a.id, { title: "Un bis" });
+    expect(onDisk(a.id)).toMatchObject({ title: "Un bis", due: null, links: [{ type: "supersedes", cardId: "x" }] });
+    expect(cardProblem(onDisk(a.id))).toBeNull();
+  });
+
   it("reads the folder once where it used to read it twice or once per link (TOD-95)", () => {
     const a = store.create("Todoom", "Un");
     const others = [store.create("Todoom", "Deux"), store.create("Todoom", "Trois"), store.create("Todoom", "Quatre")];

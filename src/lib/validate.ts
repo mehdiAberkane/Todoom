@@ -195,6 +195,16 @@ function problem(raw: unknown, checks: Check[], needsId: boolean, limits: Limit[
   return over ? { code: "too_long", field: over[0], max: over[1] } : null;
 }
 
+/** The fields each file's check knows, top level: schema/*.schema.json must describe them all (TOD-94). */
+export const KNOWN_FIELDS = {
+  card: CARD.map(([f]) => f),
+  board: BOARD.map(([f]) => f),
+  settings: SETTINGS.map(([f]) => f),
+  comment: COMMENT.map(([f]) => f),
+  attachment: ATTACHMENT.map(([f]) => f),
+  history: HISTORY.map(([f]) => f),
+};
+
 /** Why a card file can't be used, or null when it is fine. */
 export const cardProblem = (raw: unknown) => problem(raw, CARD, true, CARD_LIMITS);
 export const boardProblem = (raw: unknown) => problem(raw, BOARD, true, BOARD_LIMITS);

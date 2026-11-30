@@ -311,16 +311,19 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     [activeBoards, data.cards, data.settings],
   );
 
+  // Read on each render: the hourly tick redraws the app, so the counts below
+  // follow the day's change for an app left open overnight (TOD-94).
+  const today = toISODate(new Date());
   // Late or due today, every board: shown next to the calendar link.
   const urgentCount = useMemo(() => {
-    const now = agenda(dueCards(activeBoards, data.cards), toISODate(new Date()));
+    const now = agenda(dueCards(activeBoards, data.cards), today);
     return now.overdue.length + now.today.length;
-  }, [activeBoards, data.cards]);
+  }, [activeBoards, data.cards, today]);
 
   const counts = useMemo(
     // The cards on each board: not archived, not a routine's next card still waiting.
-    () => Object.fromEntries(Object.entries(data.cards).map(([id, cards]) => [id, cards.filter((c) => !c.archivedAt && !isAsleep(c, toISODate(new Date()))).length])),
-    [data.cards],
+    () => Object.fromEntries(Object.entries(data.cards).map(([id, cards]) => [id, cards.filter((c) => !c.archivedAt && !isAsleep(c, today)).length])),
+    [data.cards, today],
   );
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 

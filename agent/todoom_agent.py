@@ -423,6 +423,19 @@ def asleep(card, today=None):
     return isinstance(wake, str) and wake > (today or datetime.now().strftime("%Y-%m-%d"))
 
 
+def valid_due(card):
+    """A card's due date, YYYY-MM-DD and a real day, else None: as the app, a date
+    written wrong reads as no date (TOD-94)."""
+    value = card.get("due")
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return value
+
+
 def ordered(cards, column, board, today=None):
     """A column's cards in the order the app shows them: its sort, then their order."""
     sort = column_sort(column)
@@ -440,12 +453,12 @@ def ordered(cards, column, board, today=None):
         return levels.index(card.get("priority")) if card.get("priority") in levels else len(levels)
 
     def due(card):
-        return text(card, "due", "9999")
+        return valid_due(card) or "9999"
 
     done = plain_name(str(column.get("name", ""))) in DONE_NAMES
 
     def late(card):
-        return 0 if not done and text(card, "due") and text(card, "due") < today else 1
+        return 0 if not done and valid_due(card) and valid_due(card) < today else 1
 
     # Stable sorts, the last key first: the result is ordered by late, then the sort's keys.
     if sort == "priority":

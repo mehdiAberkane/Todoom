@@ -40,6 +40,17 @@ export function toISODate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/**
+ * A due date as read from a card file: YYYY-MM-DD and a real day, else null (TOD-94).
+ * A date written wrong by a script or a sync is treated as no date, rather than
+ * shown as « Invalid Date » or making the whole card unreadable.
+ */
+export function validDue(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const [y, m, d] = v.split("-").map(Number);
+  return toISODate(new Date(y, m - 1, d)) === v ? v : null;
+}
+
 export function addDays(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);

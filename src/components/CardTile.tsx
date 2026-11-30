@@ -6,6 +6,7 @@ import { t } from "../lib/i18n";
 import { mrLabel, webUrl } from "../lib/dev";
 import { openExternal } from "../lib/open";
 import { claimLabel } from "../lib/claim";
+import { knownLinks } from "../lib/links";
 import { formatDateTime } from "../lib/utils";
 
 /** The class and style giving a card its color band (see cardColor), if it has one. */
@@ -39,6 +40,7 @@ export function CardBody({
   const priority = card.priority ? priorities.find((p) => p.id === card.priority) : undefined;
   const done = checklistDone ?? card.checklist.filter((i) => i.done).length;
   const total = card.checklist.length;
+  const links = knownLinks(card).length;
   const due = dueStatus(card.due);
 
   return (
@@ -65,7 +67,7 @@ export function CardBody({
         {cardRef && <span className="card-ref">{cardRef}</span>}
         {card.title}
       </div>
-      {(card.due || total > 0 || card.description || card.links.length > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat) && (
+      {(card.due || total > 0 || card.description || links > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat) && (
         <div className="card-badges">
           {blockers.length > 0 && (
             <span className="badge badge-blocked" title={t("card.blockedTitle", { titles: blockers.join(", ") })}>
@@ -104,9 +106,9 @@ export function CardBody({
               </span>
             )
           )}
-          {card.links.length > 0 && (
+          {links > 0 && (
             <span className="badge" title={t("card.linksTitle")}>
-              🔗 {card.links.length}
+              🔗 {links}
             </span>
           )}
           {attachmentCount > 0 && (
