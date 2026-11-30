@@ -477,6 +477,51 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   );
 
   server.registerTool(
+    "get_settings",
+    {
+      title: "Shared settings",
+      description:
+        "The settings shared by every computer (the app's Settings page, settings.json): language, theme, compact cards, background dimming, « Mon travail » columns, notifications, PR/MR popups, new board template, snapshots kept, capture board, phone summaries, weekly summary, inbox. Each with its value, the default one when none was chosen (`chosen` lists those set).",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.settings()),
+  );
+
+  server.registerTool(
+    "update_settings",
+    {
+      title: "Change shared settings",
+      description:
+        "Changes settings shared by every computer, only when the user asks. Give only the keys to change; null puts one back to its default. Keys inside an object are written « a.b ». All or nothing: one bad value and nothing is written. The background image is chosen in the app.",
+      inputSchema: {
+        language: z.enum(["fr", "en", "system"]).nullable().optional(),
+        theme: z.enum(["dark", "light", "system"]).nullable().optional(),
+        compact: z.boolean().nullable().optional(),
+        backgroundDim: z.number().min(0).max(0.9).nullable().optional().describe("How much the background image is darkened"),
+        myWorkColumns: z.array(z.string()).nullable().optional().describe("Columns shown in « Mon travail », by name"),
+        "notifications.enabled": z.boolean().nullable().optional(),
+        "notifications.columns": z.array(z.string()).nullable().optional().describe("A card arriving in these columns notifies"),
+        "notifications.due": z.boolean().nullable().optional().describe("Notify late cards and those due today"),
+        "reviewNotifications.enabled": z.boolean().nullable().optional().describe("PR/MR popups at all"),
+        "reviewNotifications.opened": z.boolean().nullable().optional(),
+        "reviewNotifications.ciFailed": z.boolean().nullable().optional(),
+        "reviewNotifications.merged": z.boolean().nullable().optional(),
+        "reviewNotifications.releaseStarted": z.boolean().nullable().optional(),
+        "reviewNotifications.releaseFinished": z.boolean().nullable().optional(),
+        boardTemplate: z.string().nullable().optional().describe("simple, dev, or the name of a board to copy"),
+        snapshotKeep: z.number().int().min(1).max(365).nullable().optional().describe("Daily snapshots kept on each computer"),
+        captureBoard: z.string().nullable().optional().describe("Board (name) quick capture and the phone's ideas go to"),
+        readingCopy: z.boolean().nullable().optional().describe("Text summaries for the phone (« lecture » folder)"),
+        weeklySummary: z.boolean().nullable().optional().describe("A summary of each past week in « lecture »"),
+        inbox: z.boolean().nullable().optional().describe("Ideas dropped from the phone become cards"),
+      },
+      annotations: writes,
+    },
+    (changes) => run(() => store.setSettings(Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)))),
+  );
+
+  server.registerTool(
     "activity",
     {
       title: "What was done",

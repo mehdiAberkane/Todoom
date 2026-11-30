@@ -5,6 +5,9 @@
 import type { Board, Card } from "../types";
 import { parseRepo, repoKey, shownRelease, type Release, type Review } from "./reviews";
 
+/** Columns « Mon travail » shows when none were chosen: the usual "being worked on" ones, in French and English. */
+export const DEFAULT_MY_WORK = ["En cours", "A verifier", "In progress", "To review"];
+
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
 /** Column names, as boards name them in French and English. */

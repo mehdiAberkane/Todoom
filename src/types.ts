@@ -228,6 +228,13 @@ export interface AppSettings {
   updatedAt: string;
 }
 
+/** A data file read from the folder. */
+export interface FileEntry {
+  /** Relative to the data folder, always with "/" separators. */
+  path: string;
+  content: string;
+}
+
 export interface Presence {
   host: string;
   at: string;

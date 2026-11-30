@@ -5,12 +5,11 @@ import { openBlockers, type Located } from "../lib/links";
 import { refOf } from "../lib/shortid";
 import { t, tn } from "../lib/i18n";
 import { CardBody } from "./CardTile";
-import { projectSummaries, workColumns } from "../lib/myWorkView";
+import { DEFAULT_MY_WORK, projectSummaries, workColumns } from "../lib/myWorkView";
 import { formatDuration } from "../lib/timeline";
 import type { Release, Review } from "../lib/reviews";
 
-/** Columns shown when none were chosen: the usual "being worked on" ones, in French and English. */
-export const DEFAULT_MY_WORK = ["En cours", "A verifier", "In progress", "To review"];
+export { DEFAULT_MY_WORK };
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 

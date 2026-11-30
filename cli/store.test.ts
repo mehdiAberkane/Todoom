@@ -1091,3 +1091,59 @@ describe("the app's pages, read from the command (TOD-101)", () => {
     expect(all.boards).toHaveLength(1);
   });
 });
+
+describe("the shared settings from the command (TOD-100)", () => {
+  const settingsFile = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+
+  it("reads every known setting, with its default when none was chosen", () => {
+    const s = store.settings();
+    expect(s.chosen).toEqual([]);
+    expect(s.settings).toMatchObject({
+      language: "system",
+      theme: "dark",
+      compact: false,
+      backgroundDim: 0.45,
+      myWorkColumns: ["En cours", "A verifier", "In progress", "To review"],
+      "notifications.due": true,
+      "reviewNotifications.ciFailed": true,
+      boardTemplate: "dev",
+      snapshotKeep: 14,
+      captureBoard: "Todoom",
+      weeklySummary: true,
+      background: null,
+    });
+  });
+
+  it("changes settings as the app writes them, keeps the others, and null puts one back to its default", () => {
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ background: null, backgroundDim: 0.3, language: "en", notifications: { columns: ["Echec"] }, updatedAt: "2026-01-01T00:00:00.000Z" }));
+    store.setSettings({ weeklySummary: "off", "notifications.due": false, myWorkColumns: "En cours, A verifier", snapshotKeep: "30", captureBoard: "todoom", boardTemplate: "Todoom" });
+    const file = settingsFile();
+    expect(file).toMatchObject({ backgroundDim: 0.3, language: "en", weeklySummary: false, notifications: { columns: ["Echec"], due: false }, myWorkColumns: ["En cours", "A verifier"], snapshotKeep: 30, captureBoard: "b1", boardTemplate: "copy:b1" });
+    expect(file.updatedAt > "2026-01-01T00:00:00.000Z").toBe(true);
+    const s = store.settings();
+    expect(s.settings).toMatchObject({ captureBoard: "Todoom", boardTemplate: "copy:Todoom", weeklySummary: false });
+    expect(s.chosen).toContain("notifications.due");
+    store.setSettings({ "notifications.due": null, "notifications.columns": null, language: "system" });
+    expect(settingsFile().notifications).toBeUndefined();
+    expect(settingsFile().language).toBeNull();
+  });
+
+  it("refuses an unknown key, a bad value, the background, and writes nothing then", () => {
+    expect(() => store.setSettings({ colour: "red" })).toThrow(/Réglage inconnu/);
+    expect(() => store.setSettings({ background: null })).toThrow(/dans l'application/);
+    expect(() => store.setSettings({ theme: "pink" })).toThrow(/dark, light, system/);
+    expect(() => store.setSettings({ inbox: "peut-être" })).toThrow(/on ou off/);
+    expect(() => store.setSettings({ snapshotKeep: 0 })).toThrow(/de 1 à 365/);
+    expect(() => store.setSettings({ compact: true, backgroundDim: 2 })).toThrow(/de 0 à 0.9/);
+    expect(() => store.setSettings({ captureBoard: "Inconnu" })).toThrow(/introuvable/);
+    expect(() => store.setSettings({})).toThrow(/Rien à modifier/);
+    expect(existsSync(join(dir, "settings.json"))).toBe(false);
+  });
+
+  it("never writes over a settings file it can't read", () => {
+    writeFileSync(join(dir, "settings.json"), '{"language": "fr", "backgr');
+    expect(() => store.settings()).toThrow(/illisible/);
+    expect(() => store.setSettings({ inbox: false })).toThrow(/illisible/);
+    expect(readFileSync(join(dir, "settings.json"), "utf8")).toBe('{"language": "fr", "backgr');
+  });
+});

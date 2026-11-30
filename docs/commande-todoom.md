@@ -63,6 +63,9 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom checklist <carte> [--add <texte>]… [--check <élément>]… [--uncheck <élément>]… [--remove <élément>]…` | coche, décoche, ajoute ou retire des éléments de la checklist ; un élément se désigne par sa position (1 = le premier), son identifiant ou le début unique de son texte |
 | `todoom search <texte> [--archived]` | cartes de tous les tableaux dont le titre ou la description contient le texte |
 | `todoom mine [--conversation <nom>]` | cartes prises par cet ordinateur, tous tableaux confondus (avec `--conversation`, seulement celles de cette conversation) : pour reprendre un travail interrompu |
+| `todoom settings` | les réglages partagés par tous les ordinateurs (`settings.json`, page Paramètres de l'application), chacun avec sa valeur, celle par défaut quand aucune n'a été choisie (`chosen` liste celles réglées) |
+| `todoom settings set <clé> <valeur>` | change un réglage, vérifié comme l'application l'écrirait : `language` (`fr`, `en`, `system`), `theme` (`dark`, `light`, `system`), `compact`, `backgroundDim` (0 à 0,9), `myWorkColumns` (« En cours, A verifier »), `notifications.enabled` / `.columns` / `.due`, `reviewNotifications.enabled` / `.opened` / `.ciFailed` / `.merged` / `.releaseStarted` / `.releaseFinished`, `boardTemplate` (`simple`, `dev` ou un tableau à copier), `snapshotKeep` (1 à 365), `captureBoard` (un tableau), `readingCopy`, `weeklySummary`, `inbox` ; oui/non en `on` / `off`. Le fond d'écran se choisit dans l'application |
+| `todoom settings reset <clé>...` | remet ces réglages à leur valeur par défaut |
 | `todoom activity [--period today\|yesterday\|week] [--board <tableau>] [--who <texte>] [--kind created\|moved\|claim\|comment\|archive\|other] [--limit <n>]` | la page « Activité » : chaque changement et commentaire de la période (jours locaux ; `week` : les 7 derniers jours), du plus récent au plus ancien, avec qui (ordinateur, agent, conversation) et quel outil l'a écrit (`app`, `cli`, `mcp`, `agent`) ; les 200 premiers par défaut, `total` dit combien il y en a ; et les cartes prises sans rien d'écrit dessus depuis 24 heures (`staleClaims`) |
 | `todoom graph <tableau>` | la vue « ⇢ Dépendances » : les cartes qui attendent ou bloquent une autre carte, avec leur état ; celles prêtes à prendre (`ready`, celles qui débloquent le plus d'abord), ce que chacune débloque, la plus longue chaîne encore à faire, les cycles |
 | `todoom due [--days <n>] [--board <tableau>]` | les échéances des cartes ouvertes : en retard, aujourd'hui, et dans les `n` jours à venir (7 par défaut) |
@@ -105,7 +108,7 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
-`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`,
+`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`,
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_columns`, `create_column`, `update_column`, `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`

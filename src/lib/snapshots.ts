@@ -2,7 +2,7 @@
 // the data files on its own disk, outside the synced folder (see the backend's
 // list/save/restore_snapshot). The last N daily ones are kept; one is also
 // made before each restore, and on demand.
-import type { FileEntry } from "./backend";
+import type { FileEntry } from "../types";
 import { toISODate } from "./utils";
 
 export const DEFAULT_KEEP = 14;

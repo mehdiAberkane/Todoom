@@ -7,7 +7,11 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readd
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, Label } from "../src/types";
-import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
+import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
+import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
+import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
+import { DEFAULT_KEEP } from "../src/lib/snapshots";
+import { captureBoard } from "../src/lib/capture";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
@@ -22,7 +26,7 @@ import type { Claim } from "../src/types";
 import type { MergeRequest, MergeRequestState } from "../src/types";
 import { duplicateOf, mapByName } from "../src/lib/transfer";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "../src/lib/attachments";
-import { boardSetup, fromSetup } from "../src/lib/templates";
+import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
 import { COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
@@ -220,6 +224,114 @@ export interface CardView {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A shared setting the command may change (TOD-100): its key in settings.json (« a.b » inside an object). */
+interface SettingDef {
+  key: string;
+  /** Shown when none was chosen. */
+  fallback?: unknown;
+  /** Shown from the stored value (a board id shown as its name). */
+  show?: (v: unknown, boards: Board[]) => unknown;
+  /** The value to store, checked; text accepted for the command line. */
+  parse: (v: unknown, board: (name: string) => Board) => unknown;
+}
+
+const asBool = (key: string) => (v: unknown) => {
+  if (typeof v === "boolean") return v;
+  const s = String(v).trim().toLowerCase();
+  if (["on", "true", "oui", "yes", "1"].includes(s)) return true;
+  if (["off", "false", "non", "no", "0"].includes(s)) return false;
+  throw new TodoomError(`${key} : on ou off, pas ${String(v)}`);
+};
+const asChoice = (key: string, choices: string[]) => (v: unknown) => {
+  const s = String(v).trim().toLowerCase();
+  if (!choices.includes(s)) throw new TodoomError(`${key} : ${choices.join(", ")}, pas ${String(v)}`);
+  return s;
+};
+const asNumber = (key: string, min: number, max: number, integer: boolean) => (v: unknown) => {
+  const n = typeof v === "number" ? v : Number(String(v).trim().replace(",", "."));
+  if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) throw new TodoomError(`${key} : un nombre${integer ? " entier" : ""} de ${min} à ${max}, pas ${String(v)}`);
+  return n;
+};
+const asList = (key: string) => (v: unknown) => {
+  const list = Array.isArray(v) ? v : String(v).split(",");
+  if (!list.every((x) => typeof x === "string")) throw new TodoomError(`${key} : une liste de noms`);
+  return [...new Set((list as string[]).map((x) => x.trim()).filter(Boolean))];
+};
+const boolSetting = (key: string): SettingDef => ({ key, fallback: true, parse: asBool(key) });
+
+/** The settings of the app's Settings page kept in settings.json, so shared by every computer. */
+const SETTINGS: SettingDef[] = [
+  {
+    key: "language",
+    show: (v) => v ?? "system",
+    // « system »: the computer's language, stored as null.
+    parse: (v) => {
+      const s = asChoice("language", ["fr", "en", "system"])(v);
+      return s === "system" ? null : s;
+    },
+  },
+  { key: "theme", fallback: "dark", parse: asChoice("theme", ["dark", "light", "system"]) },
+  { key: "compact", fallback: false, parse: asBool("compact") },
+  { key: "backgroundDim", fallback: 0.45, parse: asNumber("backgroundDim", 0, 0.9, false) },
+  { key: "myWorkColumns", fallback: DEFAULT_MY_WORK, parse: asList("myWorkColumns") },
+  boolSetting("notifications.enabled"),
+  { key: "notifications.columns", fallback: DEFAULT_NOTIFY_COLUMNS, parse: asList("notifications.columns") },
+  boolSetting("notifications.due"),
+  boolSetting("reviewNotifications.enabled"),
+  boolSetting("reviewNotifications.opened"),
+  boolSetting("reviewNotifications.ciFailed"),
+  boolSetting("reviewNotifications.merged"),
+  boolSetting("reviewNotifications.releaseStarted"),
+  boolSetting("reviewNotifications.releaseFinished"),
+  {
+    key: "boardTemplate",
+    // simple, dev, or a board to copy (its columns, labels and context), stored as copy:<id>.
+    show: (v, boards) => {
+      const t = defaultTemplate(v as string | undefined, boards);
+      return t.startsWith("copy:") ? `copy:${boards.find((b) => b.id === t.slice(5))?.name}` : t;
+    },
+    parse: (v, board) => {
+      const s = String(v).trim();
+      if (s === "simple" || s === "dev") return s;
+      return `copy:${board(s.replace(/^copy:/, "")).id}`;
+    },
+  },
+  { key: "snapshotKeep", fallback: DEFAULT_KEEP, parse: asNumber("snapshotKeep", 1, 365, true) },
+  {
+    key: "captureBoard",
+    // The board quick capture and the phone's ideas go to; by name, stored by id.
+    show: (v, boards) => captureBoard(boards, v as string | undefined)?.name ?? null,
+    parse: (v, board) => {
+      const b = board(String(v));
+      if (b.archivedAt) throw new TodoomError(`Le tableau « ${b.name} » est dans la corbeille`);
+      return b.id;
+    },
+  },
+  boolSetting("readingCopy"),
+  boolSetting("weeklySummary"),
+  boolSetting("inbox"),
+];
+
+/** A value in settings.json by its key, « a.b » for a field of an object. */
+function getPath(raw: Record<string, unknown>, key: string): unknown {
+  return key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), raw);
+}
+
+/** The settings with one value changed; undefined removes it (and an object left empty). */
+function setPath(raw: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
+  const [head, ...rest] = key.split(".");
+  const next = { ...raw };
+  if (!rest.length) {
+    if (value === undefined) delete next[head];
+    else next[head] = value;
+    return next;
+  }
+  const inner = setPath((raw[head] as Record<string, unknown> | undefined) ?? {}, rest.join("."), value);
+  if (Object.keys(inner).length) next[head] = inner;
+  else delete next[head];
+  return next;
 }
 
 /** A column's settings, as the app's ⋯ menu sets them (TOD-97). */
@@ -517,6 +629,64 @@ export class Store {
     mkdirUnder(this.dir, join(this.boardDir(board.id), "cards"));
     writeAtomic(this.dir, join(this.boardDir(board.id), "board.json"), board);
     return this.boardDetail(board.id);
+  }
+
+  /** settings.json as it is: {} when there is none; an unreadable or invalid one is refused, never written over. */
+  private rawSettings(): Record<string, unknown> {
+    const path = join(this.dir, "settings.json");
+    if (!existsSync(path)) return {};
+    let raw: unknown;
+    try {
+      raw = readJson(this.dir, path);
+    } catch (e) {
+      if (e instanceof TodoomError) throw e;
+      throw new TodoomError("settings.json est illisible : il n'est pas écrasé. Répare-le dans l'application (Paramètres) ou à la main.");
+    }
+    const problem = settingsProblem(raw);
+    if (problem) throw new TodoomError(refusal("Paramètres", problem));
+    return raw as Record<string, unknown>;
+  }
+
+  /**
+   * The settings shared by every computer (settings.json), as the app's Settings
+   * page shows them (TOD-100): each known key with its value, the default one when
+   * none was chosen (`chosen` lists those set). The background image is only said
+   * to be there or not: it is chosen in the app.
+   */
+  settings() {
+    const raw = this.rawSettings();
+    const boards = this.boards();
+    const values: Record<string, unknown> = {};
+    const chosen: string[] = [];
+    for (const s of SETTINGS) {
+      const v = getPath(raw, s.key);
+      if (v !== undefined && v !== null) chosen.push(s.key);
+      values[s.key] = s.show ? s.show(v, boards) : (v ?? s.fallback);
+    }
+    return { settings: { ...values, background: raw.background ? "image" : null }, chosen, updatedAt: (raw.updatedAt as string | undefined) ?? null };
+  }
+
+  /**
+   * Changes shared settings (TOD-100): only the known keys, each value checked as
+   * the app would write it; null puts a key back to its default. Text is accepted
+   * too (on / off, « a, b » for a list), for the command line. All or nothing.
+   */
+  setSettings(changes: Record<string, unknown>) {
+    const keys = Object.keys(changes);
+    if (!keys.length) throw new TodoomError(`Rien à modifier. Réglages : ${SETTINGS.map((s) => s.key).join(", ")}`);
+    const raw = this.rawSettings();
+    let next: Record<string, unknown> = { background: null, backgroundDim: 0.45, language: null, ...raw };
+    for (const key of keys) {
+      const s = SETTINGS.find((x) => x.key === key);
+      if (!s) throw new TodoomError(key === "background" ? "Le fond d'écran se choisit dans l'application." : `Réglage inconnu : ${key}. Réglages : ${SETTINGS.map((x) => x.key).join(", ")}`);
+      const value = changes[key];
+      next = setPath(next, key, value === null ? undefined : s.parse(value, (name) => this.board(name)));
+    }
+    next.updatedAt = nextUpdatedAt(raw.updatedAt as string | undefined);
+    const problem = settingsProblem(next);
+    if (problem) throw new TodoomError(refusal("Paramètres", problem));
+    writeAtomic(this.dir, join(this.dir, "settings.json"), next);
+    return this.settings();
   }
 
   /** The interface language set in Todoom (shared settings), French when none. */
@@ -1756,7 +1926,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));
