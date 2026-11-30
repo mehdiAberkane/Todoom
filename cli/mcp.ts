@@ -91,11 +91,87 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "update_board",
     {
       title: "Write a board's context",
-      description: "Replaces the board's context page (description): what was there is lost. Only when the user asks to write or change it.",
-      inputSchema: { board: z.string().describe("Board name"), description: z.string() },
+      description:
+        "Replaces the board's context page (description): what was there is lost. Only when the user asks to write or change it. " +
+        "colorByPriority: whether a card's band takes its priority's color.",
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        description: z.string().optional(),
+        colorByPriority: z.boolean().optional().describe("A card without a color of its own takes its priority's color"),
+      },
       annotations: replaces,
     },
-    ({ board, description }) => run(() => store.setBoardDescription(board, description)),
+    ({ board, description, colorByPriority }) =>
+      run(() => {
+        if (description === undefined && colorByPriority === undefined) throw new TodoomError("Donne description ou colorByPriority");
+        if (colorByPriority !== undefined) store.setColorByPriority(board, colorByPriority);
+        if (description !== undefined) store.setBoardDescription(board, description);
+        return store.boardDetail(board);
+      }),
+  );
+
+  const kind = z.enum(["label", "priority"]).optional().describe("label (default) or priority (a priority level)");
+
+  server.registerTool(
+    "list_labels",
+    {
+      title: "List labels and priorities",
+      description: "A board's labels and priority levels (highest first) with their colors, and whether cards take their priority's color.",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: readOnly,
+    },
+    ({ board }) => run(() => store.labels(board)),
+  );
+
+  server.registerTool(
+    "create_label",
+    {
+      title: "Create a label or a priority level",
+      description:
+        "Adds a label to a board, or a priority level (as the lowest; move it with update_label). The name must be new on the board (case and accents ignored). Without color, the next one of the app's palette.",
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        name: z.string().min(1),
+        color: z.string().optional().describe("#rrggbb"),
+        kind,
+      },
+      annotations: writes,
+    },
+    ({ board, name, color, kind }) => run(() => store.addLabel(board, kind ?? "label", name, color)),
+  );
+
+  server.registerTool(
+    "update_label",
+    {
+      title: "Rename, recolor or move a label or a priority level",
+      description: `Changes a label or a priority level of a board: its name, its color, its position (1 is the first; for priorities, the highest). ${NAMES}`,
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        name: z.string().describe("Its current name"),
+        newName: z.string().min(1).optional(),
+        color: z.string().optional().describe("#rrggbb"),
+        position: z.number().int().min(1).optional().describe("1 is the first (the highest priority)"),
+        kind,
+      },
+      annotations: writes,
+    },
+    ({ board, name, newName, color, position, kind }) => run(() => store.editLabel(board, kind ?? "label", name, { name: newName, color, position })),
+  );
+
+  server.registerTool(
+    "delete_label",
+    {
+      title: "Delete a label or a priority level",
+      description:
+        "Deletes a label or a priority level of a board, given by its exact name. The cards that carry it lose it (a card of that level has no priority any more), archived ones too. Only when the user asks for it.",
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        name: z.string().describe("Its exact name (case and accents ignored)"),
+        kind,
+      },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ board, name, kind }) => run(() => store.removeLabel(board, kind ?? "label", name)),
   );
 
   server.registerTool(
@@ -182,14 +258,15 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         title: z.string().min(1),
         column: z.string().optional().describe("Column name; the first column if left out"),
         description: z.string().optional(),
-        labels: z.array(z.string()).optional().describe("Label names; they must exist on the board"),
+        labels: z.array(z.string()).optional().describe("Label names; they must exist on the board, unless createLabels"),
+        createLabels: z.boolean().optional().describe("Creates the labels the board doesn't have yet"),
         priority: z.string().optional().describe("Priority level name, e.g. P1; see list_boards"),
         due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Due date, YYYY-MM-DD"),
       },
       annotations: writes,
     },
-    ({ board, title, column, description, labels, priority, due }) =>
-      run(() => store.create(board, title, { column, description, labels, priority, due })),
+    ({ board, title, column, description, labels, createLabels, priority, due }) =>
+      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due })),
   );
 
   server.registerTool(
@@ -203,7 +280,8 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         title: z.string().min(1).optional(),
         description: z.string().optional().describe("Replaces the whole description"),
         append: z.string().optional().describe("Added at the end of the description, after a blank line"),
-        addLabels: z.array(z.string()).optional().describe("Label names to add"),
+        addLabels: z.array(z.string()).optional().describe("Label names to add; they must exist on the board, unless createLabels"),
+        createLabels: z.boolean().optional().describe("Creates the labels of addLabels the board doesn't have yet"),
         removeLabels: z.array(z.string()).optional().describe("Label names to remove"),
         priority: z.string().nullable().optional().describe("Priority level name, or null to remove it"),
         due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("YYYY-MM-DD, or null to remove the due date"),

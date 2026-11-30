@@ -43,7 +43,13 @@ noms possibles quand un nom n'est pas reconnu.
 | Commande | Effet |
 |---|---|
 | `todoom boards [--all]` | tableaux, colonnes, étiquettes et niveaux de priorité (`--all` : corbeille comprise) |
-| `todoom board <tableau> [--description <texte>]` | un tableau et sa page de contexte (dépôt, règles, vocabulaire, sens des colonnes), à lire avant de prendre un ticket ; `--description` la remplace |
+| `todoom board <tableau> [--description <texte>] [--color-by-priority on\|off]` | un tableau et sa page de contexte (dépôt, règles, vocabulaire, sens des colonnes), à lire avant de prendre un ticket ; `--description` la remplace ; `--color-by-priority` : une carte sans couleur à elle prend celle de sa priorité (`on`) ou non (`off`) |
+| `todoom labels <tableau>` | étiquettes et niveaux de priorité (le plus haut en premier), avec leurs couleurs |
+| `todoom label add <tableau> <nom> [--color #rrggbb]` | nouvelle étiquette ; sans `--color`, la couleur suivante de la palette de l'application ; refusée si le nom existe déjà (casse et accents ignorés) |
+| `todoom label rename <tableau> <nom> <nouveau nom>` / `todoom label color <tableau> <nom> <#rrggbb>` | renomme ou recolore ; les cartes la gardent |
+| `todoom label remove <tableau> <nom>` | supprime l'étiquette (nom exact) et la retire des cartes qui la portent, archivées comprises |
+| `todoom priority add\|rename\|color\|remove <tableau> <nom> […]` | pareil pour les niveaux de priorité : un niveau ajouté est le plus bas ; un niveau supprimé laisse ses cartes sans priorité. Le premier changement écrit P1, P2, P3 dans le tableau |
+| `todoom priority move <tableau> <nom> <position>` | change l'ordre des niveaux : 1 = le plus haut |
 | `todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]` | nouveau tableau, comme dans l’application : modèle « dev » par défaut (À faire, En cours, A verifier, Terminé, Backlog et leurs étiquettes), « simple », ou la configuration d’un tableau existant ; clé des cartes donnée tout de suite ; refusé si le nom existe déjà |
 | `todoom cards <tableau> [--column <nom>] [--search <texte>] [--archived \| --waiting]` | cartes, colonne par colonne, sans description ; la prochaine carte d'une routine n'y est qu'à partir de quelques jours avant son échéance (`--waiting` liste celles qui attendent) |
 | `todoom checklist <carte> [--add <texte>]… [--check <élément>]… [--uncheck <élément>]… [--remove <élément>]…` | coche, décoche, ajoute ou retire des éléments de la checklist ; un élément se désigne par sa position (1 = le premier), son identifiant ou le début unique de son texte |
@@ -51,8 +57,8 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom mine [--conversation <nom>]` | cartes prises par cet ordinateur, tous tableaux confondus (avec `--conversation`, seulement celles de cette conversation) : pour reprendre un travail interrompu |
 | `todoom next <tableau> [--column <nom>]` | la carte à prendre : la première de « À faire » dans l'ordre affiché, que personne ne tient et qui ne dépend d'aucune carte non terminée ; `null` s'il n'y en a pas |
 | `todoom show <carte>` | une carte entière, avec ses commentaires, son historique et ses liens (titre, tableau, colonne, terminée ou non) |
-| `todoom create <tableau> <titre> [--column <nom>] [--description <texte>] [--label <nom>]… [--priority <nom>] [--due AAAA-MM-JJ]` | nouvelle carte, par défaut dans la première colonne |
-| `todoom update <carte> [--title …] [--description …] [--append …] [--label …]… [--unlabel …]… [--priority … \| --no-priority] [--due … \| --no-due] [--branch … \| --no-branch] [--mr <adresse>] [--mr-state open\|merged\|closed] [--no-mr] [--repeat day\|week\|month \| --no-repeat]` | modifie les champs donnés, garde les autres ; une merge request garde son état quand son adresse change ; `--no-repeat` arrête une routine |
+| `todoom create <tableau> <titre> [--column <nom>] [--description <texte>] [--label <nom>]… [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]` | nouvelle carte, par défaut dans la première colonne ; une étiquette inconnue est refusée, sauf avec `--create-labels`, qui la crée (couleur suivante de la palette) |
+| `todoom update <carte> [--title …] [--description …] [--append …] [--label …]… [--create-labels] [--unlabel …]… [--priority … \| --no-priority] [--due … \| --no-due] [--branch … \| --no-branch] [--mr <adresse>] [--mr-state open\|merged\|closed] [--no-mr] [--repeat day\|week\|month \| --no-repeat]` | modifie les champs donnés, garde les autres ; une merge request garde son état quand son adresse change ; `--no-repeat` arrête une routine |
 | `todoom move <carte> --before <carte>` / `--after <carte>` | juste avant ou après une autre carte du même tableau, dans sa colonne (dans une colonne triée par priorité…, seulement parmi les cartes à égalité) |
 | `todoom move <carte> <colonne> [--top] [--board <tableau>]` | déplace en bas (ou en haut) d'une colonne ; avec `--board`, vers un autre tableau : même identifiant interne, étiquettes et priorité par leur nom, commentaires, historique et pièces jointes déplacés, nouveau numéro |
 | `todoom link <carte> <type> <autre carte>` | lie deux cartes, même sur deux tableaux, et écrit le lien sur les deux. Types : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to`. Refusé s'il ferait s'attendre deux cartes l'une l'autre (cycle de dépendances) |
@@ -82,7 +88,10 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
 `get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`,
-`next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`.
+`next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
+`list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
+de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
+dans `update_board` règle la couleur des cartes par priorité.
 
 Pour Claude Code, une fois pour toutes sur chaque PC :
 

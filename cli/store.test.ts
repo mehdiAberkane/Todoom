@@ -673,3 +673,99 @@ describe("an MCP server limited to one board (TOD-93)", () => {
     expect(() => new Store(dir).restrictTo("Inconnu")).toThrow(/introuvable/);
   });
 });
+
+describe("labels and priorities from the command (TOD-96)", () => {
+  const boardFile = () => JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+
+  it("adds a label with the palette's next color, refuses a twin name or a bad color, and moves updatedAt on", () => {
+    const before = boardFile().updatedAt;
+    const out = store.addLabel("Todoom", "label", "  Doc  ");
+    expect(out.labels).toEqual([
+      { name: "Bug", color: "#f00" },
+      { name: "Doc", color: "#ff4d2e" },
+    ]);
+    expect(boardFile().updatedAt > before).toBe(true);
+    expect(store.addLabel("Todoom", "label", "UX", "#3A86FF").labels.at(-1)).toEqual({ name: "UX", color: "#3a86ff" });
+    expect(() => store.addLabel("Todoom", "label", "doc")).toThrow(/existe déjà/);
+    expect(() => store.addLabel("Todoom", "label", "Rouge", "red")).toThrow(/Couleur invalide/);
+    expect(() => store.addLabel("Todoom", "label", "  ")).toThrow(/nom vide/);
+  });
+
+  it("renames and recolors a label; the cards keep it", () => {
+    const card = store.create("Todoom", "Avec Bug", { labels: ["Bug"] });
+    store.editLabel("Todoom", "label", "bug", { name: "Anomalie", color: "#00ff00" });
+    expect(store.labels("Todoom").labels).toEqual([{ name: "Anomalie", color: "#00ff00" }]);
+    expect(store.card(card.id).card.labels).toEqual(["l1"]);
+    store.addLabel("Todoom", "label", "Doc");
+    expect(() => store.editLabel("Todoom", "label", "Doc", { name: "anomalie" })).toThrow(/existe déjà/);
+    expect(() => store.editLabel("Todoom", "label", "Doc", {})).toThrow(/Rien à modifier/);
+  });
+
+  it("removes a label from the board and from every card carrying it, archived ones too, with their history", () => {
+    const a = store.create("Todoom", "A", { labels: ["Bug"] });
+    const b = store.create("Todoom", "B", { labels: ["Bug"] });
+    store.archive(b.id);
+    const c = store.create("Todoom", "C");
+    const out = store.removeLabel("Todoom", "label", "bug");
+    expect(out).toMatchObject({ removed: "Bug", cards: 2, labels: [] });
+    expect(onDisk(a.id).labels).toEqual([]);
+    expect(onDisk(b.id).labels).toEqual([]);
+    expect(onDisk(c.id).updatedAt).toBe(c.updatedAt);
+    expect(store.history(store.board("Todoom"), a.id).some((e) => e.field === "labels")).toBe(true);
+    // A deletion wants the exact name, not a start of it.
+    store.addLabel("Todoom", "label", "Documentation");
+    expect(() => store.removeLabel("Todoom", "label", "Doc")).toThrow(/introuvable.*nom exact/);
+  });
+
+  it("writes the default levels on the first change, adds the lowest, moves one up, and recolors", () => {
+    expect(boardFile().priorities).toBeUndefined();
+    store.addLabel("Todoom", "priority", "P4");
+    expect(store.labels("Todoom").priorities.map((p) => p.name)).toEqual(["P1", "P2", "P3", "P4"]);
+    // The default levels keep their fixed ids: the cards of P1 are still P1.
+    expect(boardFile().priorities[0].id).toBe("p1");
+    store.editLabel("Todoom", "priority", "P4", { position: 1, color: "#123456" });
+    expect(store.labels("Todoom").priorities).toEqual([
+      { name: "P4", color: "#123456" },
+      { name: "P1", color: "#ff4d2e" },
+      { name: "P2", color: "#ff9f1c" },
+      { name: "P3", color: "#3ddc84" },
+    ]);
+    expect(() => store.editLabel("Todoom", "priority", "P4", { position: 9 })).toThrow(/Position invalide/);
+  });
+
+  it("removes a level: its cards have no priority any more", () => {
+    const urgent = store.create("Todoom", "Urgent", { priority: "P1" });
+    const other = store.create("Todoom", "Autre", { priority: "P2" });
+    expect(store.removeLabel("Todoom", "priority", "P1")).toMatchObject({ cards: 1 });
+    expect(onDisk(urgent.id).priority).toBeNull();
+    expect(onDisk(other.id).priority).toBe("p2");
+    expect(store.labels("Todoom").priorities.map((p) => p.name)).toEqual(["P2", "P3"]);
+  });
+
+  it("sets whether a card takes its priority's color", () => {
+    expect(store.labels("Todoom").colorByPriority).toBe(true);
+    expect(store.setColorByPriority("Todoom", false).colorByPriority).toBe(false);
+    expect(boardFile().colorByPriority).toBe(false);
+  });
+
+  it("refuses an unknown label but says how to create it; creates it on the fly when asked", () => {
+    expect(() => store.create("Todoom", "X", { labels: ["Nouvelle"] })).toThrow(/introuvable.*--create-labels/);
+    expect(boardFile().labels).toHaveLength(1);
+    const card = store.create("Todoom", "X", { labels: ["Nouvelle", "bug", "nouvelle"], createLabels: true });
+    expect(card.labels).toEqual(["Nouvelle", "Bug"]);
+    expect(boardFile().labels.map((l: { name: string; color: string }) => [l.name, l.color])).toEqual([
+      ["Bug", "#f00"],
+      ["Nouvelle", "#ff4d2e"],
+    ]);
+    const updated = store.update(card.id, { addLabels: ["Perf"], createLabels: true });
+    expect(updated.labels).toEqual(["Nouvelle", "Bug", "Perf"]);
+    expect(store.labels("Todoom").labels.at(-1)).toEqual({ name: "Perf", color: "#ff9f1c" });
+  });
+
+  it("creates no label for a card that is refused", () => {
+    expect(() => store.create("Todoom", "   ", { labels: ["Fantôme"], createLabels: true })).toThrow(/titre/);
+    expect(() => store.create("Todoom", "X", { labels: ["Fantôme"], createLabels: true, due: "demain" })).toThrow(/Échéance/);
+    expect(() => store.create("Todoom", "X", { labels: ["Fantôme"], createLabels: true, priority: "P9" })).toThrow(/Priorité/);
+    expect(boardFile().labels.map((l: { name: string }) => l.name)).toEqual(["Bug"]);
+  });
+});

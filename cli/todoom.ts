@@ -14,18 +14,31 @@ export const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION
 const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (sortie JSON)
 
   todoom boards [--all]                       tableaux et colonnes (--all : corbeille comprise)
-  todoom board <tableau> [--description <texte>]
+  todoom board <tableau> [--description <texte>] [--color-by-priority on|off]
                                               un tableau et sa page de contexte (à lire avant
-                                              de prendre un ticket) ; --description la remplace
+                                              de prendre un ticket) ; --description la remplace ;
+                                              --color-by-priority : une carte prend la couleur
+                                              de sa priorité
+  todoom labels <tableau>                     étiquettes et niveaux de priorité, avec leurs couleurs
+  todoom label add <tableau> <nom> [--color #rrggbb]
+  todoom label rename <tableau> <nom> <nouveau nom>
+  todoom label color <tableau> <nom> <#rrggbb>
+  todoom label remove <tableau> <nom>         la retire aussi des cartes qui la portent
+  todoom priority add|rename|color|remove <tableau> <nom> [...]
+                                              pareil pour les niveaux de priorité (ajouté en
+                                              dernier ; retiré : ses cartes n'ont plus de priorité)
+  todoom priority move <tableau> <nom> <position>
+                                              1 = la plus haute
   todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]
                                               nouveau tableau (modèle « dev » par défaut)
   todoom cards <tableau> [--column <nom>] [--search <texte>] [--archived | --waiting]
                                               --waiting : les prochaines cartes des routines, pas encore arrivées
   todoom show <carte>
   todoom create <tableau> <titre> [--column <nom>] [--description <texte>]
-                [--label <nom>]... [--priority <nom>] [--due AAAA-MM-JJ]
+                [--label <nom>]... [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]
+                                              --create-labels : crée les étiquettes qui manquent
   todoom update <carte> [--title <texte>] [--description <texte>] [--append <texte>]
-                [--label <nom>]... [--unlabel <nom>]... [--priority <nom> | --no-priority]
+                [--label <nom>]... [--create-labels] [--unlabel <nom>]... [--priority <nom> | --no-priority]
                 [--due AAAA-MM-JJ | --no-due] [--branch <nom> | --no-branch]
                 [--mr <adresse>] [--mr-state open|merged|closed] [--no-mr]
                 [--repeat day|week|month | --no-repeat]
@@ -88,6 +101,9 @@ export async function main(argv: string[]): Promise<number> {
       description: { type: "string" },
       append: { type: "string" },
       label: { type: "string", multiple: true },
+      "create-labels": { type: "boolean" },
+      color: { type: "string" },
+      "color-by-priority": { type: "string" },
       unlabel: { type: "string", multiple: true },
       priority: { type: "string" },
       "no-priority": { type: "boolean" },
@@ -149,10 +165,55 @@ export async function main(argv: string[]): Promise<number> {
       );
       return 0;
 
-    case "board":
-      need(1, "board <tableau> [--description <texte>]");
-      out(o.description !== undefined ? store().setBoardDescription(rest[0], text(o.description) ?? "") : store().boardDetail(rest[0]));
+    case "board": {
+      need(1, "board <tableau> [--description <texte>] [--color-by-priority on|off]");
+      const s = store();
+      const flag = o["color-by-priority"];
+      if (flag !== undefined) {
+        if (flag !== "on" && flag !== "off") throw new TodoomError("--color-by-priority : on ou off");
+        s.setColorByPriority(rest[0], flag === "on");
+      }
+      if (o.description !== undefined) s.setBoardDescription(rest[0], text(o.description) ?? "");
+      out(s.boardDetail(rest[0]));
       return 0;
+    }
+
+    case "labels":
+      need(1, "labels <tableau>");
+      out(store().labels(rest[0]));
+      return 0;
+
+    case "label":
+    case "priority": {
+      const kind = command;
+      const [action, boardName, name, value] = rest;
+      const usage = `${kind} add|rename|color|remove${kind === "priority" ? "|move" : ""} <tableau> <nom> [...]`;
+      if (!boardName || !name) throw new TodoomError(`Usage : todoom ${usage}`);
+      const s = store();
+      const needValue = (what: string) => {
+        if (value === undefined) throw new TodoomError(`Usage : todoom ${kind} ${action} <tableau> <nom> <${what}>`);
+        return value;
+      };
+      switch (action) {
+        case "add":
+          out(s.addLabel(boardName, kind, name, o.color));
+          return 0;
+        case "rename":
+          out(s.editLabel(boardName, kind, name, { name: needValue("nouveau nom") }));
+          return 0;
+        case "color":
+          out(s.editLabel(boardName, kind, name, { color: needValue("#rrggbb") }));
+          return 0;
+        case "move":
+          if (kind !== "priority") break;
+          out(s.editLabel(boardName, kind, name, { position: Number(needValue("position")) }));
+          return 0;
+        case "remove":
+          out(s.removeLabel(boardName, kind, name));
+          return 0;
+      }
+      throw new TodoomError(`Usage : todoom ${usage}`);
+    }
 
     case "new-board":
       need(1, "new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]");
@@ -222,6 +283,7 @@ export async function main(argv: string[]): Promise<number> {
           column: o.column,
           description: text(o.description),
           labels: o.label,
+          createLabels: o["create-labels"],
           priority: o.priority ?? null,
           due: o.due ?? null,
         }),
@@ -243,6 +305,7 @@ export async function main(argv: string[]): Promise<number> {
         due: o["no-due"] ? null : o.due,
         repeat: o["no-repeat"] ? null : o.repeat,
       };
+      if (o["create-labels"]) changes.createLabels = true;
       if (Object.values(changes).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : voir todoom --help");
       out(store().update(rest[0], changes));
       return 0;

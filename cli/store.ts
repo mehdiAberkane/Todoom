@@ -6,7 +6,7 @@
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { Board, Card, Column } from "../src/types";
+import type { Board, Card, Column, Label } from "../src/types";
 import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
@@ -26,7 +26,7 @@ import { parseRepo } from "../src/lib/reviews";
 import { orderColumn } from "../src/lib/sorting";
 import { createsCycle, dependsOnIn } from "../src/lib/depGraph";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
-import { toISODate } from "../src/lib/utils";
+import { LABEL_COLORS, toISODate } from "../src/lib/utils";
 import { acquireLock, type LockOptions } from "./lock";
 
 export class TodoomError extends Error {}
@@ -233,6 +233,8 @@ export interface CardChanges {
   mrState?: string;
   /** Makes the card a routine (day, week, month), or null to stop it. */
   repeat?: string | null;
+  /** Creates the labels of addLabels the board doesn't have yet (TOD-96). */
+  createLabels?: boolean;
 }
 
 /**
@@ -456,15 +458,141 @@ export class Store {
   /** Rewrites the board's context page, keeping every other field of board.json. */
   setBoardDescription(wanted: string, text: string) {
     const board = this.board(wanted);
+    this.writeBoard(board, (raw) => ({ ...raw, description: text.replace(/\s+$/, "") }));
+    return this.boardDetail(board.id);
+  }
+
+  /**
+   * Changes board.json as read now (under the lock), keeping every field the
+   * change doesn't touch, with the app's checks and an updatedAt that moves on.
+   */
+  private writeBoard(board: Board, change: (raw: Board) => Board): Board {
     const path = join(this.boardDir(board.id), "board.json");
     const raw = readJson(this.dir, path) as Board;
-    const description = text.replace(/\s+$/, "");
-    const next = { ...raw, description, updatedAt: nextUpdatedAt(raw.updatedAt) };
+    const next = { ...change(raw), updatedAt: nextUpdatedAt(raw.updatedAt) };
     const problem = boardProblem(next);
     if (problem) throw new TodoomError(refusal("Tableau", problem));
     writeAtomic(this.dir, path, next);
-    return this.boardDetail(board.id);
+    return { ...next, columns: next.columns ?? [], labels: next.labels ?? [] };
   }
+
+  /** Whether a card's band takes its priority's color (the app's « 🏷 Étiquettes et priorités »). */
+  setColorByPriority(wanted: string, on: boolean) {
+    const board = this.board(wanted);
+    this.writeBoard(board, (raw) => ({ ...raw, colorByPriority: on }));
+    return this.labels(board.id);
+  }
+
+  /** A board's labels and priority levels (highest first), with their colors (TOD-96). */
+  labels(wanted: string) {
+    const b = this.board(wanted);
+    const shown = (l: Label) => ({ name: l.name, color: l.color });
+    return { board: b.name, labels: b.labels.map(shown), priorities: prioritiesOf(b).map(shown), colorByPriority: b.colorByPriority !== false };
+  }
+
+  /**
+   * A new label, or a new priority level (the lowest), as the app adds one: a
+   * name no other has (case and accents ignored), its color, else the next one
+   * of the app's palette.
+   */
+  addLabel(wanted: string, kind: LabelKind, name: string, color?: string) {
+    const board = this.board(wanted);
+    this.writeBoard(board, (raw) => {
+      const list = itemsOf(raw, kind);
+      return withItems(raw, kind, [...list, { id: uid(), name: freeName(list, name, kind), color: color !== undefined ? colorOf(color) : nextColor(list) }]);
+    });
+    return this.labels(board.id);
+  }
+
+  /**
+   * Renames, recolors or moves a label or a priority level. `position` counts
+   * from 1, the highest priority being the first.
+   */
+  editLabel(wanted: string, kind: LabelKind, name: string, changes: { name?: string; color?: string; position?: number }) {
+    const board = this.board(wanted);
+    if (changes.name === undefined && changes.color === undefined && changes.position === undefined) throw new TodoomError("Rien à modifier : nouveau nom, couleur ou position");
+    this.writeBoard(board, (raw) => {
+      const list = itemsOf(raw, kind);
+      const item = byName(list, name, `${KIND_NAMES[kind]} (tableau « ${board.name} »)`);
+      const others = list.filter((l) => l.id !== item.id);
+      const edited: Label = {
+        ...item,
+        ...(changes.name !== undefined ? { name: freeName(others, changes.name, kind) } : {}),
+        ...(changes.color !== undefined ? { color: colorOf(changes.color) } : {}),
+      };
+      const at = list.findIndex((l) => l.id === item.id);
+      let to = at;
+      if (changes.position !== undefined) {
+        if (!Number.isInteger(changes.position) || changes.position < 1 || changes.position > list.length)
+          throw new TodoomError(`Position invalide : ${changes.position} (de 1 à ${list.length})`);
+        to = changes.position - 1;
+      }
+      others.splice(to, 0, edited);
+      return withItems(raw, kind, others);
+    });
+    return this.labels(board.id);
+  }
+
+  /**
+   * Deletes a label or a priority level, given by its exact name: the cards that
+   * carry it lose it (a card of that level has no priority any more), archived
+   * ones too, each with its history. The cards go first: if one fails, the label
+   * is still there and the command can simply be run again.
+   */
+  removeLabel(wanted: string, kind: LabelKind, name: string) {
+    const board = this.board(wanted);
+    const list = itemsOf(board, kind);
+    const item = list.find((l) => normalize(l.name) === normalize(name) || l.id === name);
+    if (!item) throw new TodoomError(`${KIND_NAMES[kind]} « ${name} » introuvable (nom exact, pour une suppression). Choix : ${list.map((l) => `« ${l.name} »`).join(", ") || "aucun"}`);
+    let cards = 0;
+    for (const card of this.cards(board)) {
+      const carries = kind === "label" ? card.labels.includes(item.id) : card.priority === item.id;
+      if (!carries) continue;
+      const next = kind === "label" ? { ...card, labels: card.labels.filter((l) => l !== item.id) } : { ...card, priority: null };
+      this.save(board, next, card);
+      cards++;
+    }
+    this.writeBoard(board, (raw) => withItems(raw, kind, itemsOf(raw, kind).filter((l) => l.id !== item.id)));
+    return { ...this.labels(board.id), removed: item.name, cards };
+  }
+
+  /**
+   * The labels named that the board doesn't have yet (TOD-96), as addLabel would
+   * make them; not written yet. A name that matches an existing label (or the
+   * start of only one) is that label; one that matches several is still refused.
+   */
+  private newLabels(board: Board, names: string[]): Label[] {
+    const created: Label[] = [];
+    for (const n of names) {
+      const w = normalize(n);
+      if (!w) continue;
+      const all = [...board.labels, ...created];
+      if (all.some((l) => normalize(l.name).startsWith(w) || l.id === n)) continue;
+      created.push({ id: uid(), name: freeName(all, n, "label"), color: nextColor(all) });
+    }
+    return created;
+  }
+
+  /**
+   * Saves a card that uses labels just made: the card is checked first, so a
+   * refused card creates no label; then the labels go into board.json, then the card.
+   */
+  private saveWithLabels(board: Board, created: Label[], card: Card, previous?: Card): CardView {
+    if (!created.length) return this.view(this.save(board, card, previous), board);
+    checkCard({ ...card, updatedAt: nextUpdatedAt(previous?.updatedAt) });
+    const written = this.writeBoard(board, (raw) => {
+      const list = itemsOf(raw, "label");
+      // Made meanwhile by someone else under the same name: theirs is kept, the card takes it.
+      const add = created.filter((c) => !list.some((l) => normalize(l.name) === normalize(c.name)));
+      return withItems(raw, "label", [...list, ...add]);
+    });
+    const id = (l: string) => {
+      const made = created.find((c) => c.id === l);
+      return made ? (written.labels.find((w) => normalize(w.name) === normalize(made.name))?.id ?? l) : l;
+    };
+    return this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(id))] }, previous), written);
+  }
+
 
   /** The board's key, given now (and written) if it has none yet, by the same rule as the app. */
   private ensureKey(board: Board): Board {
@@ -523,18 +651,22 @@ export class Store {
   }
 
   private labelIds(board: Board, names: string[]): string[] {
-    return names.map((n) => byName(board.labels, n, `Étiquette (tableau « ${board.name} »)`).id);
+    return names.map((n) => {
+      try {
+        return byName(board.labels, n, `Étiquette (tableau « ${board.name} »)`).id;
+      } catch (e) {
+        // Not found (not ambiguous): say how to create it.
+        if (e instanceof TodoomError && /introuvable/.test(e.message))
+          throw new TodoomError(`${e.message}. Pour la créer : --create-labels (commande) ou createLabels: true (MCP)`);
+        throw e;
+      }
+    });
   }
 
   /** Checks the card like the app does when loading it, then writes it. */
   private save(board: Board, card: Card, previous?: Card): Card {
-    if (card.due !== null && !/^\d{4}-\d{2}-\d{2}$/.test(card.due)) {
-      throw new TodoomError(`Échéance invalide : ${card.due} (format AAAA-MM-JJ)`);
-    }
-    if (!card.title.trim()) throw new TodoomError("Le titre ne peut pas être vide");
     const saved = { ...card, updatedAt: nextUpdatedAt(previous?.updatedAt) };
-    const problem = cardProblem(saved);
-    if (problem) throw new TodoomError(refusal("Carte", problem));
+    checkCard(saved);
     const path = join(this.boardDir(board.id), "cards", `${card.id}.json`);
     // Read again just before writing: changed since (by the app, or before the lock), the operation starts over.
     this.beforeWrite?.(card);
@@ -604,11 +736,12 @@ export class Store {
   create(
     boardName: string,
     title: string,
-    opts: { column?: string; description?: string; labels?: string[]; priority?: string | null; due?: string | null } = {},
+    opts: { column?: string; description?: string; labels?: string[]; priority?: string | null; due?: string | null; createLabels?: boolean } = {},
   ): CardView {
     const found = this.board(boardName);
     if (found.archivedAt) throw new TodoomError(`Le tableau « ${found.name} » est dans la corbeille`);
     const board = this.ensureKey(found);
+    const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
     const column = opts.column ? this.column(board, opts.column) : board.columns[0];
     if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
     const at = new Date().toISOString();
@@ -620,7 +753,7 @@ export class Store {
       order: this.position(board, column.id, "bottom"),
       title: title.trim(),
       description: opts.description ?? "",
-      labels: this.labelIds(board, opts.labels ?? []),
+      labels: this.labelIds({ ...board, labels: [...board.labels, ...created] }, opts.labels ?? []),
       priority: this.priorityId(board, opts.priority),
       due: opts.due ?? null,
       checklist: [],
@@ -632,11 +765,14 @@ export class Store {
       createdAt: at,
       updatedAt: at,
     };
-    return this.view(this.save(board, card), board);
+    return this.saveWithLabels(board, created, card);
   }
 
   update(cardId: string, changes: CardChanges): CardView {
-    const { card, board } = this.card(cardId);
+    const found = this.card(cardId);
+    const card = found.card;
+    const created = changes.createLabels ? this.newLabels(found.board, changes.addLabels ?? []) : [];
+    const board = { ...found.board, labels: [...found.board.labels, ...created] };
     let description = changes.description ?? card.description;
     if (changes.append) description = joinParagraphs(description, changes.append);
     let labels = card.labels;
@@ -656,7 +792,7 @@ export class Store {
       mergeRequest: mergeRequestAfter(card.mergeRequest, changes),
       ...(changes.repeat !== undefined ? { repeat: repeatOf(changes.repeat) } : {}),
     };
-    return this.view(this.save(board, next, card), board);
+    return this.saveWithLabels(found.board, created, next, card);
   }
 
   move(cardId: string, columnName: string, where: "top" | "bottom" = "bottom"): CardView {
@@ -979,12 +1115,51 @@ export class Store {
 }
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));
   };
 }
+
+/** The checks of a card before it is written, as the app does when loading it. */
+function checkCard(card: Card) {
+  if (card.due !== null && !/^\d{4}-\d{2}-\d{2}$/.test(card.due)) throw new TodoomError(`Échéance invalide : ${card.due} (format AAAA-MM-JJ)`);
+  if (!card.title.trim()) throw new TodoomError("Le titre ne peut pas être vide");
+  const problem = cardProblem(card);
+  if (problem) throw new TodoomError(refusal("Carte", problem));
+}
+
+/** Labels, or priority levels: same shape, same rules (TOD-96). */
+export type LabelKind = "label" | "priority";
+
+const KIND_NAMES: Record<LabelKind, string> = { label: "Étiquette", priority: "Priorité" };
+
+/** The board's labels, or its levels (P1, P2, P3 until it changes them: the first change writes them). */
+const itemsOf = (board: Board, kind: LabelKind): Label[] => (kind === "label" ? (board.labels ?? []) : prioritiesOf(board));
+
+const withItems = (board: Board, kind: LabelKind, items: Label[]): Board =>
+  kind === "label" ? { ...board, labels: items } : { ...board, priorities: items };
+
+/** The name given, trimmed, refused when empty or when another of the list has it (case and accents ignored). */
+function freeName(list: Label[], name: string, kind: LabelKind): string {
+  const n = name.trim();
+  if (!n) throw new TodoomError(`${KIND_NAMES[kind]} : nom vide`);
+  const twin = list.find((l) => normalize(l.name) === normalize(n));
+  if (twin) throw new TodoomError(`${KIND_NAMES[kind]} « ${twin.name} » existe déjà`);
+  return n;
+}
+
+/** A color as #rrggbb (lowercase). */
+function colorOf(color: string): string {
+  const c = color.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(c)) throw new TodoomError(`Couleur invalide : ${color} (format #rrggbb, ex. ${LABEL_COLORS[5]})`);
+  return c;
+}
+
+/** The app's palette, in order: the first color no item of the list has, else round again. */
+const nextColor = (list: Label[]): string =>
+  LABEL_COLORS.find((c) => !list.some((l) => l.color.toLowerCase() === c)) ?? LABEL_COLORS[list.length % LABEL_COLORS.length];
 
 const LINK_NAMES: Record<string, LinkType> = {
   "depends-on": "dependsOn",
