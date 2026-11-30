@@ -364,13 +364,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
   // The revision of the data shown (see afterLoad): set only once that data is in place.
   const revision = useRef<string | undefined>(undefined);
-  const reload = useCallback(async () => {
+  /** Reads the folder again; false when it didn't (a write in progress, an error). */
+  const reload = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
-    if (flushing.current) return;
+    if (flushing.current) return false;
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
     try {
       const loaded = await backend.loadAll(revision.current);
-      if (flushing.current) return;
+      if (flushing.current) return false;
       const { pending } = loaded;
       const prev = dataRef.current;
       const next = afterLoad(prev, loaded, queue.current);
@@ -390,9 +391,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       // Loads again shortly while Drive downloads the rest.
       clearTimeout(pendingTimer.current);
       if (pending.length) pendingTimer.current = window.setTimeout(() => reloadRef.current(), PENDING_RETRY_MS);
+      return true;
     } catch (e) {
       setStatus("error");
       setError(String(e));
+      return false;
     } finally {
       clearTimeout(slowTimer);
       setSlow(false);
@@ -675,6 +678,18 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       saveCard,
       deleteCard,
       saveBoard,
+      /** A card as it is now: as last read, or as saved here since. */
+      cardNow: (boardId: string, cardId: string) => currentCard(cardId, boardId),
+
+      /**
+       * Reads the folder again and gives the boards and cards as they are now, for a
+       * change the app makes on its own after waiting (TOD-113); null when it couldn't.
+       */
+      async fresh(): Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null> {
+        if (!(await reloadRef.current())) return null;
+        const d = dataRef.current;
+        return { boards: d.boards, cards: d.cards };
+      },
 
       /** Runs changes that aren't the user's (numbering, routines, archiving): they can't be undone. */
       untracked(change: () => void) {

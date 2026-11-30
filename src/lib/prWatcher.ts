@@ -8,11 +8,11 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { AppSettings, Board, Card } from "../types";
 import { backend, isTauri } from "./backend";
 import { openExternal } from "./open";
-import { parseRepo, parseReviews, repoKey, sameUrl, type Release, type Review } from "./reviews";
+import { parseReviews, sameUrl, type Release, type Review } from "./reviews";
 import {
   allowed,
   BACK_LOOK_AFTER_MS,
-  mergeOutcomes,
+  freshOutcomes,
   nextLookDelay,
   noticesOf,
   reviewEvents,
@@ -57,6 +57,8 @@ function sendPending(notices: PrNotice[]) {
 
 /** What the watch asks the main window to write (TOD-69). */
 export interface MergeHandlers {
+  /** Reads the folder again: the boards and cards as they are now, null when it couldn't (TOD-113). */
+  fresh: () => Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null>;
   /** The cards whose PR/MR was merged or closed: their state, and the move when the board says so. */
   apply: (outcomes: (MergeOutcome & { board: Board })[]) => void;
   /** « Move to A verifier » clicked in the popup. */
@@ -123,15 +125,10 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
             const result = reviewEvents(seen[w.key], sets.open, sets.merged, sets.release);
             seen[w.key] = result.next;
             const boardCards = boards.flatMap((b) => cards[b.id] ?? []);
-            // The cards of every board on this repository whose PR/MR was merged or closed.
-            const outcomes = boards
-              .filter((b) => !b.archivedAt && b.repo && parseRepo(b.repo) && repoKey(parseRepo(b.repo)!) === w.key)
-              .flatMap((b) => {
-                const own = cards[b.id] ?? [];
-                const bottom = (columnId: string) => own.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-                return mergeOutcomes(b, own, sets.merged, sets.closed, bottom).map((o) => ({ ...o, board: b }));
-              });
-            if (outcomes.length) merge?.apply(outcomes);
+            // The cards of every board on this repository whose PR/MR was merged or closed,
+            // as they are now: gh took a while, an agent may have moved them meanwhile (TOD-113).
+            const outcomes = merge ? await freshOutcomes(merge.fresh, w.key, sets) : [];
+            if (outcomes.length) latest.current.merge?.apply(outcomes);
             for (const e of allowed(result.events, reviewNotifySettings(settings))) {
               const m = "review" in e ? outcomes.find((o) => sameUrl(o.review.url, e.review.url)) : undefined;
               events.push({ ...e, repo: w.repo, board: m?.board ?? w.board, cards: boardCards, ...(m ? { merge: m } : {}) });

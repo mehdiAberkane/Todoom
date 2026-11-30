@@ -30,7 +30,7 @@ import { dailySnapshot } from "./lib/snapshotter";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
-import { mayMoveOnMerge } from "./lib/reviewWatch";
+import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
 import { agenda, dueCards } from "./lib/calendar";
 import { isAsleep, nextOfRoutine, pendingRepeats } from "./lib/recurring";
@@ -194,10 +194,10 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   // written as « Todoom » in its history; a move can be undone (Ctrl + Z).
   const current = (boardId: string, cardId: string) => (data.cards[boardId] ?? []).find((c) => c.id === cardId);
   const mergeHandlers: MergeHandlers = {
+    fresh: actions.fresh,
     apply: (outcomes) => {
-      for (const o of outcomes) {
-        // Changed since the look (here or elsewhere): the next look sees it as it is now.
-        if (current(o.board.id, o.card.id)?.updatedAt !== o.card.updatedAt) continue;
+      // Changed since they were decided (here or elsewhere): the next look sees them as they are now.
+      for (const o of stillToWrite(outcomes, actions.cardNow)) {
         if (o.outcome === "moved") actions.saveCard(o.next, MERGE_AGENT);
         else actions.untracked(() => actions.saveCard(o.next, MERGE_AGENT));
       }

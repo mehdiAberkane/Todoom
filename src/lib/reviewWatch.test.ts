@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import type { Release, Repo, Review } from "./reviews";
-import { allowed, AWAY_LONG_MS, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, watchedRepos, type Seen } from "./reviewWatch";
+import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
   number,
@@ -188,6 +188,46 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
       ["a", "moved", "check", 7],
       ["b", "held", "doing", 0],
     ]);
+  });
+
+  describe("decided on the folder as it is once gh answered (TOD-113)", () => {
+    const repoBoard = (onMerge?: Board["onMerge"]) => ({ ...board(onMerge), repo: "https://github.com/o/r" }) as Board;
+    const key = "github:github.com/o/r";
+    const claim = { host: "PC", agent: "Claude", conversation: "todoom-dev", at: "x" };
+    const seenAtStart = card("a", { columnId: "doing", claimedBy: claim, mergeRequest: { url: url(1), state: "open" } });
+    const merged = { merged: [pr(1, { url: url(1) })], closed: [] };
+
+    it("keeps the move and release an agent wrote while gh was answering", async () => {
+      // Meanwhile the agent moved the card to « À vérifier » and released it, PR still open on the card.
+      const now = { ...seenAtStart, columnId: "check", claimedBy: null, updatedAt: "2026-11-26T10:05:00Z" };
+      const fresh = async () => ({ boards: [repoBoard({ action: "move" })], cards: { b: [now] } });
+      const [o] = await freshOutcomes(fresh, key, merged);
+      expect(o.card).toBe(now);
+      expect(o.next).toMatchObject({ columnId: "check", claimedBy: null, mergeRequest: { url: url(1), state: "merged" } });
+    });
+
+    it("writes nothing when the agent already marked the PR merged, or when the folder couldn't be read again", async () => {
+      const marked = { ...seenAtStart, columnId: "check", claimedBy: null, mergeRequest: { url: url(1), state: "merged" as const } };
+      expect(await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [marked] } }), key, merged)).toEqual([]);
+      expect(await freshOutcomes(async () => null, key, merged)).toEqual([]);
+    });
+
+    it("doesn't read the folder again when nothing was merged or closed", async () => {
+      let reads = 0;
+      const fresh = async () => {
+        reads++;
+        return { boards: [repoBoard()], cards: { b: [seenAtStart] } };
+      };
+      expect(await freshOutcomes(fresh, key, { merged: [], closed: [] })).toEqual([]);
+      expect(reads).toBe(0);
+    });
+
+    it("leaves a card changed since the decision for the next look", async () => {
+      const [o] = await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [seenAtStart] } }), key, merged);
+      expect(stillToWrite([o], () => seenAtStart)).toEqual([o]);
+      expect(stillToWrite([o], () => ({ ...seenAtStart, updatedAt: "2026-11-26T10:09:00Z" }))).toEqual([]);
+      expect(stillToWrite([o], () => undefined)).toEqual([]);
+    });
   });
 
   it("only changes the state of a card already there, finished, or on a board that does nothing", () => {
