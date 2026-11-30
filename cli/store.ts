@@ -3,7 +3,7 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, Label } from "../src/types";
@@ -1215,20 +1215,8 @@ export class Store {
    */
   attach(cardId: string, file: string, opts: { name?: string } = {}) {
     const { card, board } = this.card(cardId);
-    let size: number;
-    try {
-      const info = statSync(file);
-      if (!info.isFile()) throw new TodoomError(`Pas un fichier : ${file}`);
-      size = info.size;
-    } catch (e) {
-      if (e instanceof TodoomError) throw e;
-      throw new TodoomError(`Fichier introuvable : ${file}`);
-    }
-    const tooBig = () => new TodoomError(`Fichier trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, 10 Mo au plus) : ${file}`);
-    if (size > MAX_ATTACHMENT_BYTES) throw tooBig();
-    const bytes = readFileSync(file);
-    size = bytes.length;
-    if (size > MAX_ATTACHMENT_BYTES) throw tooBig();
+    const bytes = readSource(file);
+    const size = bytes.length;
     const id = uid();
     const name = (opts.name ?? basename(file)).trim() || "fichier";
     const attachment: Attachment = {
@@ -1273,6 +1261,35 @@ export class Store {
       rmSync(join(this.dir, path), { force: true });
     }
     return { removed: a.name, ref: refOf(board, card), attachments: this.attachments(card.id) };
+  }
+}
+
+/**
+ * A file to attach, opened once: what is checked (a file, its size) is what is
+ * read, even if it is replaced meanwhile; never more than the limit is read.
+ */
+function readSource(file: string): Buffer {
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch (e) {
+    // A folder can't be opened on Windows; elsewhere fstat says what it is.
+    if ((e as NodeJS.ErrnoException).code === "EISDIR") throw new TodoomError(`Pas un fichier : ${file}`);
+    throw new TodoomError(`Fichier introuvable : ${file}`);
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new TodoomError(`Pas un fichier : ${file}`);
+    const tooBig = (size: number) => new TodoomError(`Fichier trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, 10 Mo au plus) : ${file}`);
+    if (info.size > MAX_ATTACHMENT_BYTES) throw tooBig(info.size);
+    // One byte more than allowed: a file that grew since is still refused.
+    const buffer = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1);
+    let length = 0;
+    for (let n; length < buffer.length && (n = readSync(fd, buffer, length, buffer.length - length, null)) > 0; ) length += n;
+    if (length > MAX_ATTACHMENT_BYTES) throw tooBig(length);
+    return buffer.subarray(0, length);
+  } finally {
+    closeSync(fd);
   }
 }
 
