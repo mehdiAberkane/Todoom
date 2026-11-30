@@ -4,11 +4,8 @@ import { t } from "./i18n";
 import { restorePlan, type SnapshotInfo } from "./snapshots";
 import type { InboxFile } from "./inbox";
 
-export interface FileEntry {
-  /** Relative to the data folder, always with "/" separators. */
-  path: string;
-  content: string;
-}
+import type { FileEntry } from "../types";
+export type { FileEntry };
 
 /** A load of the data folder: the files read, and those not available yet (Google Drive still downloading them). */
 export interface Loaded {

@@ -72,6 +72,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               ou début unique du texte
   todoom search <texte> [--archived]          cartes de tous les tableaux qui contiennent le texte
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
+  todoom settings                             réglages partagés par tous les ordinateurs (settings.json)
+  todoom settings set <clé> <valeur>          change un réglage (on/off, nombre, liste « a, b », nom de tableau)
+  todoom settings reset <clé>...              remet un réglage à sa valeur par défaut
   todoom activity [--period today|yesterday|week] [--board <tableau>] [--who <texte>]
                 [--kind created|moved|claim|comment|archive|other] [--limit <n>]
                                               qui a fait quoi (page « Activité »), et les prises oubliées
@@ -389,6 +392,23 @@ export async function main(argv: string[]): Promise<number> {
     case "mine":
       out(store().mine({ conversation: o.conversation }));
       return 0;
+
+    case "settings": {
+      const [action, key, ...value] = rest;
+      if (!action) {
+        out(store().settings());
+        return 0;
+      }
+      if (action === "set" && key && value.length) {
+        out(store().setSettings({ [key]: value.join(" ") }));
+        return 0;
+      }
+      if (action === "reset" && key) {
+        out(store().setSettings(Object.fromEntries(rest.slice(1).map((k) => [k, null]))));
+        return 0;
+      }
+      throw new TodoomError("Usage : todoom settings [set <clé> <valeur> | reset <clé>...]");
+    }
 
     case "activity":
       out(store().activity({ period: o.period, board: o.board, who: o.who, kind: o.kind, limit: whole(o.limit, "--limit") }));
