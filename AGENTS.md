@@ -56,9 +56,11 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
 - `list_cards`, `get_card`, `create_card`, `update_card`, `move_card` (aussi avant / après une carte) ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux), `my_cards` (cartes prises ici) ;
+- `duplicate_card`, `delete_card` (une carte archivée, à la demande de l'utilisateur seulement) ;
 - `update_checklist` ;
 - `claim_card`, `release_card` ;
-- `add_comment` ;
+- `add_comment`, `delete_comment` ;
+- `list_attachments`, `attach_file`, `remove_attachment` ;
 - `link_cards`, `unlink_cards` ;
 - `archive_card`, `restore_card`.
 

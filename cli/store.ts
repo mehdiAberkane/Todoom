@@ -3,10 +3,10 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { Board, Card, Column, Label } from "../src/types";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import type { Attachment, Board, Card, Column, Label } from "../src/types";
 import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
@@ -14,19 +14,20 @@ import { blocksNoMore, inverseOf, isFinished, isLinkType, withLink, withoutLink 
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
 import { deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
-import { agentProblem, commentProblem, historyProblem } from "../src/lib/validate";
+import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
 import { branchName, MR_STATES, webUrl } from "../src/lib/dev";
 import { claimLabel, mayClaim, newClaim, sameClaimant } from "../src/lib/claim";
 import type { Claim } from "../src/types";
 import type { MergeRequest, MergeRequestState } from "../src/types";
-import { mapByName } from "../src/lib/transfer";
+import { duplicateOf, mapByName } from "../src/lib/transfer";
+import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "../src/lib/attachments";
 import { boardSetup, fromSetup } from "../src/lib/templates";
-import { setLang } from "../src/lib/i18n";
+import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
 import { orderColumn } from "../src/lib/sorting";
 import { createsCycle, dependsOnIn } from "../src/lib/depGraph";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
-import { LABEL_COLORS, toISODate } from "../src/lib/utils";
+import { CARD_COLORS, LABEL_COLORS, toISODate } from "../src/lib/utils";
 import { acquireLock, type LockOptions } from "./lock";
 
 export class TodoomError extends Error {}
@@ -196,6 +197,8 @@ export interface CardView {
   description: string;
   labels: string[];
   priority: string | null;
+  /** Its own color, or null: its priority's. */
+  color: string | null;
   due: string | null;
   checklist: Card["checklist"];
   links: Card["links"];
@@ -233,6 +236,8 @@ export interface CardChanges {
   mrState?: string;
   /** Makes the card a routine (day, week, month), or null to stop it. */
   repeat?: string | null;
+  /** One of the app's card colors, or null for the priority's color (TOD-99). */
+  color?: string | null;
   /** Creates the labels of addLabels the board doesn't have yet (TOD-96). */
   createLabels?: boolean;
 }
@@ -620,6 +625,7 @@ export class Store {
       description: card.description,
       labels: card.labels.map((id) => board.labels.find((l) => l.id === id)?.name ?? id),
       priority: priorityOf(board, card)?.name ?? null,
+      color: card.color ?? null,
       due: card.due,
       checklist: card.checklist,
       links: card.links,
@@ -791,6 +797,7 @@ export class Store {
       branch: changes.branch !== undefined ? changes.branch?.trim() || null : card.branch,
       mergeRequest: mergeRequestAfter(card.mergeRequest, changes),
       ...(changes.repeat !== undefined ? { repeat: repeatOf(changes.repeat) } : {}),
+      ...(changes.color !== undefined ? { color: cardColorOf(changes.color) } : {}),
     };
     return this.saveWithLabels(found.board, created, next, card);
   }
@@ -914,7 +921,8 @@ export class Store {
         return { type: l.type, cardId: l.cardId, missing: true };
       }
     });
-    return { ...this.view(card, board), links, comments: this.comments(board, card.id), history: this.history(board, card.id) };
+    const attachments = this.attachmentsOf(board, card).map((a) => ({ id: a.id, name: a.name, type: a.type, size: a.size }));
+    return { ...this.view(card, board), links, comments: this.comments(board, card.id), attachments, history: this.history(board, card.id) };
   }
 
   /** Links two cards, on any boards; the link is written on both, each in its own direction. */
@@ -1112,14 +1120,198 @@ export class Store {
     writeAtomic(this.dir, path, comment);
     return { ...comment, ref: refOf(board, card) };
   }
+
+  /**
+   * Deletes a comment (TOD-99): only one signed by this writer (same computer,
+   * same agent), unless forced.
+   */
+  deleteComment(cardId: string, commentId: string, opts: { force?: boolean } = {}) {
+    const { card, board } = this.card(cardId);
+    const comment = this.comments(board, card.id).find((c) => c.id === commentId.trim());
+    if (!comment) throw new TodoomError(`Commentaire « ${commentId} » introuvable sur ${refOf(board, card) ?? card.id}`);
+    const mine = comment.author.host === this.who.author.host && (comment.author.agent ?? null) === (this.who.author.agent ?? null);
+    if (!mine && !opts.force) {
+      const by = [comment.author.host, comment.author.agent].filter(Boolean).join(" / ");
+      throw new TodoomError(`Ce commentaire est signé ${by} : seul son auteur le supprime (ou avec force, si l'utilisateur le demande).`);
+    }
+    const path = join(this.dir, commentPath(comment, board.id));
+    refuseLinks(this.dir, path);
+    rmSync(path, { force: true });
+    return { deleted: comment.id, ref: refOf(board, card), comments: this.comments(board, card.id) };
+  }
+
+  /**
+   * A copy of the card, as the app's « Dupliquer »: same content, checklist
+   * unticked, without its links, claim, branch or PR, comments or files; « (copie) »
+   * after its title. On its board (or another one: labels and priority by name),
+   * in its column (or the one given), at the bottom, with the board's next number.
+   */
+  duplicate(cardId: string, opts: { board?: string; column?: string } = {}): CardView {
+    const { card, board: source } = this.card(cardId);
+    const found = opts.board ? this.board(opts.board) : source;
+    if (found.archivedAt) throw new TodoomError(`Le tableau « ${found.name} » est dans la corbeille`);
+    const target = this.ensureKey(found);
+    const column = opts.column
+      ? this.column(target, opts.column)
+      : (target.columns.find((c) => c.id === card.columnId) ?? target.columns[0]);
+    if (!column) throw new TodoomError(`Le tableau « ${target.name} » n'a aucune colonne`);
+    setLang(this.language());
+    const copy = duplicateOf(
+      { ...card, ...(target.id !== source.id ? mapByName(card, source, target) : {}), boardId: target.id, columnId: column.id },
+      t("transfer.copyTitle", { title: card.title }),
+      this.position(target, column.id, "bottom"),
+      nextNumber(this.cards(target)),
+    );
+    copy.checklist = copy.checklist.map((i) => ({ ...i, done: false }));
+    // A routine's next card still waiting: its copy is on the board now.
+    delete copy.wakeOn;
+    return this.view(this.save(target, copy), target);
+  }
+
+  /**
+   * Deletes a card for good (TOD-99), with its comments, history and attached
+   * files. Only an archived card: archiving first is the app's « are you sure ».
+   * Links other cards have to it stay, as in the app, and lead nowhere.
+   */
+  deleteCard(cardId: string) {
+    const { card, board } = this.card(cardId);
+    if (!card.archivedAt) throw new TodoomError(`${refOf(board, card) ?? card.id} n'est pas archivée : archive-la d'abord (todoom archive / archive_card), puis supprime-la.`);
+    const path = join(this.boardDir(board.id), "cards", `${card.id}.json`);
+    const folders = ["comments", "history", "attachments"].map((kind) => join(this.boardDir(board.id), kind, card.id));
+    for (const f of [path, ...folders]) refuseLinks(this.dir, f);
+    this.beforeWrite?.(card);
+    if ((readJson(this.dir, path) as Card).updatedAt !== card.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant la suppression : réessaie.`);
+    // The card last: until then it is still listed, and the command can be run again.
+    for (const f of folders) rmSync(f, { recursive: true, force: true });
+    rmSync(path, { force: true });
+    return { deleted: card.id, ref: refOf(board, card), title: card.title };
+  }
+
+  /** The files attached to a card, with where each one is on this computer (to read it). */
+  attachments(cardId: string) {
+    const { card, board } = this.card(cardId);
+    return this.attachmentsOf(board, card).map((a) => ({
+      id: a.id,
+      name: a.name,
+      type: a.type,
+      size: a.size,
+      createdAt: a.createdAt,
+      author: a.author,
+      path: join(this.dir, attachmentFilePath(a, board.id)),
+    }));
+  }
+
+  private attachmentsOf(board: Board, card: Card): Attachment[] {
+    return this.jsonFiles(join(this.dir, attachmentsDir(board.id, card.id)))
+      .filter((raw) => !attachmentProblem(raw) && (raw as Attachment).cardId === card.id && isAttachmentFile((raw as Attachment).file))
+      .map((raw) => raw as Attachment)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /**
+   * Attaches a file of this computer to a card, as the app does (TOD-99): at most
+   * 10 MB, stored under a cleaned name in the card's folder, never over an
+   * existing file; its description written after it.
+   */
+  attach(cardId: string, file: string, opts: { name?: string } = {}) {
+    const { card, board } = this.card(cardId);
+    let size: number;
+    try {
+      const info = statSync(file);
+      if (!info.isFile()) throw new TodoomError(`Pas un fichier : ${file}`);
+      size = info.size;
+    } catch (e) {
+      if (e instanceof TodoomError) throw e;
+      throw new TodoomError(`Fichier introuvable : ${file}`);
+    }
+    const tooBig = () => new TodoomError(`Fichier trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, 10 Mo au plus) : ${file}`);
+    if (size > MAX_ATTACHMENT_BYTES) throw tooBig();
+    const bytes = readFileSync(file);
+    size = bytes.length;
+    if (size > MAX_ATTACHMENT_BYTES) throw tooBig();
+    const id = uid();
+    const name = (opts.name ?? basename(file)).trim() || "fichier";
+    const attachment: Attachment = {
+      id,
+      cardId: card.id,
+      name,
+      type: mediaType(name),
+      size,
+      file: storedName(id, name),
+      createdAt: new Date().toISOString(),
+      author: this.who.author,
+    };
+    if (attachmentProblem(attachment) || !isAttachmentFile(attachment.file)) throw new TodoomError(`Nom de pièce jointe refusé : ${name}`);
+    const target = join(this.dir, attachmentFilePath(attachment, board.id));
+    mkdirUnder(this.dir, dirname(target));
+    refuseLinks(this.dir, target);
+    if (existsSync(target)) throw new TodoomError(`${shown(this.dir, target)} existe déjà`);
+    const tmp = `${target}.${process.pid}.part`;
+    rmSync(tmp, { force: true, recursive: true });
+    writeFileSync(tmp, bytes, { flag: "wx" });
+    renameSync(tmp, target);
+    writeAtomic(this.dir, join(this.dir, attachmentMetaPath(attachment, board.id)), attachment);
+    return { ref: refOf(board, card), ...this.attachments(card.id).find((a) => a.id === id)! };
+  }
+
+  /** Removes an attached file, given by its name (or a unique start of it) or its id, with its description. */
+  detach(cardId: string, wanted: string) {
+    const { card, board } = this.card(cardId);
+    const list = this.attachmentsOf(board, card);
+    const w = normalize(wanted);
+    const exact = list.filter((a) => a.id === wanted.trim() || normalize(a.name) === w);
+    const prefix = w ? list.filter((a) => normalize(a.name).startsWith(w)) : [];
+    const found = exact.length ? exact : prefix;
+    if (found.length !== 1) {
+      const names = list.map((a) => `« ${a.name} » (${a.id})`).join(", ") || "aucune";
+      throw new TodoomError(`Pièce jointe « ${wanted} » ${found.length ? "ambiguë" : "introuvable"}. Choix : ${names}`);
+    }
+    const a = found[0];
+    // The file first, then its description: a failure in between leaves a description the app shows as missing.
+    for (const path of [attachmentFilePath(a, board.id), attachmentMetaPath(a, board.id)]) {
+      refuseLinks(this.dir, join(this.dir, path));
+      rmSync(join(this.dir, path), { force: true });
+    }
+    return { removed: a.name, ref: refOf(board, card), attachments: this.attachments(card.id) };
+  }
 }
 
+/** The app's rule for a stored file name (data.rs, is_attachment_name): <id>-<plain name>, never .json. */
+const isAttachmentFile = (f: string) =>
+  f.length <= 160 && /^[A-Za-z0-9_-]{1,128}-[A-Za-z0-9._-]+$/.test(f) && !f.startsWith(".") && !f.includes("..") && !f.toLowerCase().endsWith(".json");
+
+const MEDIA_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  pdf: "application/pdf",
+  txt: "text/plain",
+  log: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  zip: "application/zip",
+};
+
+/** The media type of a file from its extension, as a browser would give it; unknown: application/octet-stream. */
+const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
+
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));
   };
+}
+
+/** One of the app's card colors (any case), or null: the priority's color. */
+function cardColorOf(color: string | null): string | null {
+  if (color === null) return null;
+  const c = color.trim().toLowerCase();
+  if (!CARD_COLORS.includes(c)) throw new TodoomError(`Couleur de carte invalide : ${color}. Choix : ${CARD_COLORS.join(", ")}, ou aucune`);
+  return c;
 }
 
 /** The checks of a card before it is written, as the app does when loading it. */

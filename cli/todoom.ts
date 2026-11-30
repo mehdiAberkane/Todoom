@@ -41,7 +41,12 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                 [--label <nom>]... [--create-labels] [--unlabel <nom>]... [--priority <nom> | --no-priority]
                 [--due AAAA-MM-JJ | --no-due] [--branch <nom> | --no-branch]
                 [--mr <adresse>] [--mr-state open|merged|closed] [--no-mr]
-                [--repeat day|week|month | --no-repeat]
+                [--repeat day|week|month | --no-repeat] [--color <couleur> | --no-color]
+                                              --color : une couleur de carte de l'app (#3a86ff…)
+  todoom duplicate <carte> [--board <tableau>] [--column <nom>]
+                                              copie : checklist décochée, sans liens, prise ni PR
+  todoom delete <carte>                       supprime pour de bon une carte archivée, avec ses
+                                              commentaires, son historique et ses pièces jointes
   todoom move <carte> <colonne> [--top] [--board <tableau>]
                                               --board : vers un autre tableau (étiquettes par nom)
   todoom move <carte> --before <carte> | --after <carte>
@@ -64,6 +69,13 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               tableau ; --save l'enregistre sur la carte.
                                               Ex. : git switch -c $(todoom branch SOL-42 --save)
   todoom comment <carte> <texte>              commentaire daté et signé (PC, TODOOM_AGENT)
+  todoom comment delete <carte> <id> [--force]
+                                              supprime un de ses commentaires (--force : celui
+                                              d'un autre)
+  todoom attachments <carte>                  pièces jointes, avec leur chemin sur ce PC
+  todoom attach <carte> <fichier> [--name <nom>]
+                                              joint un fichier (10 Mo au plus)
+  todoom detach <carte> <nom>                 retire une pièce jointe
   todoom archive <carte>
   todoom restore <carte>
   todoom mcp [--board <tableau>]              serveur MCP (stdio) pour Claude ; --board limite
@@ -120,6 +132,8 @@ export async function main(argv: string[]): Promise<number> {
       "no-due": { type: "boolean" },
       repeat: { type: "string" },
       "no-repeat": { type: "boolean" },
+      "no-color": { type: "boolean" },
+      name: { type: "string" },
       waiting: { type: "boolean" },
       before: { type: "string" },
       after: { type: "string" },
@@ -304,6 +318,7 @@ export async function main(argv: string[]): Promise<number> {
         mrState: o["mr-state"],
         due: o["no-due"] ? null : o.due,
         repeat: o["no-repeat"] ? null : o.repeat,
+        color: o["no-color"] ? null : o.color,
       };
       if (o["create-labels"]) changes.createLabels = true;
       if (Object.values(changes).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : voir todoom --help");
@@ -352,8 +367,38 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "comment":
+      if (rest[0] === "delete") {
+        if (rest.length !== 3) throw new TodoomError("Usage : todoom comment delete <carte> <id> [--force]");
+        out(store().deleteComment(rest[1], rest[2], { force: o.force }));
+        return 0;
+      }
       need(2, "comment <carte> <texte>");
       out(store().comment(rest[0], text(rest.slice(1).join(" ")) ?? ""));
+      return 0;
+
+    case "duplicate":
+      need(1, "duplicate <carte> [--board <tableau>] [--column <nom>]");
+      out(store().duplicate(rest[0], { board: o.board, column: o.column }));
+      return 0;
+
+    case "delete":
+      need(1, "delete <carte>");
+      out(store().deleteCard(rest[0]));
+      return 0;
+
+    case "attachments":
+      need(1, "attachments <carte>");
+      out(store().attachments(rest[0]));
+      return 0;
+
+    case "attach":
+      need(2, "attach <carte> <fichier> [--name <nom>]");
+      out(store().attach(rest[0], rest.slice(1).join(" "), { name: o.name }));
+      return 0;
+
+    case "detach":
+      need(2, "detach <carte> <nom>");
+      out(store().detach(rest[0], rest.slice(1).join(" ")));
       return 0;
 
     case "archive":

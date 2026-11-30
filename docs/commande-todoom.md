@@ -58,7 +58,9 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom next <tableau> [--column <nom>]` | la carte à prendre : la première de « À faire » dans l'ordre affiché, que personne ne tient et qui ne dépend d'aucune carte non terminée ; `null` s'il n'y en a pas |
 | `todoom show <carte>` | une carte entière, avec ses commentaires, son historique et ses liens (titre, tableau, colonne, terminée ou non) |
 | `todoom create <tableau> <titre> [--column <nom>] [--description <texte>] [--label <nom>]… [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]` | nouvelle carte, par défaut dans la première colonne ; une étiquette inconnue est refusée, sauf avec `--create-labels`, qui la crée (couleur suivante de la palette) |
-| `todoom update <carte> [--title …] [--description …] [--append …] [--label …]… [--create-labels] [--unlabel …]… [--priority … \| --no-priority] [--due … \| --no-due] [--branch … \| --no-branch] [--mr <adresse>] [--mr-state open\|merged\|closed] [--no-mr] [--repeat day\|week\|month \| --no-repeat]` | modifie les champs donnés, garde les autres ; une merge request garde son état quand son adresse change ; `--no-repeat` arrête une routine |
+| `todoom update <carte> [--title …] [--description …] [--append …] [--label …]… [--create-labels] [--unlabel …]… [--priority … \| --no-priority] [--due … \| --no-due] [--branch … \| --no-branch] [--mr <adresse>] [--mr-state open\|merged\|closed] [--no-mr] [--repeat day\|week\|month \| --no-repeat] [--color <couleur> \| --no-color]` | modifie les champs donnés, garde les autres ; une merge request garde son état quand son adresse change ; `--no-repeat` arrête une routine ; `--color` : une des couleurs de carte de l'application (`#ff4d2e`, `#ff9f1c`, `#ffd23f`, `#3ddc84`, `#2ec4b6`, `#3a86ff`, `#8338ec`, `#ff5fa2`, `#8d99ae`), `--no-color` : celle de sa priorité |
+| `todoom duplicate <carte> [--board <tableau>] [--column <nom>]` | copie de la carte, comme « Dupliquer » dans l'application : « (copie) » après le titre, checklist décochée, sans liens, prise, branche, PR, commentaires ni pièces jointes ; en bas de sa colonne, ou du tableau et de la colonne donnés |
+| `todoom delete <carte>` | supprime pour de bon une carte **archivée**, avec ses commentaires, son historique et ses pièces jointes ; refusé pour une carte qui ne l'est pas |
 | `todoom move <carte> --before <carte>` / `--after <carte>` | juste avant ou après une autre carte du même tableau, dans sa colonne (dans une colonne triée par priorité…, seulement parmi les cartes à égalité) |
 | `todoom move <carte> <colonne> [--top] [--board <tableau>]` | déplace en bas (ou en haut) d'une colonne ; avec `--board`, vers un autre tableau : même identifiant interne, étiquettes et priorité par leur nom, commentaires, historique et pièces jointes déplacés, nouveau numéro |
 | `todoom link <carte> <type> <autre carte>` | lie deux cartes, même sur deux tableaux, et écrit le lien sur les deux. Types : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to`. Refusé s'il ferait s'attendre deux cartes l'une l'autre (cycle de dépendances) |
@@ -67,6 +69,10 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom release <carte> [--force]` | libère le ticket ; seul celui qui l'a pris peut le libérer, sauf `--force` |
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c $(todoom branch TOD-51 --save)` |
 | `todoom comment <carte> <texte>` | ajoute un commentaire daté, signé du nom du PC (et de l'agent avec `--as` ou `TODOOM_AGENT`) |
+| `todoom comment delete <carte> <id> [--force]` | supprime un commentaire (son `id` est dans `todoom show`) ; seulement un commentaire signé du même PC et du même agent, sauf `--force` |
+| `todoom attachments <carte>` | pièces jointes : nom, type, taille, auteur et chemin du fichier sur ce PC |
+| `todoom attach <carte> <fichier> [--name <nom>]` | joint un fichier, comme l'application : 10 Mo au plus, copié sous un nom nettoyé dans le dossier de la carte |
+| `todoom detach <carte> <nom>` | retire une pièce jointe (nom, début unique du nom, ou identifiant) |
 | `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne |
 | `todoom mcp [--board <tableau>]` | lance le serveur MCP ; avec `--board`, ses outils ne voient que ce tableau |
 
@@ -91,7 +97,9 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
-dans `update_board` règle la couleur des cartes par priorité.
+dans `update_board` règle la couleur des cartes par priorité. Pour une carte : `color` dans `update_card`,
+`duplicate_card`, `delete_card` (carte archivée seulement), `delete_comment`, `list_attachments`, `attach_file` et
+`remove_attachment`.
 
 Pour Claude Code, une fois pour toutes sur chaque PC :
 

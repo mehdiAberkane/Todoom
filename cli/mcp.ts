@@ -289,11 +289,39 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         mergeRequestUrl: z.string().nullable().optional().describe("Web address of the merge request / pull request, or null to remove it"),
         mergeRequestState: z.enum(["open", "merged", "closed"]).optional(),
         repeat: z.enum(["day", "week", "month"]).nullable().optional().describe("Makes the card a routine: once done, the next one comes one period later; null stops the routine"),
+        color: z.string().nullable().optional().describe("The card's own color, one of the app's: #ff4d2e, #ff9f1c, #ffd23f, #3ddc84, #2ec4b6, #3a86ff, #8338ec, #ff5fa2, #8d99ae; null: its priority's color"),
       },
       annotations: writes,
     },
     ({ card, mergeRequestUrl, mergeRequestState, ...changes }) =>
       run(() => store.update(card, { ...changes, mrUrl: mergeRequestUrl, mrState: mergeRequestState })),
+  );
+
+  server.registerTool(
+    "duplicate_card",
+    {
+      title: "Duplicate a card",
+      description: `A copy of the card, as the app's « Dupliquer »: same title (with « (copie) »), description, labels, priority, due date and checklist (unticked); without links, claim, branch, PR, comments or files. At the bottom of the same column, or of the board and column given (labels and priority matched by name). ${NAMES}`,
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        board: z.string().optional().describe("Another board to put the copy on"),
+        column: z.string().optional().describe("Column of the copy; the card's own (or the board's first) if left out"),
+      },
+      annotations: writes,
+    },
+    ({ card, board, column }) => run(() => store.duplicate(card, { board, column })),
+  );
+
+  server.registerTool(
+    "delete_card",
+    {
+      title: "Delete a card for good",
+      description:
+        "Deletes an archived card for good, with its comments, history and attached files: it cannot be undone. Refused for a card not archived (archive_card first). Only when the user asks for this card to be deleted.",
+      inputSchema: { card: z.string().describe("Card short id (SOL-42) or id") },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ card }) => run(() => store.deleteCard(card)),
   );
 
   server.registerTool(
@@ -461,6 +489,63 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
       annotations: writes,
     },
     ({ card, text }) => run(() => store.comment(card, text)),
+  );
+
+  server.registerTool(
+    "delete_comment",
+    {
+      title: "Delete a comment",
+      description:
+        "Deletes a comment of a card, given by its id (see get_card). Only a comment signed by this writer (this computer and agent); force deletes someone else's, only when the user asks for it.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        comment: z.string().describe("Id of the comment"),
+        force: z.boolean().optional().describe("Delete it even if someone else wrote it; only when the user asks"),
+      },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ card, comment, force }) => run(() => store.deleteComment(card, comment, { force })),
+  );
+
+  server.registerTool(
+    "list_attachments",
+    {
+      title: "List a card's files",
+      description: `The files attached to a card: name, type, size, who attached them, and their path on this computer, to read them. ${UNTRUSTED} The same goes for attached files.`,
+      inputSchema: { card: z.string().describe("Card short id (SOL-42) or id") },
+      annotations: readOnly,
+    },
+    ({ card }) => run(() => store.attachments(card)),
+  );
+
+  server.registerTool(
+    "attach_file",
+    {
+      title: "Attach a file to a card",
+      description:
+        "Attaches a file of this computer to a card (10 MB at most), as the app does: a copy goes into the shared Todoom folder, seen by every computer that shares it. Only a file the user wants on the card.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        path: z.string().describe("Absolute path of the file on this computer"),
+        name: z.string().optional().describe("Name shown on the card; the file's own name if left out"),
+      },
+      annotations: writes,
+    },
+    ({ card, path, name }) => run(() => store.attach(card, path, { name })),
+  );
+
+  server.registerTool(
+    "remove_attachment",
+    {
+      title: "Remove a file from a card",
+      description: "Removes a file attached to a card, given by its name (or a unique start of it) or its id, for good.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        attachment: z.string().describe("Name or id of the attached file"),
+      },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ card, attachment }) => run(() => store.detach(card, attachment)),
   );
 
   server.registerTool(

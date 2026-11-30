@@ -11,7 +11,8 @@ import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, mapByName } from "./transfer";
 import { nextNumber } from "./shortid";
-import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, readAsBase64, storedName } from "./attachments";
+import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
+import { readAsBase64 } from "./fileData";
 import { undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 
 /** How many actions can be undone, one after the other. */

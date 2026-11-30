@@ -769,3 +769,98 @@ describe("labels and priorities from the command (TOD-96)", () => {
     expect(boardFile().labels.map((l: { name: string }) => l.name)).toEqual(["Bug"]);
   });
 });
+
+describe("card actions of the app, from the command (TOD-99)", () => {
+  it("sets a card's own color from the app's palette, or none", () => {
+    const card = store.create("Todoom", "Couleur");
+    expect(store.update(card.id, { color: "#3A86FF" }).color).toBe("#3a86ff");
+    expect(onDisk(card.id).color).toBe("#3a86ff");
+    expect(() => store.update(card.id, { color: "#123456" })).toThrow(/Couleur de carte invalide.*#ff4d2e/);
+    expect(store.update(card.id, { color: null }).color).toBeNull();
+  });
+
+  it("duplicates a card: checklist unticked, without links, claim, branch or PR, at the bottom with the next number", () => {
+    const other = store.create("Todoom", "Autre");
+    const card = store.create("Todoom", "Original", { labels: ["Bug"], priority: "P1", description: "Texte" });
+    store.checklist(card.id, { add: ["Un", "Deux"] });
+    store.checklist(card.id, { check: ["1"] });
+    store.link(card.id, "depends-on", other.id);
+    store.update(card.id, { branch: "feat/x", mrUrl: "https://github.com/o/r/pull/1" });
+    store.claim(card.id, {});
+    const copy = store.duplicate(card.id);
+    expect(copy).toMatchObject({ title: "Original (copie)", description: "Texte", labels: ["Bug"], priority: "P1", column: "À faire", links: [], branch: null, mergeRequest: null, claimedBy: null });
+    expect(copy.checklist.map((i) => [i.text, i.done])).toEqual([["Un", false], ["Deux", false]]);
+    expect(copy.ref).toBe("TOD-3");
+    expect(copy.id).not.toBe(card.id);
+    expect(copy.order).toBeGreaterThan(store.card(card.id).card.order);
+    expect(store.duplicate(card.id, { column: "A verifier" }).column).toBe("A verifier");
+  });
+
+  it("duplicates onto another board, labels and priority by name", () => {
+    mkdirSync(join(dir, "boards", "b2", "cards"), { recursive: true });
+    writeFileSync(
+      join(dir, "boards", "b2", "board.json"),
+      JSON.stringify({ id: "b2", name: "Nyx", key: "NYX", columns: [{ id: "n0", name: "Idées" }], labels: [{ id: "x", name: "bug", color: "#f00" }] }),
+    );
+    const card = store.create("Todoom", "Original", { labels: ["Bug"], priority: "P2" });
+    const copy = store.duplicate(card.id, { board: "Nyx" });
+    expect(copy).toMatchObject({ board: "Nyx", column: "Idées", labels: ["bug"], priority: "P2", ref: "NYX-1" });
+  });
+
+  it("deletes for good only an archived card, with its comments, history and files", () => {
+    const card = store.create("Todoom", "À jeter");
+    store.comment(card.id, "Note");
+    const file = join(dir, "note.txt");
+    writeFileSync(file, "contenu");
+    store.attach(card.id, file);
+    expect(() => store.deleteCard(card.id)).toThrow(/pas archivée/);
+    store.archive(card.id);
+    expect(store.deleteCard(card.id)).toMatchObject({ deleted: card.id, title: "À jeter" });
+    expect(existsSync(join(cardsDir(), `${card.id}.json`))).toBe(false);
+    for (const kind of ["comments", "history", "attachments"]) expect(existsSync(join(dir, "boards", "b1", kind, card.id))).toBe(false);
+    expect(() => store.card(card.id)).toThrow(/introuvable/);
+  });
+
+  it("deletes a comment of its own writer only, unless forced", () => {
+    const card = store.create("Todoom", "Commentée");
+    const mine = store.comment(card.id, "Le mien");
+    const theirs = new Store(dir, { author: { host: "Autre-PC" }, tool: "cli" }).comment(card.id, "Le sien");
+    expect(store.deleteComment(card.id, mine.id).comments.map((c) => c.text)).toEqual(["Le sien"]);
+    expect(() => store.deleteComment(card.id, theirs.id)).toThrow(/signé Autre-PC/);
+    expect(() => store.deleteComment(card.id, "inconnu")).toThrow(/introuvable/);
+    expect(store.deleteComment(card.id, theirs.id, { force: true }).comments).toEqual([]);
+  });
+
+  it("attaches a file as the app does: cleaned name in the card's folder, type, size, author; lists and removes it", () => {
+    const card = store.create("Todoom", "Avec fichier");
+    const file = join(dir, "Capture d'écran (1).png");
+    writeFileSync(file, Buffer.from([137, 80, 78, 71]));
+    const a = store.attach(card.id, file);
+    expect(a).toMatchObject({ name: "Capture d'écran (1).png", type: "image/png", size: 4 });
+    expect(basename(a.path)).toBe(`${a.id}-Capture_d_ecran_1_.png`);
+    expect(a.path.startsWith(join(dir, "boards", "b1", "attachments", card.id))).toBe(true);
+    expect(readFileSync(a.path)).toEqual(Buffer.from([137, 80, 78, 71]));
+    const meta = JSON.parse(readFileSync(join(dir, "boards", "b1", "attachments", card.id, `${a.id}.json`), "utf8"));
+    expect(meta).toMatchObject({ id: a.id, cardId: card.id, file: basename(a.path), author: { host: expect.any(String) } });
+    expect(store.detail(store.card(card.id).card, store.board("Todoom")).attachments).toEqual([{ id: a.id, name: a.name, type: "image/png", size: 4 }]);
+    // A .json file is stored under another name: it would be read as data.
+    const json = join(dir, "data.json");
+    writeFileSync(json, "{}");
+    expect(basename(store.attach(card.id, json).path)).toMatch(/-data\.json\.txt$/);
+    expect(store.attachments(card.id).map((x) => x.name)).toEqual(["Capture d'écran (1).png", "data.json"]);
+    expect(() => store.detach(card.id, "nope")).toThrow(/introuvable.*Capture/);
+    expect(store.detach(card.id, "capture").attachments.map((x) => x.name)).toEqual(["data.json"]);
+    expect(existsSync(a.path)).toBe(false);
+  });
+
+  it("refuses a file too big, a folder or a missing file", () => {
+    const card = store.create("Todoom", "Refus");
+    const big = join(dir, "gros.bin");
+    writeFileSync(big, "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    expect(() => store.attach(card.id, big)).toThrow(/trop gros/);
+    expect(() => store.attach(card.id, dir)).toThrow(/Pas un fichier/);
+    expect(() => store.attach(card.id, join(dir, "absent.txt"))).toThrow(/introuvable/);
+    expect(existsSync(join(dir, "boards", "b1", "attachments", card.id))).toBe(false);
+  });
+});
