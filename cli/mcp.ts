@@ -477,6 +477,62 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   );
 
   server.registerTool(
+    "activity",
+    {
+      title: "What was done",
+      description:
+        "The app's « Activité » page: every change and comment of every board over the period, newest first, with who (computer, agent, conversation) and which tool (app, cli, mcp, agent) wrote it; the writers seen; and the cards someone holds with nothing written on them for 24 hours (maybe a lock left by a closed conversation). To answer « what did the agents do last night? ».",
+      inputSchema: {
+        period: z.enum(["today", "yesterday", "week"]).optional().describe("Local days; default today. week: the last 7 days"),
+        board: z.string().optional().describe("Only this board"),
+        who: z.string().optional().describe("Only writers whose name contains this (computer, agent or conversation)"),
+        kind: z.enum(["created", "moved", "claim", "comment", "archive", "other"]).optional(),
+        limit: z.number().int().min(1).optional().describe("Most items returned, newest first (default 200); total gives how many there are"),
+      },
+      annotations: readOnly,
+    },
+    (opts) => run(() => store.activity(opts)),
+  );
+
+  server.registerTool(
+    "dependency_graph",
+    {
+      title: "A board's dependencies",
+      description:
+        "The app's « ⇢ Dépendances » view: the board's cards that wait on or block another one (and the cards of other boards they are linked to), each with its state (done, doing, todo, blocked), whether it is ready to take, how many unfinished cards it unblocks; the ready ones, most unblocking first; the longest chain still to do; the cycles.",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: readOnly,
+    },
+    ({ board }) => run(() => store.graph(board)),
+  );
+
+  server.registerTool(
+    "due_cards",
+    {
+      title: "Due dates",
+      description: "Open cards of every board with a due date: overdue, due today, and due in the coming days. To answer « what is late? ».",
+      inputSchema: {
+        days: z.number().int().min(0).optional().describe("How many days ahead count as soon (default 7)"),
+        board: z.string().optional().describe("Only this board"),
+      },
+      annotations: readOnly,
+    },
+    (opts) => run(() => store.due(opts)),
+  );
+
+  server.registerTool(
+    "board_metrics",
+    {
+      title: "Metrics",
+      description:
+        "The app's metrics page, for one board or all of them: cards by column, open and overdue, finished per week (last 8 weeks), start-to-finish time, average time spent in each column, the open cards waiting longest. Durations in days.",
+      inputSchema: { board: z.string().optional().describe("Board name; every board when left out, with their total") },
+      annotations: readOnly,
+    },
+    ({ board }) => run(() => (board ? store.metrics(board) : store.allMetrics())),
+  );
+
+  server.registerTool(
     "search_cards",
     {
       title: "Search every board",

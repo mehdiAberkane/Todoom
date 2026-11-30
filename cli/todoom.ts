@@ -72,6 +72,13 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               ou début unique du texte
   todoom search <texte> [--archived]          cartes de tous les tableaux qui contiennent le texte
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
+  todoom activity [--period today|yesterday|week] [--board <tableau>] [--who <texte>]
+                [--kind created|moved|claim|comment|archive|other] [--limit <n>]
+                                              qui a fait quoi (page « Activité »), et les prises oubliées
+  todoom graph <tableau>                      dépendances : cartes prêtes, ce qu'elles débloquent,
+                                              plus longue chaîne, cycles
+  todoom due [--days <n>] [--board <tableau>] échéances : en retard, aujourd'hui, les n jours à venir (7)
+  todoom metrics [<tableau>]                  métriques : terminées par semaine, durées, cartes les plus anciennes
   todoom next <tableau> [--column <nom>]      la carte à prendre : première de « À faire »,
                                               libre et non bloquée (null s'il n'y en a pas)
   todoom link <carte> <type> <autre carte>    type : depends-on, blocks, duplicate-of,
@@ -109,6 +116,14 @@ TODOOM_AGENT), --help, --version.`;
 
 /** "-" means: read the text from stdin, for long descriptions and reports. */
 const text = (v: string | undefined) => (v === "-" ? readFileSync(0, "utf8") : v);
+
+/** An option that takes a whole number, or undefined when it is not given. */
+function whole(v: string | undefined, what: string): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n)) throw new TodoomError(`${what} : un nombre entier, pas ${v}`);
+  return n;
+}
 
 function out(value: unknown) {
   process.stdout.write(JSON.stringify(value, null, 2) + "\n");
@@ -151,6 +166,10 @@ export async function main(argv: string[]): Promise<number> {
       "no-color": { type: "boolean" },
       sort: { type: "string" },
       limit: { type: "string" },
+      period: { type: "string" },
+      who: { type: "string" },
+      kind: { type: "string" },
+      days: { type: "string" },
       "no-limit": { type: "boolean" },
       "archive-after": { type: "string" },
       "no-archive": { type: "boolean" },
@@ -369,6 +388,23 @@ export async function main(argv: string[]): Promise<number> {
 
     case "mine":
       out(store().mine({ conversation: o.conversation }));
+      return 0;
+
+    case "activity":
+      out(store().activity({ period: o.period, board: o.board, who: o.who, kind: o.kind, limit: whole(o.limit, "--limit") }));
+      return 0;
+
+    case "graph":
+      need(1, "graph <tableau>");
+      out(store().graph(rest.join(" ")));
+      return 0;
+
+    case "due":
+      out(store().due({ days: whole(o.days, "--days"), board: o.board }));
+      return 0;
+
+    case "metrics":
+      out(rest.length ? store().metrics(rest.join(" ")) : store().allMetrics());
       return 0;
 
     case "next":

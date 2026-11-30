@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cardProblem } from "../src/lib/validate";
+import { toISODate } from "../src/lib/utils";
 import { findDataDir, listed, normalize, Store, TodoomError } from "./store";
 import { acquireLock, LockBusy, lockPath } from "./lock";
 
@@ -927,8 +928,8 @@ describe("a board's settings and life from the command (TOD-98)", () => {
     expect(() => store.purgeBoard("Todoom")).toThrow(/pas dans la corbeille/);
     const trashed = store.trashBoard("Todoom");
     expect(trashed.trashed).toBe(true);
-    const days = (Date.parse(trashed.purgeOn) - Date.parse(boardFile().archivedAt)) / 86_400_000;
-    expect(Math.round(days)).toBe(30);
+    // purgeOn is a local day: compared as a day, so the test passes at any hour.
+    expect(trashed.purgeOn).toBe(toISODate(new Date(Date.parse(boardFile().archivedAt) + 30 * 86_400_000)));
     expect(store.boards().map((b) => b.name)).toEqual([]);
     expect(store.restoreBoard("Todoom").trashed).toBe(false);
     store.trashBoard("Todoom");
@@ -998,5 +999,95 @@ describe("a board's columns from the command (TOD-97)", () => {
     expect(() => store.removeColumn("Todoom", "À faire")).toThrow(/seule colonne/);
     // Restored, the card comes back to the first column.
     expect(store.restore(a.id).column).toBe("À faire");
+  });
+});
+
+describe("the app's pages, read from the command (TOD-101)", () => {
+  const isoDay = (offset: number) => {
+    const d = new Date();
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset);
+    return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  };
+
+  it("activity: what was done today, newest first, filtered by kind, writer and period", () => {
+    const a = store.create("Todoom", "Une");
+    store.move(a.id, "En cours");
+    store.comment(a.id, "Fait.");
+    const all = store.activity();
+    expect(all.total).toBe(3);
+    expect(all.items.map((i) => i.kind)).toEqual(["comment", "moved", "created"]);
+    expect(all.items[1]).toMatchObject({ ref: a.ref, board: "Todoom", title: "Une", field: "column", from: "À faire", to: "En cours" });
+    expect(all.items[1].tool).toBeDefined();
+    expect(all.writers[0].count).toBe(3);
+    expect(store.activity({ kind: "comment" }).items).toEqual([expect.objectContaining({ kind: "comment", comment: "Fait." })]);
+    expect(store.activity({ limit: 1 })).toMatchObject({ total: 3, items: [expect.objectContaining({ kind: "comment" })] });
+    expect(store.activity({ who: "personne-ici" }).total).toBe(0);
+    expect(store.activity({ period: "yesterday" }).total).toBe(0);
+    expect(() => store.activity({ period: "month" })).toThrow(/Période inconnue/);
+    expect(() => store.activity({ kind: "x" })).toThrow(/Type inconnu/);
+  });
+
+  it("activity: a card held with nothing written on it for a day is flagged", () => {
+    const a = store.create("Todoom", "Oubliée");
+    const old = { ...onDisk(a.id), id: "old1", number: 99, claimedBy: { host: "PC-2", agent: "Claude", at: "2020-01-01T00:00:00.000Z" } };
+    writeFileSync(join(cardsDir(), "old1.json"), JSON.stringify(old));
+    expect(store.activity().staleClaims).toEqual([expect.objectContaining({ title: "Oubliée", claimedBy: expect.stringContaining("PC-2"), quietSince: "2020-01-01T00:00:00.000Z" })]);
+  });
+
+  it("graph: the ready cards, what they unblock, the longest chain", () => {
+    const a = store.create("Todoom", "A");
+    const b = store.create("Todoom", "B");
+    const c = store.create("Todoom", "C");
+    store.create("Todoom", "Seule");
+    store.link(b.id, "depends-on", a.id);
+    store.link(c.id, "depends-on", b.id);
+    const g = store.graph("Todoom");
+    expect(g.ready).toEqual([a.ref]);
+    expect(g.longestChain).toEqual([a.ref, b.ref, c.ref]);
+    expect(g.edges).toEqual(expect.arrayContaining([{ from: a.ref, to: b.ref }, { from: b.ref, to: c.ref }]));
+    expect(g.nodes.find((n) => n.ref === a.ref)).toMatchObject({ state: "todo", ready: true, unblocks: 2, layer: 0 });
+    expect(g.nodes.find((n) => n.ref === b.ref)).toMatchObject({ state: "blocked", ready: false, layer: 1 });
+    expect(g.nodes.map((n) => n.title)).not.toContain("Seule");
+    expect(g.cycles).toEqual([]);
+  });
+
+  it("due: late, today and the coming days, open cards only", () => {
+    store.create("Todoom", "En retard", { due: "2020-01-01" });
+    store.create("Todoom", "Aujourd'hui", { due: isoDay(0) });
+    store.create("Todoom", "Bientôt", { due: isoDay(3) });
+    store.create("Todoom", "Plus tard", { due: isoDay(30) });
+    const archived = store.create("Todoom", "Archivée", { due: "2020-01-01" });
+    store.archive(archived.id);
+    const due = store.due();
+    expect(due.today).toBe(isoDay(0));
+    expect(due.overdue.map((d) => d.title)).toEqual(["En retard"]);
+    expect(due.dueToday.map((d) => d.title)).toEqual(["Aujourd'hui"]);
+    expect(due.soon.map((d) => d.title)).toEqual(["Bientôt"]);
+    expect(due.overdue[0]).toMatchObject({ board: "Todoom", column: "À faire", due: "2020-01-01", claimedBy: null });
+    expect(store.due({ days: 40 }).soon.map((d) => d.title)).toEqual(["Bientôt", "Plus tard"]);
+    expect(() => store.due({ days: -1 })).toThrow(/Jours/);
+  });
+
+  it("metrics: cards by column, open, late, finished per week, durations", () => {
+    store.addColumn("Todoom", "Terminé");
+    const a = store.create("Todoom", "Finie");
+    store.move(a.id, "En cours");
+    store.move(a.id, "Terminé");
+    store.create("Todoom", "En retard", { due: "2020-01-01" });
+    const m = store.metrics("Todoom");
+    expect(m.byColumn).toEqual([
+      { column: "À faire", cards: 1 },
+      { column: "En cours", cards: 0 },
+      { column: "A verifier", cards: 0 },
+      { column: "Terminé", cards: 1 },
+    ]);
+    expect(m).toMatchObject({ board: "Todoom", open: 1, overdue: 1 });
+    expect(m.finishedPerWeek).toHaveLength(8);
+    expect(m.finishedPerWeek.reduce((n, w) => n + w.count, 0)).toBe(1);
+    expect(m.cycleTime).toMatchObject({ finished: 1, meanDays: 0, medianDays: 0 });
+    expect(m.oldestOpen.map((o) => o.title)).toEqual(["En retard"]);
+    const all = store.allMetrics();
+    expect(all.total).toMatchObject({ open: 1, overdue: 1 });
+    expect(all.boards).toHaveLength(1);
   });
 });

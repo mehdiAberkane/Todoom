@@ -26,7 +26,10 @@ import { boardSetup, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
 import { COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
-import { createsCycle, dependsOnIn } from "../src/lib/depGraph";
+import { createsCycle, dependencyGraph, dependsOnIn } from "../src/lib/depGraph";
+import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, writerLabel, writersOf, type ActivityKind, type Period } from "../src/lib/activityFeed";
+import { agenda, dueCards, type DueCard } from "../src/lib/calendar";
+import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../src/lib/metrics";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
 import { CARD_COLORS, LABEL_COLORS, reorder, toISODate } from "../src/lib/utils";
 import { acquireLock, type LockOptions } from "./lock";
@@ -1353,6 +1356,176 @@ export class Store {
       });
     const card = this.cards(board).find((c) => c.columnId === column.id && listed(c) && !c.claimedBy && !blocked(c));
     return card ? this.detail(card, board) : null;
+  }
+
+  /** A card named for a reader: its short id (its id when it has none), board and title. */
+  private named(card: Card, board: Board) {
+    return { ref: refOf(board, card) ?? card.id, board: board.name, title: card.title };
+  }
+
+  /** A card's history, one list per writer (computer and tool), as the app reads it. */
+  private historyByWriter(board: Board, cardId: string): Record<string, HistoryEvent[]> {
+    const out: Record<string, HistoryEvent[]> = {};
+    for (const raw of this.jsonFiles(join(this.boardDir(board.id), "history", cardId))) {
+      if (historyProblem(raw)) continue;
+      const file = raw as { writer: string; events: HistoryEvent[] };
+      out[file.writer] = [...(out[file.writer] ?? []), ...file.events];
+    }
+    return out;
+  }
+
+  /** Every card, history and comment of the boards given: what the app's pages read. */
+  private everything(boards: Board[]) {
+    const cards: Record<string, Card[]> = {};
+    const history: Record<string, Record<string, HistoryEvent[]>> = {};
+    const comments: Record<string, CardComment[]> = {};
+    for (const board of boards) {
+      cards[board.id] = this.cards(board);
+      for (const card of cards[board.id]) {
+        history[card.id] = this.historyByWriter(board, card.id);
+        comments[card.id] = this.comments(board, card.id);
+      }
+    }
+    return { cards, history, comments };
+  }
+
+  /**
+   * The « Activité » page (TOD-101): what every computer, agent and conversation
+   * did over the period, newest first, with activityFeed.ts as in the app; and
+   * the cards held with nothing written on them for 24 hours (whatever the period).
+   */
+  activity(opts: { period?: string; board?: string; who?: string; kind?: string; limit?: number } = {}) {
+    const period = (opts.period ?? "today") as Period;
+    if (!PERIODS.includes(period)) throw new TodoomError(`Période inconnue : ${opts.period}. Choix : ${PERIODS.join(", ")}`);
+    if (opts.kind !== undefined && !ACTIVITY_KINDS.includes(opts.kind as ActivityKind)) throw new TodoomError(`Type inconnu : ${opts.kind}. Choix : ${ACTIVITY_KINDS.join(", ")}`);
+    const limit = opts.limit ?? 200;
+    if (!Number.isInteger(limit) || limit < 1) throw new TodoomError(`Limite : un nombre entier au moins égal à 1, pas ${opts.limit}`);
+    const boards = this.boards();
+    const only = opts.board ? this.board(opts.board) : undefined;
+    const { cards, history, comments } = this.everything(boards);
+    const { since, until } = periodRange(period);
+    const who = opts.who ? normalize(opts.who) : "";
+    const items = filterActivity(activityItems(boards, cards, history, comments, since, until), { board: only?.id, kind: opts.kind as ActivityKind | undefined }).filter(
+      (i) => !who || normalize(writerLabel(i.by)).includes(who),
+    );
+    return {
+      period,
+      since,
+      until,
+      total: items.length,
+      writers: writersOf(items).map(({ label, count }) => ({ who: label, count })),
+      items: items.slice(0, limit).map((i) => ({
+        at: i.at,
+        who: writerLabel(i.by),
+        ...(i.tool ? { tool: i.tool } : {}),
+        kind: i.kind,
+        ...this.named(i.card, i.board),
+        ...(i.event ? { field: i.event.field, from: i.event.from ?? null, to: i.event.to ?? null } : {}),
+        ...(i.comment ? { comment: i.comment.text } : {}),
+      })),
+      staleClaims: staleClaims(boards, cards, history, comments)
+        .filter((s) => !only || s.board.id === only.id)
+        .map((s) => ({ ...this.named(s.card, s.board), claimedBy: claimLabel(s.card.claimedBy!), quietSince: s.since })),
+    };
+  }
+
+  /**
+   * The « ⇢ Dépendances » view of a board (TOD-101), with depGraph.ts as in the
+   * app: its cards that wait on or block another (and the cards of other boards
+   * they are linked to), the ones ready to take, what each unblocks, the longest
+   * chain still to do, and the cycles.
+   */
+  graph(wanted: string) {
+    const board = this.board(wanted);
+    const index = new Map(this.boards().flatMap((b) => this.cards(b).map((card) => [card.id, { card, board: b }] as const)));
+    const g = dependencyGraph(board, index);
+    const ref = (id: string) => {
+      const found = index.get(id);
+      return found ? (refOf(found.board, found.card) ?? id) : id;
+    };
+    const nodes = g.nodes.map((n) => ({
+      ...this.named(n.card, n.board),
+      column: n.board.columns.find((c) => c.id === n.card.columnId)?.name ?? null,
+      state: n.state,
+      layer: n.layer,
+      ready: n.ready,
+      unblocks: n.unblocks,
+      inCycle: n.inCycle,
+      outside: n.outside,
+    }));
+    return {
+      board: board.name,
+      ready: nodes.filter((n) => n.ready && !n.outside).sort((a, b) => b.unblocks - a.unblocks).map((n) => n.ref),
+      nodes,
+      edges: g.edges.map((e) => ({ from: ref(e.from), to: ref(e.to) })),
+      longestChain: g.longestChain.map(ref),
+      cycles: g.cycles.map((c) => c.map(ref)),
+    };
+  }
+
+  /**
+   * The calendar's « today » list (TOD-101), with calendar.ts as in the app: open
+   * cards with a due date, late, due today, and due in the next `days` days.
+   */
+  due(opts: { days?: number; board?: string } = {}) {
+    const days = opts.days ?? 7;
+    if (!Number.isInteger(days) || days < 0) throw new TodoomError(`Jours : un nombre entier positif ou nul, pas ${opts.days}`);
+    const boards = opts.board ? [this.board(opts.board)] : this.boards();
+    const today = toISODate(new Date());
+    const list = agenda(
+      dueCards(boards, Object.fromEntries(boards.map((b) => [b.id, this.cards(b)]))),
+      today,
+      days,
+    );
+    const shown = (d: DueCard) => ({
+      ...this.named(d.card, d.board),
+      due: d.due,
+      column: d.board.columns.find((c) => c.id === d.card.columnId)?.name ?? null,
+      claimedBy: d.card.claimedBy ? claimLabel(d.card.claimedBy) : null,
+    });
+    return { today, days, overdue: list.overdue.map(shown), dueToday: list.today.map(shown), soon: list.soon.map(shown) };
+  }
+
+  /**
+   * The metrics page (TOD-101), with metrics.ts as in the app, for one board or
+   * every board: cards by column, open and late, finished per week (8 weeks),
+   * start-to-finish time, average time in each column, the oldest open cards.
+   * Durations are in days.
+   */
+  metrics(wanted: string) {
+    return this.figures([this.board(wanted)]).perBoard[0];
+  }
+
+  /** The metrics of every board, and their total. */
+  allMetrics() {
+    const { all, perBoard, cycle, oldestOf } = this.figures(this.boards());
+    const sum = combined(all);
+    return {
+      total: { open: sum.open, overdue: sum.overdue, finishedPerWeek: sum.weekly, cycleTime: cycle(sum.cycleTimes), oldestOpen: oldestOf(sum.openCards) },
+      boards: perBoard,
+    };
+  }
+
+  private figures(boards: Board[]) {
+    const days = (ms: number | null) => (ms === null ? null : Math.round(ms / 8_640_000) / 10);
+    const cycle = (times: number[]) => ({ finished: times.length, meanDays: days(mean(times)), medianDays: days(median(times)) });
+    const oldestOf = (open: OpenCard[]) => oldest(open).map((o) => ({ ...this.named(o.card, o.board), since: o.since }));
+    const all = boards.map((board) => {
+      const cards = this.cards(board);
+      const history = Object.fromEntries(cards.map((c) => [c.id, this.history(board, c.id)]));
+      return boardMetrics(board, cards, (id) => history[id] ?? []);
+    });
+    const perBoard = all.map((m) => ({
+      board: m.board.name,
+      byColumn: m.byColumn.map((c) => ({ column: c.column.name, cards: c.count })),
+      open: m.open,
+      overdue: m.overdue,
+      finishedPerWeek: m.weekly,
+      cycleTime: cycle(m.cycleTimes),
+      timeInColumn: columnAverages(m.board, m.columnTime).map((c) => ({ column: c.column, meanDays: days(c.ms), cards: c.cards })),
+      oldestOpen: oldestOf(m.openCards),
+    }));
+    return { all, perBoard, cycle, oldestOf };
   }
 
   /**
