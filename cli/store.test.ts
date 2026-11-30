@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
 import { findDataDir, listed, normalize, Store, TodoomError } from "./store";
@@ -162,6 +162,23 @@ describe("writes", () => {
     expect(onDisk(a.id).priority).toBe("p2");
     expect(store.update(a.id, { priority: null }).priority).toBeNull();
     expect(() => store.update(a.id, { priority: "P9" })).toThrow(/Priorité.*P1/);
+  });
+
+  it("reads the folder once where it used to read it twice or once per link (TOD-95)", () => {
+    const a = store.create("Todoom", "Un");
+    const others = [store.create("Todoom", "Deux"), store.create("Todoom", "Trois"), store.create("Todoom", "Quatre")];
+    for (const o of others) store.link(a.id, "relates-to", o.id);
+    const boards = vi.spyOn(store, "boards");
+    const shown = store.detail(store.card(a.id).card, store.board("Todoom"));
+    expect(shown.links.map((l) => ("ref" in l ? l.ref : null))).toEqual(["TOD-2", "TOD-3", "TOD-4"]);
+    // card() and board() above read them once each; detail() once for its three links.
+    expect(boards).toHaveBeenCalledTimes(3);
+    boards.mockRestore();
+
+    const cards = vi.spyOn(store as unknown as { cards: (b: unknown) => unknown[] }, "cards");
+    expect(store.create("Todoom", "Cinq", { column: "À faire" })).toMatchObject({ ref: "TOD-5" });
+    expect(cards).toHaveBeenCalledTimes(1);
+    cards.mockRestore();
   });
 
   it("links two cards on both sides, across boards, and unlinks both", () => {

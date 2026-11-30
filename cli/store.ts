@@ -540,10 +540,11 @@ export class Store {
   }
 
   /** A card by its short id (SOL-42), its id, or a unique start of its id, on any board. */
-  card(wanted: string): { card: Card; board: Board } {
+  /** `boards`: every board (trash included) when the caller has already read them (TOD-95). */
+  card(wanted: string, boards?: Board[]): { card: Card; board: Board } {
     const ref = parseRef(wanted);
     if (ref) {
-      const board = this.boards(true).find((b) => b.key?.toUpperCase() === ref.key);
+      const board = (boards ?? this.boards(true)).find((b) => b.key?.toUpperCase() === ref.key);
       const card = board && this.cards(board).find((c) => c.number === ref.number);
       if (board && card) return { card, board };
       throw new TodoomError(`Carte « ${wanted} » introuvable`);
@@ -551,7 +552,7 @@ export class Store {
     const id = wanted.trim();
     if (!/^[\w-]+$/.test(id)) throw new TodoomError(`Identifiant de carte invalide : ${wanted}`);
     const found: { card: Card; board: Board }[] = [];
-    for (const board of this.boards(true)) {
+    for (const board of boards ?? this.boards(true)) {
       const exact = join(this.boardDir(board.id), "cards", `${id}.json`);
       if (existsSync(exact)) return { card: this.readCard(board, id), board };
       if (id.length >= 4) for (const c of this.cards(board)) if (c.id.startsWith(id)) found.push({ card: c, board });
@@ -1084,8 +1085,9 @@ export class Store {
   }
 
   /** Position at the bottom (or top) of a column, among the cards still on the board. */
-  private position(board: Board, columnId: string, where: "top" | "bottom", except?: string): number {
-    const orders = this.cards(board)
+  /** `cards`: the board's cards when the caller has already read them (TOD-95). */
+  private position(board: Board, columnId: string, where: "top" | "bottom", except?: string, cards = this.cards(board)): number {
+    const orders = cards
       .filter((c) => c.columnId === columnId && !c.archivedAt && c.id !== except)
       .map((c) => c.order);
     if (!orders.length) return 0;
@@ -1191,12 +1193,14 @@ export class Store {
     const column = opts.column ? this.column(board, opts.column) : board.columns[0];
     if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
     const at = new Date().toISOString();
+    // Read once: on Google Drive each read of the folder costs.
+    const onBoard = this.cards(board);
     const card: Card = {
       id: uid(),
-      number: nextNumber(this.cards(board)),
+      number: nextNumber(onBoard),
       boardId: board.id,
       columnId: column.id,
-      order: this.position(board, column.id, "bottom"),
+      order: this.position(board, column.id, "bottom", undefined, onBoard),
       title: title.trim(),
       description: opts.description ?? "",
       labels: this.labelIds({ ...board, labels: [...board.labels, ...created] }, opts.labels ?? []),
@@ -1264,13 +1268,14 @@ export class Store {
     const target = this.ensureKey(found);
     const column = columnName ? this.column(target, columnName) : target.columns[0];
     if (!column) throw new TodoomError(`Le tableau « ${target.name} » n'a aucune colonne`);
+    const onTarget = this.cards(target);
     const moved: Card = {
       ...card,
       ...mapByName(card, source, target),
       boardId: target.id,
       columnId: column.id,
-      order: this.position(target, column.id, "bottom"),
-      number: nextNumber(this.cards(target)),
+      order: this.position(target, column.id, "bottom", undefined, onTarget),
+      number: nextNumber(onTarget),
     };
     const saved = { ...moved, updatedAt: nextUpdatedAt(card.updatedAt) };
     const problem = cardProblem(saved);
@@ -1344,9 +1349,11 @@ export class Store {
    * in « A verifier » on a board that says so, TOD-102).
    */
   detail(card: Card, board: Board) {
+    // The boards read once for every link, not once per link (TOD-95).
+    const boards = card.links.length ? this.boards(true) : [];
     const links = card.links.map((l) => {
       try {
-        const other = this.card(l.cardId);
+        const other = this.card(l.cardId, boards);
         return {
           type: l.type,
           cardId: l.cardId,
@@ -1766,11 +1773,12 @@ export class Store {
       : (target.columns.find((c) => c.id === card.columnId) ?? target.columns[0]);
     if (!column) throw new TodoomError(`Le tableau « ${target.name} » n'a aucune colonne`);
     setLang(this.language());
+    const onTarget = this.cards(target);
     const copy = duplicateOf(
       { ...card, ...(target.id !== source.id ? mapByName(card, source, target) : {}), boardId: target.id, columnId: column.id },
       t("transfer.copyTitle", { title: card.title }),
-      this.position(target, column.id, "bottom"),
-      nextNumber(this.cards(target)),
+      this.position(target, column.id, "bottom", undefined, onTarget),
+      nextNumber(onTarget),
     );
     copy.checklist = copy.checklist.map((i) => ({ ...i, done: false }));
     // A routine's next card still waiting: its copy is on the board now.
