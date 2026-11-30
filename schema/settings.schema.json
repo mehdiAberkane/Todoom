@@ -58,6 +58,36 @@
         }
       }
     },
+    "reviewNotifications": {
+      "type": "object",
+      "description": "Popups about the boards' pull/merge requests and releases. Missing fields keep their defaults (true).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "All of them. Default true."
+        },
+        "opened": {
+          "type": "boolean",
+          "description": "A PR/MR was opened."
+        },
+        "ciFailed": {
+          "type": "boolean",
+          "description": "A PR/MR's CI failed."
+        },
+        "merged": {
+          "type": "boolean",
+          "description": "A PR/MR was merged."
+        },
+        "releaseStarted": {
+          "type": "boolean",
+          "description": "A release build started."
+        },
+        "releaseFinished": {
+          "type": "boolean",
+          "description": "A release was published, or its build failed."
+        }
+      }
+    },
     "boardTemplate": {
       "type": "string",
       "description": "Template a new board starts from: \"simple\", \"dev\" (default) or \"copy:<board id>\"."

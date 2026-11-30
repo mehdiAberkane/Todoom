@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dueStatus, nextUpdatedAt, orderBetween, reorder } from "./utils";
+import { dueStatus, nextUpdatedAt, orderBetween, reorder, validDue } from "./utils";
+
+describe("validDue (TOD-94)", () => {
+  it("keeps a real YYYY-MM-DD day and reads anything else as no date", () => {
+    expect(validDue("2026-12-01")).toBe("2026-12-01");
+    expect(validDue("2028-02-29")).toBe("2028-02-29");
+    for (const bad of ["abc", "2026-02-30", "2026-13-01", "2026-1-1", "01/12/2026", "2026-12-01T10:00", "", 20261201, null, undefined]) expect(validDue(bad)).toBeNull();
+  });
+});
 
 describe("orderBetween", () => {
   it("places an item before, after or between its neighbours", () => {

@@ -63,7 +63,8 @@
               "archived",
               "branch",
               "mergeRequest",
-              "claimedBy"
+              "claimedBy",
+              "board"
             ]
           },
           "from": {

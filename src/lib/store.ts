@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType, Presence } from "../types";
-import { nextUpdatedAt, now, reorder, uid } from "./utils";
+import { nextUpdatedAt, now, reorder, uid, validDue } from "./utils";
 import { agentProblem, attachmentProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
@@ -92,8 +92,9 @@ function normalizeCard(raw: Partial<Card>, boardId: string): Card {
     description: raw.description ?? "",
     labels: raw.labels ?? [],
     priority: raw.priority ?? null,
-    due: raw.due ?? null,
+    due: validDue(raw.due),
     checklist: raw.checklist ?? [],
+    // Kept whatever their type: one from a newer version is ignored where links count, not lost.
     links: raw.links ?? [],
     branch: raw.branch ?? null,
     mergeRequest: raw.mergeRequest ?? null,

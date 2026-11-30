@@ -16,7 +16,10 @@ const INVERSE: Record<LinkType, LinkType> = {
 /** The same link seen from the other card; unknown types read as "related to". */
 export const inverseOf = (type: string): LinkType => INVERSE[type as LinkType] ?? "relatesTo";
 
-export const isLinkType = (type: string): type is LinkType => type in INVERSE;
+export const isLinkType = (type: string): type is LinkType => Object.prototype.hasOwnProperty.call(INVERSE, type);
+
+/** The links this version knows: one of a type from a newer version stays in the file but isn't shown (TOD-94). */
+export const knownLinks = (card: Card) => card.links.filter((l) => isLinkType(l.type));
 
 /** `card` with its link to `targetId` set to `type`, replacing any other link between the two. */
 export function withLink(card: Card, type: LinkType, targetId: string): Card {

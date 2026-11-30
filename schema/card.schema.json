@@ -80,6 +80,10 @@
           },
           "done": {
             "type": "boolean"
+          },
+          "cardId": {
+            "type": "string",
+            "description": "Id of the card this item became (« make it a card »): the item then shows that card's state."
           }
         }
       },

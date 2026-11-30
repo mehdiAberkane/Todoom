@@ -546,6 +546,19 @@ class OrderTest(unittest.TestCase):
         board = {"priorities": [{"id": "p3"}, {"id": "p1"}]}
         self.assertEqual(ids({"name": "En cours"}, board)[:3], ["late", "low", "high-soon"])
 
+    def test_a_due_date_written_wrong_counts_as_none(self):
+        # As in the app (TOD-94): « 0000-00-00 » isn't late, « abc » doesn't sort after real dates.
+        cards = [
+            self.card("bad", order=0, due="0000-00-00"),
+            self.card("abc", order=1, due="abc"),
+            self.card("none", order=2),
+            self.card("dated", order=3, due="2026-12-01"),
+        ]
+        ids = [c["id"] for c in agent.ordered(cards, {"name": "En cours", "sort": "due"}, {}, today="2026-11-23")]
+        self.assertEqual(ids, ["dated", "bad", "abc", "none"])
+        self.assertIsNone(agent.valid_due({"due": "2026-02-30"}))
+        self.assertEqual(agent.valid_due({"due": "2026-12-01"}), "2026-12-01")
+
     def test_a_routines_next_card_waits_until_its_wake_day(self):
         self.assertTrue(agent.asleep({"wakeOn": "2026-12-15"}, today="2026-11-26"))
         self.assertFalse(agent.asleep({"wakeOn": "2026-11-26"}, today="2026-11-26"))

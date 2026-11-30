@@ -13,6 +13,12 @@ describe("loading the data folder", () => {
     expect(data.issues).toEqual([]);
   });
 
+  it("shows a card whose due date or link type it can't read, without the date and keeping the link (TOD-94)", () => {
+    const data = parse(files({ "boards/b1/cards/c1.json": card({ due: "abc", links: [{ type: "supersedes", cardId: "c2" }] }) }));
+    expect(data.issues).toEqual([]);
+    expect(data.cards.b1[0]).toMatchObject({ title: "Carte", due: null, links: [{ type: "supersedes", cardId: "c2" }] });
+  });
+
   it("waits silently for a board Google Drive is still downloading, but reports a board really missing", () => {
     const cardsOnly = [
       { path: "boards/b2/cards/c2.json", content: card({ id: "c2" }) },

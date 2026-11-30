@@ -821,30 +821,32 @@ mod tests {
 
     #[test]
     fn the_load_answers_as_soon_as_the_last_file_is_read() {
-        // Each read takes 10 ms: waiting by steps of 40 ms (before TOD-95) answered after 40 ms at least.
-        fn read_10ms(path: &Path) -> std::io::Result<String> {
-            thread::sleep(Duration::from_millis(10));
-            read_file(path)
-        }
+        // Waiting by steps of 40 ms (before TOD-95), a load that had any file to read
+        // answered after 40 ms at least: its first check comes before the readers finish.
         let root = std::env::temp_dir().join(format!("todoom-wake-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
         fs::write(root.join("boards/b1/board.json"), "board").unwrap();
         fs::write(root.join("boards/b1/cards/c.json"), "card").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        // The fastest of five loads, each reading both files again: other tests may slow one down.
-        let mut fastest = Duration::MAX;
-        for _ in 0..5 {
-            cache.lock().unwrap().clear();
-            let started = Instant::now();
-            let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), read_10ms);
-            fastest = fastest.min(started.elapsed());
-            assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
-            assert_eq!(loaded.files.len(), 2);
-        }
+        // The median of nine loads, each reading both files again: a slow machine or
+        // other tests running may delay a few of them, not most.
+        let mut took: Vec<Duration> = (0..9)
+            .map(|_| {
+                cache.lock().unwrap().clear();
+                let started = Instant::now();
+                let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), read_file);
+                let took = started.elapsed();
+                assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
+                assert_eq!(loaded.files.len(), 2);
+                took
+            })
+            .collect();
+        took.sort();
         assert!(
-            fastest < Duration::from_millis(38),
-            "answered after {fastest:?}"
+            took[4] < Duration::from_millis(25),
+            "answered after {:?} (median)",
+            took[4]
         );
         fs::remove_dir_all(&root).unwrap();
     }

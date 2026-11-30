@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { blocksNoMore, checklistDone, indexCards, inverseOf, isFinished, openBlockers, withLink, withoutLink } from "./links";
+import { blocksNoMore, checklistDone, indexCards, inverseOf, isFinished, isLinkType, knownLinks, openBlockers, withLink, withoutLink } from "./links";
 import { cardProblem } from "./validate";
 
 const board = (id: string, columns: string[]): Board => ({
@@ -116,5 +116,17 @@ describe("a dependency done from « A verifier » (TOD-102)", () => {
     const waiting = card("waiting", "p", "p-c0", { links: [{ type: "dependsOn", cardId: "onQuick" }, { type: "dependsOn", cardId: "onPlain" }] });
     const index = indexCards([plainBoard, quick], { p: [onPlain, waiting], q: [onQuick] });
     expect(openBlockers(waiting, index).map((l) => l.card.id)).toEqual(["onPlain"]);
+  });
+});
+
+describe("a link of a type this version doesn't know (TOD-94)", () => {
+  it("isn't counted nor shown, but stays when the card gets another link", () => {
+    const card = { id: "a", links: [{ type: "supersedes", cardId: "x" }] } as unknown as Card;
+    expect(isLinkType("supersedes")).toBe(false);
+    expect(isLinkType("constructor")).toBe(false);
+    expect(knownLinks(card)).toEqual([]);
+    const linked = withLink(card, "dependsOn", "b");
+    expect(linked.links).toEqual([{ type: "supersedes", cardId: "x" }, { type: "dependsOn", cardId: "b" }]);
+    expect(knownLinks(linked)).toEqual([{ type: "dependsOn", cardId: "b" }]);
   });
 });

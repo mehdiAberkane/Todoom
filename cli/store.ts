@@ -35,7 +35,7 @@ import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, st
 import { agenda, dueCards, type DueCard } from "../src/lib/calendar";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../src/lib/metrics";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
-import { CARD_COLORS, LABEL_COLORS, reorder, toISODate } from "../src/lib/utils";
+import { CARD_COLORS, LABEL_COLORS, reorder, toISODate, validDue } from "../src/lib/utils";
 import { acquireLock, type LockOptions } from "./lock";
 
 export class TodoomError extends Error {}
@@ -2038,7 +2038,8 @@ function withDefaults(raw: Card, board: Board): Card {
     description: raw.description ?? "",
     labels: raw.labels ?? [],
     priority: raw.priority ?? null,
-    due: raw.due ?? null,
+    // A date written wrong reads as none (TOD-94), as in the app.
+    due: validDue(raw.due),
     checklist: raw.checklist ?? [],
     links: raw.links ?? [],
     branch: raw.branch ?? null,
