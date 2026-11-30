@@ -54,6 +54,7 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 **Outils MCP** :
 - `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;
 - `trash_board`, `restore_board`, `purge_board` (suppression définitive d'un tableau de la corbeille) ;
+- `list_columns`, `create_column`, `update_column`, `delete_column` (ses cartes sont archivées, pas effacées) ;
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
 - `list_cards`, `get_card`, `create_card`, `update_card`, `move_card` (aussi avant / après une carte) ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux), `my_cards` (cartes prises ici) ;

@@ -25,7 +25,7 @@ import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_
 import { boardSetup, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
-import { orderColumn } from "../src/lib/sorting";
+import { COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
 import { createsCycle, dependsOnIn } from "../src/lib/depGraph";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
 import { CARD_COLORS, LABEL_COLORS, reorder, toISODate } from "../src/lib/utils";
@@ -217,6 +217,53 @@ export interface CardView {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A column's settings, as the app's ⋯ menu sets them (TOD-97). */
+export interface ColumnSettings {
+  /** manual, priority, due, created or updated. */
+  sort?: string;
+  /** Most cards it should hold; null: no limit. */
+  limit?: number | null;
+  /** Cards that stayed this many days are archived; null: never. */
+  archiveAfter?: number | null;
+  /** Its place: just before or after this other column. */
+  before?: string;
+  after?: string;
+}
+
+/** The name given, trimmed, refused when empty or when another column has it (case and accents ignored). */
+function freeColumnName(columns: Column[], name: string): string {
+  const n = name.trim();
+  if (!n) throw new TodoomError("Colonne : nom vide");
+  const twin = columns.find((c) => normalize(c.name) === normalize(n));
+  if (twin) throw new TodoomError(`Une colonne « ${twin.name} » existe déjà`);
+  return n;
+}
+
+/** The settings to write on a column, checked: a known sort, whole numbers above 0. */
+function columnPatch(settings: ColumnSettings): Partial<Column> {
+  const patch: Partial<Column> = {};
+  if (settings.sort !== undefined) {
+    if (!COLUMN_SORTS.includes(settings.sort as ColumnSort)) throw new TodoomError(`Tri inconnu : ${settings.sort}. Choix : ${COLUMN_SORTS.join(", ")}`);
+    patch.sort = settings.sort;
+  }
+  for (const [key, what] of [["limit", "Limite"], ["archiveAfter", "Archivage"]] as const) {
+    const n = settings[key];
+    if (n === undefined || n === null) continue;
+    if (!Number.isInteger(n) || n < 1) throw new TodoomError(`${what} : un nombre entier au moins égal à 1 (ou rien), pas ${n}`);
+    patch[key] = n;
+  }
+  return patch;
+}
+
+/** The columns with `column` put at the end, or just before / after the one named. */
+function placed(columns: Column[], column: Column, where: { before?: string; after?: string }, find: (name: string) => Column): Column[] {
+  if (where.before !== undefined && where.after !== undefined) throw new TodoomError("before ou after, pas les deux");
+  const other = where.before ?? where.after;
+  if (other === undefined) return [...columns, column];
+  const at = columns.findIndex((c) => c.id === find(other).id) + (where.after !== undefined ? 1 : 0);
+  return [...columns.slice(0, at), column, ...columns.slice(at)];
 }
 
 /** What updateBoard may change; a null or "" removes the setting. */
@@ -616,6 +663,89 @@ export class Store {
     const cards = this.cards(board).length;
     rmSync(dir, { recursive: true, force: true });
     return { purged: board.name, id: board.id, cards };
+  }
+
+  /**
+   * A board's columns in order, with how each sorts its cards (the one chosen, or
+   * the one its name gives), its card limit, its automatic archiving, and how
+   * many cards it holds (TOD-97).
+   */
+  columns(wanted: string) {
+    const board = this.board(wanted);
+    const cards = this.cards(board).filter((c) => !c.archivedAt && !c.wakeOn);
+    return {
+      board: board.name,
+      columns: board.columns.map((c) => ({
+        name: c.name,
+        sort: columnSort(c),
+        sortChosen: !!c.sort,
+        limit: c.limit ?? null,
+        archiveAfter: c.archiveAfter ?? null,
+        cards: cards.filter((card) => card.columnId === c.id).length,
+      })),
+    };
+  }
+
+  /** A new column, at the end or before / after another, with its settings: a name no other column has. */
+  addColumn(wanted: string, name: string, settings: ColumnSettings = {}) {
+    const board = this.board(wanted);
+    if (board.archivedAt) throw new TodoomError(`Le tableau « ${board.name} » est dans la corbeille`);
+    this.writeBoard(board, (raw) => {
+      const columns = raw.columns ?? [];
+      const column: Column = { id: uid(), name: freeColumnName(columns, name), ...columnPatch(settings) };
+      return { ...raw, columns: placed(columns, column, settings, (n) => this.column({ ...raw, columns }, n)) };
+    });
+    return this.columns(board.id);
+  }
+
+  /**
+   * Changes a column: its name, its place, its sort, its card limit, its automatic
+   * archiving (null removes the last two). Back to « by hand » from a sort, its
+   * cards keep the place they had, as in the app: their order is rewritten to it.
+   */
+  editColumn(wanted: string, columnName: string, settings: ColumnSettings & { name?: string }) {
+    const board = this.board(wanted);
+    const column = this.column(board, columnName);
+    const { name, ...rest } = settings;
+    if (name === undefined && Object.values(rest).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : nom, place, tri, limite ou archivage");
+    const patch = columnPatch(rest);
+    if (patch.sort === "manual" && columnSort(column) !== "manual") {
+      const cards = this.cards(board).filter((c) => c.columnId === column.id && !c.archivedAt);
+      orderColumn(cards, column, board).forEach((c, i) => {
+        if (c.order !== i) this.save(board, { ...c, order: i }, c);
+      });
+    }
+    this.writeBoard(board, (raw) => {
+      const columns = raw.columns ?? [];
+      const current = columns.find((c) => c.id === column.id);
+      if (!current) throw new TodoomError(`La colonne « ${column.name} » n'existe plus`);
+      const others = columns.filter((c) => c.id !== column.id);
+      const next: Column = { ...current, ...patch, ...(name !== undefined ? { name: freeColumnName(others, name) } : {}) };
+      for (const k of ["limit", "archiveAfter"] as const) if (rest[k] === null) delete next[k];
+      const moved = rest.before !== undefined || rest.after !== undefined;
+      return { ...raw, columns: moved ? placed(others, next, rest, (n) => this.column({ ...raw, columns: others }, n)) : columns.map((c) => (c.id === column.id ? next : c)) };
+    });
+    return this.columns(board.id);
+  }
+
+  /**
+   * Deletes a column, as the app does: its cards are archived, not deleted
+   * (restore puts them back in the first column). A board keeps at least one
+   * column. The cards go first: if one fails, the column is still there.
+   */
+  removeColumn(wanted: string, columnName: string) {
+    const board = this.board(wanted);
+    const column = this.column(board, columnName);
+    if (board.columns.length <= 1) throw new TodoomError(`« ${column.name} » est la seule colonne du tableau : un tableau en garde au moins une.`);
+    const at = new Date().toISOString();
+    let archived = 0;
+    for (const card of this.cards(board)) {
+      if (card.columnId !== column.id || card.archivedAt) continue;
+      this.save(board, { ...card, archivedAt: at }, card);
+      archived++;
+    }
+    this.writeBoard(board, (raw) => ({ ...raw, columns: (raw.columns ?? []).filter((c) => c.id !== column.id) }));
+    return { ...this.columns(board.id), removed: column.name, archived };
   }
 
   /** Whether a card's band takes its priority's color (the app's « 🏷 Étiquettes et priorités »). */
@@ -1453,7 +1583,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

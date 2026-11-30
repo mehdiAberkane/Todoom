@@ -942,3 +942,61 @@ describe("a board's settings and life from the command (TOD-98)", () => {
     expect(() => store.restoreBoard("b1")).toThrow(/renomme/);
   });
 });
+
+describe("a board's columns from the command (TOD-97)", () => {
+  const boardFile = () => JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+  const names = () => store.columns("Todoom").columns.map((c) => c.name);
+
+  it("lists the columns with their sort, limit, archiving and cards", () => {
+    store.create("Todoom", "Une");
+    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "priority", sortChosen: false, limit: null, archiveAfter: null, cards: 1 });
+    expect(store.columns("Todoom").columns[2]).toMatchObject({ name: "A verifier", sort: "manual" });
+  });
+
+  it("adds a column at the end or next to another, with its settings; a name no other column has", () => {
+    const before = boardFile().updatedAt;
+    store.addColumn("Todoom", "  Terminé ");
+    expect(boardFile().updatedAt > before).toBe(true);
+    store.addColumn("Todoom", "Backlog", { before: "à faire", sort: "due", limit: 5, archiveAfter: 30 });
+    expect(names()).toEqual(["Backlog", "À faire", "En cours", "A verifier", "Terminé"]);
+    expect(store.columns("Todoom").columns[0]).toMatchObject({ sort: "due", sortChosen: true, limit: 5, archiveAfter: 30 });
+    expect(() => store.addColumn("Todoom", "terminé")).toThrow(/existe déjà/);
+    expect(() => store.addColumn("Todoom", "X", { sort: "random" })).toThrow(/Tri inconnu/);
+    expect(() => store.addColumn("Todoom", "X", { limit: 0 })).toThrow(/entier au moins égal à 1/);
+    expect(() => store.addColumn("Todoom", "X", { before: "en cours", after: "à faire" })).toThrow(/pas les deux/);
+  });
+
+  it("renames, moves and sets a column; null removes a limit; the cards stay in it", () => {
+    const card = store.create("Todoom", "En cours", { column: "En cours" });
+    store.editColumn("Todoom", "en cours", { name: "Doing", limit: 3 });
+    store.editColumn("Todoom", "doing", { after: "A verifier" });
+    expect(names()).toEqual(["À faire", "A verifier", "Doing"]);
+    expect(store.card(card.id).card.columnId).toBe("doing");
+    store.editColumn("Todoom", "doing", { limit: null });
+    expect(boardFile().columns[2]).toEqual({ id: "doing", name: "Doing" });
+    expect(() => store.editColumn("Todoom", "doing", { name: "a verifier" })).toThrow(/existe déjà/);
+    expect(() => store.editColumn("Todoom", "doing", {})).toThrow(/Rien à modifier/);
+  });
+
+  it("back to « by hand », the cards keep the place the sort gave them", () => {
+    const low = store.create("Todoom", "Basse", { priority: "P3" });
+    const high = store.create("Todoom", "Haute", { priority: "P1" });
+    store.editColumn("Todoom", "À faire", { sort: "manual" });
+    expect(store.cards(store.board("Todoom")).map((c) => c.id)).toEqual([high.id, low.id]);
+    expect(boardFile().columns[0].sort).toBe("manual");
+  });
+
+  it("deletes a column: its cards are archived, not deleted; a board keeps one column", () => {
+    const a = store.create("Todoom", "A", { column: "En cours" });
+    const b = store.create("Todoom", "B", { column: "En cours" });
+    store.archive(b.id);
+    const out = store.removeColumn("Todoom", "En cours");
+    expect(out).toMatchObject({ removed: "En cours", archived: 1 });
+    expect(onDisk(a.id).archivedAt).not.toBeNull();
+    expect(names()).toEqual(["À faire", "A verifier"]);
+    store.removeColumn("Todoom", "A verifier");
+    expect(() => store.removeColumn("Todoom", "À faire")).toThrow(/seule colonne/);
+    // Restored, the card comes back to the first column.
+    expect(store.restore(a.id).column).toBe("À faire");
+  });
+});

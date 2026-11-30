@@ -27,6 +27,14 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               dans la liste)
   todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
+  todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
+  todoom column add <tableau> <nom> [--before <colonne> | --after <colonne>]
+                [--sort manual|priority|due|created|updated] [--limit <n>] [--archive-after <jours>]
+  todoom column rename <tableau> <colonne> <nouveau nom>
+  todoom column move <tableau> <colonne> --before <colonne> | --after <colonne>
+  todoom column set <tableau> <colonne> [--sort …] [--limit <n> | --no-limit]
+                [--archive-after <jours> | --no-archive]
+  todoom column remove <tableau> <colonne>    ses cartes sont archivées, pas effacées
   todoom labels <tableau>                     étiquettes et niveaux de priorité, avec leurs couleurs
   todoom label add <tableau> <nom> [--color #rrggbb]
   todoom label rename <tableau> <nom> <nouveau nom>
@@ -141,6 +149,11 @@ export async function main(argv: string[]): Promise<number> {
       repeat: { type: "string" },
       "no-repeat": { type: "boolean" },
       "no-color": { type: "boolean" },
+      sort: { type: "string" },
+      limit: { type: "string" },
+      "no-limit": { type: "boolean" },
+      "archive-after": { type: "string" },
+      "no-archive": { type: "boolean" },
       key: { type: "string" },
       "no-repo": { type: "boolean" },
       "branch-format": { type: "string" },
@@ -226,6 +239,51 @@ export async function main(argv: string[]): Promise<number> {
       if (o.before || o.after) s.placeBoard(id, o.before ? "before" : "after", (o.before ?? o.after)!);
       out(s.boardDetail(id));
       return 0;
+    }
+
+    case "columns":
+      need(1, "columns <tableau>");
+      out(store().columns(rest.join(" ")));
+      return 0;
+
+    case "column": {
+      const [action, boardName, name, value] = rest;
+      const usage = "column add|rename|move|set|remove <tableau> <colonne> [...]";
+      if (!boardName || !name) throw new TodoomError(`Usage : todoom ${usage}`);
+      const s = store();
+      const count = (v: string | undefined, what: string) => {
+        if (v === undefined) return undefined;
+        const n = Number(v);
+        if (!Number.isInteger(n)) throw new TodoomError(`${what} : un nombre entier, pas ${v}`);
+        return n;
+      };
+      const settings = {
+        sort: o.sort,
+        limit: o["no-limit"] ? null : count(o.limit, "--limit"),
+        archiveAfter: o["no-archive"] ? null : count(o["archive-after"], "--archive-after"),
+        before: o.before,
+        after: o.after,
+      };
+      switch (action) {
+        case "add":
+          out(s.addColumn(boardName, name, settings));
+          return 0;
+        case "rename":
+          if (value === undefined) throw new TodoomError("Usage : todoom column rename <tableau> <colonne> <nouveau nom>");
+          out(s.editColumn(boardName, name, { name: value }));
+          return 0;
+        case "move":
+          if (!o.before && !o.after) throw new TodoomError("Usage : todoom column move <tableau> <colonne> --before <colonne> | --after <colonne>");
+          out(s.editColumn(boardName, name, { before: o.before, after: o.after }));
+          return 0;
+        case "set":
+          out(s.editColumn(boardName, name, settings));
+          return 0;
+        case "remove":
+          out(s.removeColumn(boardName, name));
+          return 0;
+      }
+      throw new TodoomError(`Usage : todoom ${usage}`);
     }
 
     case "labels":

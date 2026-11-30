@@ -47,6 +47,11 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom board <tableau> [--name <nom>] [--key <clé>] [--repo <adresse> \| --no-repo] [--branch-format <format> \| --no-branch-format] [--on-merge none\|propose\|move] [--merge-column <colonne>] [--dependency-done-at done\|review] [--before <tableau> \| --after <tableau>]` | les réglages du tableau, comme dans l'application : nom (libre parmi les tableaux hors corbeille), clé des cartes (6 lettres ou chiffres au plus, une lettre d'abord, unique : les identifiants courts changent), dépôt GitHub ou GitLab, format des branches (`--no-branch-format` : celui par défaut), ce qui arrive à une carte dont la PR est fusionnée (rien, proposer, déplacer ; vers « A verifier » ou la colonne donnée, jamais une colonne de fin), si une dépendance compte comme faite dès « A verifier » (`review`), place dans la liste des tableaux |
 | `todoom board trash\|restore <tableau>` | met le tableau à la corbeille (restaurable 30 jours, puis supprimé par l'application), ou l'en sort |
 | `todoom board purge <tableau>` | supprime pour de bon un tableau **déjà dans la corbeille**, avec toutes ses cartes, commentaires, historiques et pièces jointes |
+| `todoom columns <tableau>` | colonnes dans l'ordre : leur tri (celui choisi, ou celui que donne leur nom), leur limite de cartes, leur archivage automatique et leur nombre de cartes |
+| `todoom column add <tableau> <nom> [--before <colonne> \| --after <colonne>] [--sort manual\|priority\|due\|created\|updated] [--limit <n>] [--archive-after <jours>]` | nouvelle colonne, à la fin ou à côté d'une autre ; nom unique (casse et accents ignorés) |
+| `todoom column rename <tableau> <colonne> <nouveau nom>` / `todoom column move <tableau> <colonne> --before\|--after <colonne>` | renomme ou déplace une colonne |
+| `todoom column set <tableau> <colonne> [--sort …] [--limit <n> \| --no-limit] [--archive-after <jours> \| --no-archive]` | son tri, sa limite de cartes, son archivage automatique ; repassée « à la main », ses cartes gardent la place qu'elles avaient |
+| `todoom column remove <tableau> <colonne>` | supprime la colonne, comme l'application : ses cartes sont **archivées**, pas effacées (`restore` les remet dans la première colonne) ; le résultat dit combien ; un tableau garde au moins une colonne |
 | `todoom labels <tableau>` | étiquettes et niveaux de priorité (le plus haut en premier), avec leurs couleurs |
 | `todoom label add <tableau> <nom> [--color #rrggbb]` | nouvelle étiquette ; sans `--color`, la couleur suivante de la palette de l'application ; refusée si le nom existe déjà (casse et accents ignorés) |
 | `todoom label rename <tableau> <nom> <nouveau nom>` / `todoom label color <tableau> <nom> <#rrggbb>` | renomme ou recolore ; les cartes la gardent |
@@ -98,7 +103,7 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
 `get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`,
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
-`list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
+`list_columns`, `create_column`, `update_column`, `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
 dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `branchFormat`,
 `onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `trash_board`, `restore_board` et `purge_board`

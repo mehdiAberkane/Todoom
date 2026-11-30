@@ -160,6 +160,63 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     ({ board }) => run(() => store.purgeBoard(board)),
   );
 
+  const columnSettings = {
+    sort: z.enum(["manual", "priority", "due", "created", "updated"]).optional().describe("How the column orders its cards: by hand, or kept sorted"),
+    limit: z.number().int().min(1).nullable().optional().describe("Most cards it should hold (the app flags it past that); null: no limit"),
+    archiveAfter: z.number().int().min(1).nullable().optional().describe("Cards that stayed this many days in it are archived; null: never"),
+    before: z.string().optional().describe("Put it just before this column"),
+    after: z.string().optional().describe("Put it just after this column"),
+  };
+
+  server.registerTool(
+    "list_columns",
+    {
+      title: "List a board's columns",
+      description: "A board's columns in order, with how each sorts its cards, its card limit, its automatic archiving and how many cards it holds.",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: readOnly,
+    },
+    ({ board }) => run(() => store.columns(board)),
+  );
+
+  server.registerTool(
+    "create_column",
+    {
+      title: "Create a column",
+      description: `Adds a column to a board, at the end or before / after another one. Its name must be new on the board (case and accents ignored). Some names mean something to agents and to the app: « À faire », « En cours », « A verifier », « Echec », « Terminé », « Backlog». ${NAMES}`,
+      inputSchema: { board: z.string().describe("Board name"), name: z.string().min(1), ...columnSettings },
+      annotations: writes,
+    },
+    ({ board, name, ...settings }) => run(() => store.addColumn(board, name, settings)),
+  );
+
+  server.registerTool(
+    "update_column",
+    {
+      title: "Change a column",
+      description: `Renames a column, moves it, or changes its sort, card limit or automatic archiving. Back to « manual » from a sort, its cards keep the place they had. ${NAMES}`,
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        column: z.string().describe("Its current name"),
+        name: z.string().min(1).optional().describe("New name"),
+        ...columnSettings,
+      },
+      annotations: writes,
+    },
+    ({ board, column, ...settings }) => run(() => store.editColumn(board, column, settings)),
+  );
+
+  server.registerTool(
+    "delete_column",
+    {
+      title: "Delete a column",
+      description: `Deletes a column of a board. Its cards are archived, not deleted (restore_card puts one back in the first column); the answer says how many. A board keeps at least one column. Only when the user asks. ${NAMES}`,
+      inputSchema: { board: z.string().describe("Board name"), column: z.string().describe("Column name") },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ board, column }) => run(() => store.removeColumn(board, column)),
+  );
+
   const kind = z.enum(["label", "priority"]).optional().describe("label (default) or priority (a priority level)");
 
   server.registerTool(
