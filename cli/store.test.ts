@@ -864,3 +864,81 @@ describe("card actions of the app, from the command (TOD-99)", () => {
     expect(existsSync(join(dir, "boards", "b1", "attachments", card.id))).toBe(false);
   });
 });
+
+describe("a board's settings and life from the command (TOD-98)", () => {
+  const boardFile = (id = "b1") => JSON.parse(readFileSync(join(dir, "boards", id, "board.json"), "utf8"));
+  const addBoard = (id: string, name: string, extra: object = {}) => {
+    mkdirSync(join(dir, "boards", id, "cards"), { recursive: true });
+    writeFileSync(join(dir, "boards", id, "board.json"), JSON.stringify({ id, name, columns: [{ id: `${id}-c`, name: "À faire" }], labels: [], ...extra }));
+  };
+
+  it("renames a board and changes its key, as the app checks them", () => {
+    addBoard("b2", "Nyx", { key: "NYX" });
+    const card = store.create("Todoom", "Une carte");
+    const before = boardFile().updatedAt;
+    expect(store.updateBoard("Todoom", { name: "  Todoom 2 ", key: " td-2 " })).toMatchObject({ name: "Todoom 2", key: "TD2" });
+    expect(boardFile().updatedAt > before).toBe(true);
+    expect(store.card(card.id).card.number).toBe(1);
+    expect(store.card("TD2-1").card.id).toBe(card.id);
+    expect(() => store.updateBoard("Todoom 2", { name: "nyx" })).toThrow(/existe déjà/);
+    expect(() => store.updateBoard("Todoom 2", { key: "nyx" })).toThrow(/déjà celle du tableau « Nyx »/);
+    expect(() => store.updateBoard("Todoom 2", { key: "1AB" })).toThrow(/Clé invalide/);
+    expect(() => store.updateBoard("Todoom 2", {})).toThrow(/Rien à modifier/);
+  });
+
+  it("sets the repository, the branch format, what a merge does, and when a dependency is done; removes them", () => {
+    const out = store.updateBoard("Todoom", {
+      repo: "https://github.com/o/r",
+      branchFormat: "{ref}-{slug}",
+      onMerge: "move",
+      mergeColumn: "en cours",
+      dependencyDoneAt: "review",
+    });
+    expect(out).toMatchObject({ repo: "https://github.com/o/r", branchFormat: "{ref}-{slug}", onMerge: { action: "move", column: "En cours" }, dependencyDoneAt: "review" });
+    expect(boardFile()).toMatchObject({ onMerge: { action: "move", columnId: "doing" }, dependencyDoneAt: "review" });
+    expect(() => store.updateBoard("Todoom", { repo: "pas une adresse" })).toThrow(/dépôt non reconnue/);
+    expect(() => store.updateBoard("Todoom", { onMerge: "jamais" })).toThrow(/Choix : none, propose, move/);
+    // The default values are not written, as in the app.
+    store.updateBoard("Todoom", { repo: null, branchFormat: "{type}/{ref}-{slug}", onMerge: "propose", mergeColumn: "", dependencyDoneAt: "done" });
+    const raw = boardFile();
+    for (const k of ["repo", "branchFormat", "onMerge", "dependencyDoneAt"]) expect(raw).not.toHaveProperty(k);
+    expect(raw.description).toBeUndefined();
+  });
+
+  it("refuses a done column for merged cards", () => {
+    const raw = boardFile();
+    raw.columns.push({ id: "done", name: "Terminé" });
+    writeFileSync(join(dir, "boards", "b1", "board.json"), JSON.stringify(raw));
+    expect(() => store.updateBoard("Todoom", { onMerge: "move", mergeColumn: "Terminé" })).toThrow(/colonne de fin/);
+  });
+
+  it("places a board before or after another in the sidebar", () => {
+    addBoard("b2", "Nyx", { order: 1 });
+    addBoard("b3", "Aube", { order: 2 });
+    writeFileSync(join(dir, "boards", "b1", "board.json"), JSON.stringify({ ...boardFile(), order: 0 }));
+    expect(store.placeBoard("Todoom", "after", "Aube")).toEqual(["Nyx", "Aube", "Todoom"]);
+    expect(store.placeBoard("Aube", "before", "Nyx")).toEqual(["Aube", "Nyx", "Todoom"]);
+    expect(() => store.placeBoard("Nyx", "before", "Nyx")).toThrow(/lui-même/);
+  });
+
+  it("puts a board in the trash for 30 days, restores it, and deletes for good only a trashed one", () => {
+    const card = store.create("Todoom", "Dedans");
+    store.comment(card.id, "Note");
+    expect(() => store.purgeBoard("Todoom")).toThrow(/pas dans la corbeille/);
+    const trashed = store.trashBoard("Todoom");
+    expect(trashed.trashed).toBe(true);
+    const days = (Date.parse(trashed.purgeOn) - Date.parse(boardFile().archivedAt)) / 86_400_000;
+    expect(Math.round(days)).toBe(30);
+    expect(store.boards().map((b) => b.name)).toEqual([]);
+    expect(store.restoreBoard("Todoom").trashed).toBe(false);
+    store.trashBoard("Todoom");
+    expect(store.purgeBoard("Todoom")).toMatchObject({ purged: "Todoom", cards: 1 });
+    expect(existsSync(join(dir, "boards", "b1"))).toBe(false);
+  });
+
+  it("restores a board only if no other board took its name meanwhile", () => {
+    store.trashBoard("Todoom");
+    store.createBoard("Todoom");
+    expect(() => store.restoreBoard("b1")).toThrow(/renomme/);
+  });
+});

@@ -296,17 +296,7 @@ const SLOW_LOAD_MS = 8_000;
 /** While files are pending, the folder is loaded again this often. */
 const PENDING_RETRY_MS = 3_000;
 
-/** How long a board stays in the trash before it is deleted for good. */
-export const TRASH_DAYS = 30;
-const DAY_MS = 24 * 60 * 60_000;
-
-/** When a trashed board will be deleted for good. */
-export const purgeDate = (board: Board) => new Date(Date.parse(board.archivedAt!) + TRASH_DAYS * DAY_MS);
-
-/** Boards whose time in the trash is over. */
-export function expiredBoards(boards: Board[], now = Date.now()): Board[] {
-  return boards.filter((b) => b.archivedAt && purgeDate(b).getTime() <= now);
-}
+export { expiredBoards, purgeDate, TRASH_DAYS } from "./trash";
 
 /** The card or board id a data file belongs to, or null for other files. */
 export function idOfPath(path: string): string | null {

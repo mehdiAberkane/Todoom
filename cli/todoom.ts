@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { findDataDir, identity, listed, normalize, Store, TodoomError, type CardChanges } from "./store";
+import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges } from "./store";
 import { serveMcp } from "./mcp";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
@@ -15,10 +15,18 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
 
   todoom boards [--all]                       tableaux et colonnes (--all : corbeille comprise)
   todoom board <tableau> [--description <texte>] [--color-by-priority on|off]
+               [--name <nom>] [--key <clé>] [--repo <adresse> | --no-repo]
+               [--branch-format <format> | --no-branch-format]
+               [--on-merge none|propose|move] [--merge-column <colonne>]
+               [--dependency-done-at done|review] [--before <tableau> | --after <tableau>]
                                               un tableau et sa page de contexte (à lire avant
-                                              de prendre un ticket) ; --description la remplace ;
+                                              de prendre un ticket) ; les options changent ses
+                                              réglages (--description remplace la page ;
                                               --color-by-priority : une carte prend la couleur
-                                              de sa priorité
+                                              de sa priorité ; --before/--after : sa place
+                                              dans la liste)
+  todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
+  todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
   todoom labels <tableau>                     étiquettes et niveaux de priorité, avec leurs couleurs
   todoom label add <tableau> <nom> [--color #rrggbb]
   todoom label rename <tableau> <nom> <nouveau nom>
@@ -133,6 +141,13 @@ export async function main(argv: string[]): Promise<number> {
       repeat: { type: "string" },
       "no-repeat": { type: "boolean" },
       "no-color": { type: "boolean" },
+      key: { type: "string" },
+      "no-repo": { type: "boolean" },
+      "branch-format": { type: "string" },
+      "no-branch-format": { type: "boolean" },
+      "on-merge": { type: "string" },
+      "merge-column": { type: "string" },
+      "dependency-done-at": { type: "string" },
       name: { type: "string" },
       waiting: { type: "boolean" },
       before: { type: "string" },
@@ -180,15 +195,36 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "board": {
-      need(1, "board <tableau> [--description <texte>] [--color-by-priority on|off]");
+      need(1, "board <tableau> [--description <texte>] [--name <nom>] [--key <clé>]…");
       const s = store();
-      const flag = o["color-by-priority"];
-      if (flag !== undefined) {
-        if (flag !== "on" && flag !== "off") throw new TodoomError("--color-by-priority : on ou off");
-        s.setColorByPriority(rest[0], flag === "on");
+      const life: Record<string, (name: string) => unknown> = {
+        trash: (n) => s.trashBoard(n),
+        restore: (n) => s.restoreBoard(n),
+        purge: (n) => s.purgeBoard(n),
+      };
+      if (rest.length >= 2 && Object.hasOwn(life, rest[0])) {
+        out(life[rest[0]](rest.slice(1).join(" ")));
+        return 0;
       }
-      if (o.description !== undefined) s.setBoardDescription(rest[0], text(o.description) ?? "");
-      out(s.boardDetail(rest[0]));
+      // By its id from here on: a new name must not lose it.
+      const id = s.board(rest.join(" ")).id;
+      const flag = o["color-by-priority"];
+      if (flag !== undefined && flag !== "on" && flag !== "off") throw new TodoomError("--color-by-priority : on ou off");
+      if (o.before && o.after) throw new TodoomError("--before ou --after, pas les deux");
+      const changes: BoardChanges = {
+        name: o.name,
+        key: o.key,
+        repo: o["no-repo"] ? null : o.repo,
+        branchFormat: o["no-branch-format"] ? null : o["branch-format"],
+        onMerge: o["on-merge"],
+        mergeColumn: o["merge-column"],
+        dependencyDoneAt: o["dependency-done-at"],
+      };
+      if (Object.values(changes).some((v) => v !== undefined)) s.updateBoard(id, changes);
+      if (flag !== undefined) s.setColorByPriority(id, flag === "on");
+      if (o.description !== undefined) s.setBoardDescription(id, text(o.description) ?? "");
+      if (o.before || o.after) s.placeBoard(id, o.before ? "before" : "after", (o.before ?? o.after)!);
+      out(s.boardDetail(id));
       return 0;
     }
 

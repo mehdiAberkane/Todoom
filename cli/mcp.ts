@@ -90,24 +90,74 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   server.registerTool(
     "update_board",
     {
-      title: "Write a board's context",
+      title: "Change a board's settings or context",
       description:
-        "Replaces the board's context page (description): what was there is lost. Only when the user asks to write or change it. " +
-        "colorByPriority: whether a card's band takes its priority's color.",
+        "Changes the settings given and keeps the others; only when the user asks. description replaces the board's context page: what was there is lost. " +
+        "name must be free among the boards not in the trash; key is the short prefix of its cards (TOD), unique; repo (GitHub or GitLab address) shows its open PR/MR in the app; " +
+        "onMerge says what happens to a card whose PR is merged (none, propose a move, or move), to mergeColumn (« A verifier » by default); " +
+        "before / after put it in the sidebar next to another board.",
       inputSchema: {
         board: z.string().describe("Board name"),
-        description: z.string().optional(),
+        description: z.string().optional().describe("New context page (Markdown); replaces the old one"),
+        name: z.string().min(1).optional(),
+        key: z.string().optional().describe("Up to 6 letters or digits, a letter first; changes every card's short id"),
+        repo: z.string().nullable().optional().describe("https://github.com/owner/repo or https://gitlab.com/group/project; null removes it"),
+        branchFormat: z.string().nullable().optional().describe("e.g. {type}/{ref}-{slug}; null back to the default"),
+        onMerge: z.enum(["none", "propose", "move"]).optional(),
+        mergeColumn: z.string().optional().describe("Column merged cards go to; \"\" for the board's « A verifier »"),
+        dependencyDoneAt: z.enum(["done", "review"]).optional().describe("review: a dependency counts as done once in « A verifier »"),
         colorByPriority: z.boolean().optional().describe("A card without a color of its own takes its priority's color"),
+        before: z.string().optional().describe("Put it just before this board in the sidebar"),
+        after: z.string().optional().describe("Put it just after this board in the sidebar"),
       },
       annotations: replaces,
     },
-    ({ board, description, colorByPriority }) =>
+    ({ board, description, colorByPriority, before, after, ...changes }) =>
       run(() => {
-        if (description === undefined && colorByPriority === undefined) throw new TodoomError("Donne description ou colorByPriority");
-        if (colorByPriority !== undefined) store.setColorByPriority(board, colorByPriority);
-        if (description !== undefined) store.setBoardDescription(board, description);
-        return store.boardDetail(board);
+        const id = store.board(board).id;
+        const any = Object.values(changes).some((v) => v !== undefined);
+        if (!any && description === undefined && colorByPriority === undefined && !before && !after) throw new TodoomError("Rien à modifier");
+        if (before && after) throw new TodoomError("before ou after, pas les deux");
+        if (any) store.updateBoard(id, changes);
+        if (colorByPriority !== undefined) store.setColorByPriority(id, colorByPriority);
+        if (description !== undefined) store.setBoardDescription(id, description);
+        if (before || after) store.placeBoard(id, before ? "before" : "after", (before ?? after)!);
+        return store.boardDetail(id);
       }),
+  );
+
+  server.registerTool(
+    "trash_board",
+    {
+      title: "Put a board in the trash",
+      description: "Puts a board in the trash: hidden, restorable with restore_board for 30 days, then deleted for good by the app. Only when the user asks.",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: writes,
+    },
+    ({ board }) => run(() => store.trashBoard(board)),
+  );
+
+  server.registerTool(
+    "restore_board",
+    {
+      title: "Restore a board from the trash",
+      description: "Takes a board out of the trash (list_boards with includeTrashed shows them).",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: writes,
+    },
+    ({ board }) => run(() => store.restoreBoard(board)),
+  );
+
+  server.registerTool(
+    "purge_board",
+    {
+      title: "Delete a board for good",
+      description:
+        "Deletes a board already in the trash for good, with all its cards, comments, history and files: it cannot be undone. Refused for a board not in the trash. Only when the user asks for this board to be deleted.",
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ board }) => run(() => store.purgeBoard(board)),
   );
 
   const kind = z.enum(["label", "priority"]).optional().describe("label (default) or priority (a priority level)");

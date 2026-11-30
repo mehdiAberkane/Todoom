@@ -44,6 +44,9 @@ noms possibles quand un nom n'est pas reconnu.
 |---|---|
 | `todoom boards [--all]` | tableaux, colonnes, étiquettes et niveaux de priorité (`--all` : corbeille comprise) |
 | `todoom board <tableau> [--description <texte>] [--color-by-priority on\|off]` | un tableau et sa page de contexte (dépôt, règles, vocabulaire, sens des colonnes), à lire avant de prendre un ticket ; `--description` la remplace ; `--color-by-priority` : une carte sans couleur à elle prend celle de sa priorité (`on`) ou non (`off`) |
+| `todoom board <tableau> [--name <nom>] [--key <clé>] [--repo <adresse> \| --no-repo] [--branch-format <format> \| --no-branch-format] [--on-merge none\|propose\|move] [--merge-column <colonne>] [--dependency-done-at done\|review] [--before <tableau> \| --after <tableau>]` | les réglages du tableau, comme dans l'application : nom (libre parmi les tableaux hors corbeille), clé des cartes (6 lettres ou chiffres au plus, une lettre d'abord, unique : les identifiants courts changent), dépôt GitHub ou GitLab, format des branches (`--no-branch-format` : celui par défaut), ce qui arrive à une carte dont la PR est fusionnée (rien, proposer, déplacer ; vers « A verifier » ou la colonne donnée, jamais une colonne de fin), si une dépendance compte comme faite dès « A verifier » (`review`), place dans la liste des tableaux |
+| `todoom board trash\|restore <tableau>` | met le tableau à la corbeille (restaurable 30 jours, puis supprimé par l'application), ou l'en sort |
+| `todoom board purge <tableau>` | supprime pour de bon un tableau **déjà dans la corbeille**, avec toutes ses cartes, commentaires, historiques et pièces jointes |
 | `todoom labels <tableau>` | étiquettes et niveaux de priorité (le plus haut en premier), avec leurs couleurs |
 | `todoom label add <tableau> <nom> [--color #rrggbb]` | nouvelle étiquette ; sans `--color`, la couleur suivante de la palette de l'application ; refusée si le nom existe déjà (casse et accents ignorés) |
 | `todoom label rename <tableau> <nom> <nouveau nom>` / `todoom label color <tableau> <nom> <#rrggbb>` | renomme ou recolore ; les cartes la gardent |
@@ -97,7 +100,9 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
-dans `update_board` règle la couleur des cartes par priorité. Pour une carte : `color` dans `update_card`,
+dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `branchFormat`,
+`onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `trash_board`, `restore_board` et `purge_board`
+(un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
 `duplicate_card`, `delete_card` (carte archivée seulement), `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`.
 

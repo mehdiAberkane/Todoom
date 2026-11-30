@@ -10,12 +10,13 @@ import type { Attachment, Board, Card, Column, Label } from "../src/types";
 import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, type IssueReason } from "../src/lib/validate";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
-import { blocksNoMore, inverseOf, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
+import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
-import { deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
+import { cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
+import { purgeDate } from "../src/lib/trash";
 import { changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
-import { branchName, MR_STATES, webUrl } from "../src/lib/dev";
+import { branchName, DEFAULT_BRANCH_FORMAT, MR_STATES, webUrl } from "../src/lib/dev";
 import { claimLabel, mayClaim, newClaim, sameClaimant } from "../src/lib/claim";
 import type { Claim } from "../src/types";
 import type { MergeRequest, MergeRequestState } from "../src/types";
@@ -27,7 +28,7 @@ import { parseRepo } from "../src/lib/reviews";
 import { orderColumn } from "../src/lib/sorting";
 import { createsCycle, dependsOnIn } from "../src/lib/depGraph";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
-import { CARD_COLORS, LABEL_COLORS, toISODate } from "../src/lib/utils";
+import { CARD_COLORS, LABEL_COLORS, reorder, toISODate } from "../src/lib/utils";
 import { acquireLock, type LockOptions } from "./lock";
 
 export class TodoomError extends Error {}
@@ -218,6 +219,20 @@ export interface CardView {
   updatedAt: string;
 }
 
+/** What updateBoard may change; a null or "" removes the setting. */
+export interface BoardChanges {
+  name?: string;
+  key?: string;
+  repo?: string | null;
+  branchFormat?: string | null;
+  /** none, propose or move. */
+  onMerge?: string;
+  /** The column merged cards go to, by name; "" for the board's « A verifier ». */
+  mergeColumn?: string;
+  /** done (the default) or review: a dependency counts as done in « A verifier ». */
+  dependencyDoneAt?: string;
+}
+
 export interface CardChanges {
   title?: string;
   description?: string;
@@ -400,6 +415,10 @@ export class Store {
       trashed: !!b.archivedAt,
       description: b.description ?? "",
       repo: b.repo ?? null,
+      branchFormat: b.branchFormat ?? DEFAULT_BRANCH_FORMAT,
+      onMerge: { action: b.onMerge?.action ?? "propose", column: b.columns.find((c) => c.id === b.onMerge?.columnId)?.name ?? null },
+      dependencyDoneAt: b.dependencyDoneAt ?? "done",
+      ...(b.archivedAt ? { trashedAt: b.archivedAt, purgeOn: toISODate(purgeDate(b)) } : {}),
       columns: b.columns.map((c) => c.name),
       labels: b.labels.map((l) => l.name),
       priorities: prioritiesOf(b).map((p) => p.name),
@@ -479,6 +498,124 @@ export class Store {
     if (problem) throw new TodoomError(refusal("Tableau", problem));
     writeAtomic(this.dir, path, next);
     return { ...next, columns: next.columns ?? [], labels: next.labels ?? [] };
+  }
+
+  /**
+   * Changes a board's settings, as the app does (TOD-98): its name (unique among
+   * the boards not in the trash), its key (cleaned as the app does, unique), its
+   * repository (checked, "" removes it), its branch format ("" back to the default),
+   * what happens when a PR is merged, and whether a dependency counts as done in
+   * « A verifier ». Only the fields given change; nothing is written when none does.
+   */
+  updateBoard(wanted: string, changes: BoardChanges) {
+    const board = this.board(wanted);
+    const others = this.allBoards(true).filter((b) => b.id !== board.id);
+    const patch: Partial<Board> = {};
+    const drop: (keyof Board)[] = [];
+    if (changes.name !== undefined) {
+      const name = changes.name.trim();
+      if (!name) throw new TodoomError("Nom de tableau vide");
+      if (others.some((b) => !b.archivedAt && normalize(b.name) === normalize(name))) throw new TodoomError(`Un tableau « ${name} » existe déjà`);
+      patch.name = name;
+    }
+    if (changes.key !== undefined) {
+      const key = cleanKey(changes.key);
+      if (!key) throw new TodoomError(`Clé invalide : ${changes.key} (au plus 6 lettres ou chiffres, une lettre d'abord, ex. TOD)`);
+      const twin = others.find((b) => b.key?.toUpperCase() === key);
+      if (twin) throw new TodoomError(`La clé ${key} est déjà celle du tableau « ${twin.name} »`);
+      patch.key = key;
+    }
+    if (changes.repo !== undefined) {
+      const repo = changes.repo?.trim() ?? "";
+      if (!repo) drop.push("repo");
+      else if (!parseRepo(repo)) throw new TodoomError(`Adresse de dépôt non reconnue : ${repo} (https://github.com/propriétaire/dépôt ou https://gitlab.com/groupe/projet)`);
+      else patch.repo = repo;
+    }
+    if (changes.branchFormat !== undefined) {
+      // The default is not written, as in the app: the board keeps following it.
+      const format = changes.branchFormat?.trim() ?? "";
+      if (!format || format === DEFAULT_BRANCH_FORMAT) drop.push("branchFormat");
+      else patch.branchFormat = format;
+    }
+    if (changes.onMerge !== undefined || changes.mergeColumn !== undefined) {
+      const action = changes.onMerge ?? board.onMerge?.action ?? "propose";
+      if (!["none", "propose", "move"].includes(action)) throw new TodoomError(`À la fusion : ${action} inconnu. Choix : none, propose, move`);
+      let columnId = changes.mergeColumn === undefined ? board.onMerge?.columnId : undefined;
+      if (changes.mergeColumn) {
+        const column = this.column(board, changes.mergeColumn);
+        if (isDoneName(column.name)) throw new TodoomError(`« ${column.name} » est une colonne de fin : une carte fusionnée n'y va jamais d'elle-même`);
+        columnId = column.id;
+      }
+      // The default (offer, to « A verifier ») is not written, as in the app.
+      if (action === "propose" && !columnId) drop.push("onMerge");
+      else patch.onMerge = { action: action as NonNullable<Board["onMerge"]>["action"], ...(columnId ? { columnId } : {}) };
+    }
+    if (changes.dependencyDoneAt !== undefined) {
+      if (changes.dependencyDoneAt === "review") patch.dependencyDoneAt = "review";
+      else if (changes.dependencyDoneAt === "done") drop.push("dependencyDoneAt");
+      else throw new TodoomError(`Dépendance faite : ${changes.dependencyDoneAt} inconnu. Choix : done, review`);
+    }
+    if (!Object.keys(patch).length && !drop.length) throw new TodoomError("Rien à modifier");
+    this.writeBoard(board, (raw) => {
+      const next: Board = { ...raw, ...patch };
+      for (const k of drop) delete next[k];
+      return next;
+    });
+    return this.boardDetail(board.id);
+  }
+
+  /**
+   * Puts a board just before or after another one in the sidebar, as a drag in
+   * the app: usually only it is rewritten, between its new neighbours.
+   */
+  placeBoard(wanted: string, where: "before" | "after", otherName: string) {
+    const board = this.board(wanted);
+    const other = this.board(otherName);
+    if (board.id === other.id) throw new TodoomError("Un tableau ne peut pas être placé par rapport à lui-même");
+    if (board.archivedAt || other.archivedAt) throw new TodoomError("Un tableau de la corbeille n'a pas de place dans la liste");
+    // Every board counts, even when this Store sees only one: the order is shared.
+    const all = this.allBoards();
+    const ids = all.map((b) => b.id).filter((id) => id !== board.id);
+    ids.splice(ids.indexOf(other.id) + (where === "after" ? 1 : 0), 0, board.id);
+    const byId = new Map(all.map((b) => [b.id, b]));
+    for (const [id, order] of reorder(ids, board.id, (id) => byId.get(id)?.order)) {
+      const b = byId.get(id);
+      if (b) this.writeBoard(b, (raw) => ({ ...raw, order }));
+    }
+    return this.allBoards().map((b) => b.name);
+  }
+
+  /** Puts a board in the trash: hidden, restorable for TRASH_DAYS days, then deleted by the app. */
+  trashBoard(wanted: string) {
+    const board = this.board(wanted);
+    if (!board.archivedAt) this.writeBoard(board, (raw) => ({ ...raw, archivedAt: new Date().toISOString() }));
+    const trashed = this.board(board.id);
+    return { ...this.boardDetail(board.id), purgeOn: toISODate(purgeDate(trashed)) };
+  }
+
+  /** Takes a board out of the trash. */
+  restoreBoard(wanted: string) {
+    const board = this.board(wanted);
+    if (board.archivedAt) {
+      if (this.allBoards().some((b) => b.id !== board.id && normalize(b.name) === normalize(board.name)))
+        throw new TodoomError(`Un autre tableau s'appelle déjà « ${board.name} » : renomme l'un des deux d'abord.`);
+      this.writeBoard(board, (raw) => ({ ...raw, archivedAt: null }));
+    }
+    return this.boardDetail(board.id);
+  }
+
+  /**
+   * Deletes a board for good, with all its cards, comments, history and files:
+   * only one already in the trash, the app's own caution.
+   */
+  purgeBoard(wanted: string) {
+    const board = this.board(wanted);
+    if (!board.archivedAt) throw new TodoomError(`Le tableau « ${board.name} » n'est pas dans la corbeille : mets-le d'abord à la corbeille (todoom board trash / trash_board).`);
+    const dir = this.boardDir(board.id);
+    refuseLinks(this.dir, dir);
+    const cards = this.cards(board).length;
+    rmSync(dir, { recursive: true, force: true });
+    return { purged: board.name, id: board.id, cards };
   }
 
   /** Whether a card's band takes its priority's color (the app's « 🏷 Étiquettes et priorités »). */
@@ -1316,7 +1453,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

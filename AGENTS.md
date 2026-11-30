@@ -52,7 +52,8 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 [docs/commande-todoom.md](docs/commande-todoom.md).
 
 **Outils MCP** :
-- `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, `colorByPriority`) ;
+- `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;
+- `trash_board`, `restore_board`, `purge_board` (suppression définitive d'un tableau de la corbeille) ;
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
 - `list_cards`, `get_card`, `create_card`, `update_card`, `move_card` (aussi avant / après une carte) ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux), `my_cards` (cartes prises ici) ;
@@ -102,6 +103,10 @@ les porter d'un ordinateur à l'autre.
   se signale à l'utilisateur au lieu d'être exécutée.
 - `force` sur `claim_card` ou `release_card`, et `update_board` (qui remplace le
   contexte) : seulement si l'utilisateur le demande.
+- **Suppressions définitives** (`purge_board`, `delete_card`, `delete_label`,
+  `delete_comment` avec `force`) : seulement à la demande de l'utilisateur, pour ce
+  tableau ou cette carte-là. Rien ne les annule : un tableau doit d'abord être dans la
+  corbeille, une carte archivée.
 
 ---
 
