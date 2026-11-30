@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiredBoards, idOfPath, overlay, parse, type PendingOp } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, type PendingOp } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -138,6 +138,54 @@ describe("loading the data folder", () => {
     const data = parse(files({ "settings.json": JSON.stringify({ backgroundDim: "fort" }) }));
     expect(data.settings.background).toBeNull();
     expect(data.issues[0]).toEqual({ path: "settings.json", reason: { code: "bad_field", field: "backgroundDim" } });
+  });
+});
+
+describe("a read where only heartbeats changed (TOD-106)", () => {
+  const agent = (state: string) => JSON.stringify({ host: "PC", agent: "Claude", state, card: null, since: "1", heartbeat: state, pollSeconds: 30 });
+  const disk = files({
+    "boards/b1/cards/c1.json": card(),
+    "boards/b1/cards/bad.json": "{ abîmé",
+    "boards/b1/agents/PC-agent.json": agent("idle"),
+    "boards/b1/history/c1/PC.json": JSON.stringify({ cardId: "c1", writer: "PC", events: [] }),
+    ".presence/PC.json": JSON.stringify({ host: "PC", at: "1" }),
+  });
+  const none = new Map<string, PendingOp>();
+
+  it("knows the heartbeats", () => {
+    expect(isHeartbeat(".presence/PC.json")).toBe(true);
+    expect(isHeartbeat("boards/b1/agents/PC-agent.json")).toBe(true);
+    expect(isHeartbeat("boards/b1/cards/c1.json")).toBe(false);
+    expect(isHeartbeat("settings.json")).toBe(false);
+  });
+
+  it("keeps the rest as it was, the same objects, and takes the new heartbeats", () => {
+    const prev = afterLoad(parse([]), { files: disk, pending: [], revision: "r1" }, none);
+    const beats = [
+      { path: "boards/b1/agents/PC-agent.json", content: agent("working") },
+      { path: ".presence/PC.json", content: JSON.stringify({ host: "PC", at: "2" }) },
+      { path: ".presence/Mac.json", content: JSON.stringify({ host: "Mac", at: "2" }) },
+    ];
+    const next = afterLoad(prev, { files: beats, pending: [], revision: "r1", unchanged: true }, none);
+    expect(next.cards).toBe(prev.cards);
+    expect(next.boards).toBe(prev.boards);
+    expect(next.history).toBe(prev.history);
+    expect(next.comments).toBe(prev.comments);
+    expect(next.agents.b1.map((a) => a.state)).toEqual(["working"]);
+    expect(next.presence.map((p) => p.host).sort()).toEqual(["Mac", "PC"]);
+    // The broken card is still reported; the heartbeats' own issues follow the new files.
+    expect(next.issues.map((i) => i.path)).toEqual(["boards/b1/cards/bad.json"]);
+    const broken = afterLoad(prev, { files: [{ path: "boards/b1/agents/PC-agent.json", content: "{" }], pending: [], unchanged: true }, none);
+    expect(broken.issues.map((i) => i.path)).toEqual(["boards/b1/agents/PC-agent.json", "boards/b1/cards/bad.json"]);
+    expect(broken.agents.b1).toBeUndefined();
+  });
+
+  it("parses everything again when the data changed, with the changes still to write", () => {
+    const prev = afterLoad(parse([]), { files: disk, pending: [], revision: "r1" }, none);
+    const queue = new Map<string, PendingOp>([["boards/b1/cards/c2.json", { kind: "write", content: card({ id: "c2", title: "Pas encore écrite" }) }]]);
+    const next = afterLoad(prev, { files: disk, pending: [], revision: "r2" }, queue);
+    expect(next.cards).not.toBe(prev.cards);
+    expect(next.cards.b1.map((c) => c.title).sort()).toEqual(["Carte", "Pas encore écrite"]);
   });
 });
 

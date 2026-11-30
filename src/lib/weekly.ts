@@ -60,7 +60,7 @@ export interface WeekOfBoard {
 }
 
 /** What happened on a board between `start` (included) and `end` (excluded). */
-export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: string) => HistoryEvent[], start: Date, end: Date): WeekOfBoard {
+export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: string) => readonly HistoryEvent[], start: Date, end: Date): WeekOfBoard {
   const from = start.toISOString();
   const to = end.toISOString();
   const within = (at: string | undefined) => !!at && at >= from && at < to;
@@ -103,7 +103,7 @@ const line = (board: Board, card: Card, more?: string) =>
 export function weeklyReading(
   boards: Board[],
   cards: Record<string, Card[]>,
-  historyOf: (cardId: string) => HistoryEvent[],
+  historyOf: (cardId: string) => readonly HistoryEvent[],
   now = new Date(),
 ): { name: string; content: string } {
   const { start, end } = lastWeek(now);

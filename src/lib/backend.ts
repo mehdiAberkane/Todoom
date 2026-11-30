@@ -16,6 +16,10 @@ export interface Loaded {
   tooBig?: { path: string; size: number }[];
   files: FileEntry[];
   pending: string[];
+  /** The state of the data files but the heartbeats (absent from the browser backend, which always sends everything). */
+  revision?: string;
+  /** Nothing but heartbeats changed since the revision asked from: `files` holds the heartbeats only. */
+  unchanged?: boolean;
 }
 
 export interface Backend {
@@ -25,7 +29,8 @@ export interface Backend {
   suggestDataDir(): Promise<string | null>;
   pickFolder(): Promise<string | null>;
   hostname(): Promise<string>;
-  loadAll(): Promise<Loaded>;
+  /** Every data file; given the last revision read, only the heartbeats when nothing else changed since. */
+  loadAll(since?: string): Promise<Loaded>;
   write(path: string, content: string): Promise<void>;
   remove(path: string): Promise<void>;
   /** Fires when another machine changed the data folder. */
@@ -70,7 +75,7 @@ const tauriBackend: Backend = {
   // save path can only be one the user chose, never one made up by the page.
   pickFolder: () => invoke<string | null>("pick_data_dir", { title: t("setup.pickTitle") }),
   hostname: () => invoke<string>("hostname"),
-  loadAll: () => invoke<Loaded>("load_all"),
+  loadAll: (since) => invoke<Loaded>("load_all", { since: since ?? null }),
   write: (path, content) => invoke("write_file", { path, content }),
   remove: (path) => invoke("remove_path", { path }),
   onChange: (cb) => listen("todoom://changed", () => cb()),

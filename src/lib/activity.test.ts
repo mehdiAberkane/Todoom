@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Board, Card } from "../types";
+import type { Board, Card, HistoryEvent } from "../types";
 import { changesBetween, mergedHistory, writerName } from "./activity";
 import { commentProblem, historyProblem } from "./validate";
 
@@ -63,6 +63,18 @@ describe("history", () => {
     });
     expect(merged.map((e) => e.field)).toEqual(["created", "title"]);
     expect(writerName("Mon PC.local", "cli")).toBe("Mon_PC_local-cli");
+  });
+
+  it("keeps a card's merged history while it is the same object (TOD-106)", () => {
+    const by = { host: "PC" };
+    const history: Record<string, HistoryEvent[]> = { PC: [{ at: "2026-01-02", by, field: "title" }], cli: [{ at: "2026-01-01", by, field: "created" }] };
+    const first = mergedHistory(history);
+    expect(mergedHistory(history)).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    const changed: Record<string, HistoryEvent[]> = { ...history, PC: [...history.PC, { at: "2026-01-03", by, field: "column" }] };
+    expect(mergedHistory(changed).map((e) => e.field)).toEqual(["created", "title", "column"]);
+    expect(mergedHistory(changed)).not.toBe(first);
+    expect(mergedHistory(undefined)).toEqual([]);
   });
 
   it("checks the files when they are read", () => {

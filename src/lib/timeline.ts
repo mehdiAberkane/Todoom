@@ -24,7 +24,7 @@ export interface Stay {
 const columnOf = (value: string | null | undefined) => (value ?? "").split(" / ").pop()!.trim();
 
 /** The columns the card went through, oldest first, from its merged history. */
-export function staysOf(card: Card, board: Board, history: HistoryEvent[]): Stay[] {
+export function staysOf(card: Card, board: Board, history: readonly HistoryEvent[]): Stay[] {
   const moves = history.filter((e) => e.field === "created" || e.field === "column" || e.field === "board");
   const current = board.columns.find((c) => c.id === card.columnId)?.name ?? "?";
   const first = moves[0];
@@ -108,7 +108,7 @@ export function weekOf(date: Date): string {
 export function finishedPerWeek(
   board: Board,
   cards: Card[],
-  historyOf: (cardId: string) => HistoryEvent[],
+  historyOf: (cardId: string) => readonly HistoryEvent[],
   weeks = 8,
   now = new Date(),
 ): { week: string; count: number }[] {

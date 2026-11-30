@@ -29,7 +29,7 @@ export interface BoardMetrics {
   openCards: OpenCard[];
 }
 
-export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: string) => HistoryEvent[], now = new Date()): BoardMetrics {
+export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: string) => readonly HistoryEvent[], now = new Date()): BoardMetrics {
   const today = toISODate(now);
   const live = cards.filter((c) => !c.archivedAt);
   const byColumn = board.columns.map((column) => ({ column, count: live.filter((c) => c.columnId === column.id).length }));

@@ -11,7 +11,7 @@ import type { MergeRequestState } from "../types";
 export interface ActivityProps {
   comments: CardComment[];
   /** Oldest first, all writers merged. */
-  history: HistoryEvent[];
+  history: readonly HistoryEvent[];
   onComment: (text: string) => void;
   onDeleteComment: (comment: CardComment) => void;
 }

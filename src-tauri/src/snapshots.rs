@@ -36,6 +36,31 @@ pub(crate) fn snapshot_path(app: &AppHandle, name: &str) -> Result<PathBuf, Stri
     Ok(snapshots_dir(app)?.join(format!("{name}.json")))
 }
 
+/// The biggest snapshot written or restored. Today's folder makes a few MB; a data
+/// file is at most MAX_DATA_FILE_BYTES, so this leaves room for a big folder while
+/// keeping a runaway one (or a file put in the snapshots folder) out of memory.
+pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Refuses a snapshot over MAX_SNAPSHOT_BYTES, before it is parsed.
+pub(crate) fn check_snapshot_size(size: u64) -> Result<(), String> {
+    if size <= MAX_SNAPSHOT_BYTES {
+        return Ok(());
+    }
+    let mb = |n: u64| n.div_ceil(1024 * 1024);
+    Err(tr(
+        format!(
+            "Instantané refusé : {} Mo, plus que la limite de {} Mo.",
+            mb(size),
+            mb(MAX_SNAPSHOT_BYTES)
+        ),
+        format!(
+            "Snapshot refused: {} MB, over the {} MB limit.",
+            mb(size),
+            mb(MAX_SNAPSHOT_BYTES)
+        ),
+    ))
+}
+
 #[derive(Serialize)]
 pub(crate) struct SnapshotInfo {
     name: String,
@@ -80,6 +105,7 @@ pub(crate) async fn save_snapshot(
     content: String,
 ) -> Result<(), String> {
     blocking(app, move |app| {
+        check_snapshot_size(content.len() as u64)?;
         serde_json::from_str::<serde_json::Value>(&content).map_err(|e| e.to_string())?;
         write_atomic(&snapshot_path(app, &name)?, &content)
     })
@@ -150,7 +176,9 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
 pub(crate) async fn restore_snapshot(app: AppHandle, name: String) -> Result<Restored, String> {
     let what = format!("restauration de l'instantané {name}");
     let result = blocking(app, move |app| {
-        let raw = fs::read_to_string(snapshot_path(app, &name)?).map_err(|e| e.to_string())?;
+        let path = snapshot_path(app, &name)?;
+        check_snapshot_size(fs::metadata(&path).map_err(|e| e.to_string())?.len())?;
+        let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
         let snapshot: SnapshotFile = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
@@ -172,6 +200,14 @@ pub(crate) async fn restore_snapshot(app: AppHandle, name: String) -> Result<Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_over_the_limit_is_refused() {
+        assert!(check_snapshot_size(0).is_ok());
+        assert!(check_snapshot_size(MAX_SNAPSHOT_BYTES).is_ok());
+        let err = check_snapshot_size(MAX_SNAPSHOT_BYTES + 1).unwrap_err();
+        assert!(err.contains("201") && err.contains("200"), "{err}");
+    }
 
     #[test]
     fn snapshot_names_hold_no_path() {

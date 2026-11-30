@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Backend, FileEntry } from "./backend";
+import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, HistoryEvent, LinkType, Presence } from "../types";
 import { nextUpdatedAt, now, reorder, uid } from "./utils";
 import { agentProblem, attachmentProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
@@ -255,6 +255,31 @@ function groupComments(list: CardComment[]): Record<string, CardComment[]> {
   return out;
 }
 
+/**
+ * Files rewritten every minute whatever happens: the computers' presence and the
+ * agents' status (is_heartbeat in data.rs). They don't count in the load's revision.
+ */
+export function isHeartbeat(path: string): boolean {
+  const kind = kindOf(path.split("/"));
+  return kind === "presence" || kind === "agent";
+}
+
+/**
+ * The data after a read of the folder. When only heartbeats changed (`unchanged`),
+ * the rest is kept as it was, the same objects, so nothing is checked or drawn again.
+ */
+export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string, PendingOp>): Data {
+  const { files, pending, tooBig, unchanged } = loaded;
+  if (!unchanged) return parse(overlay(files, queue), pending, tooBig);
+  const beats = parse(files.filter((f) => isHeartbeat(f.path)));
+  return {
+    ...prev,
+    presence: beats.presence,
+    agents: beats.agents,
+    issues: [...prev.issues.filter((i) => !isHeartbeat(i.path)), ...beats.issues].sort((a, b) => a.path.localeCompare(b.path)),
+  };
+}
+
 /** A change not yet confirmed on disk: the latest content wanted for a path, or its removal. */
 export type PendingOp = { kind: "write"; content: string } | { kind: "remove" };
 
@@ -345,17 +370,22 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const groupSeq = useRef(0);
   const [lastAction, setLastAction] = useState<UndoGroup | null>(null);
 
+  // The revision of the data shown (see afterLoad): set only once that data is in place.
+  const revision = useRef<string | undefined>(undefined);
   const reload = useCallback(async () => {
     // A reload racing a write in progress could briefly resurrect the old state.
     if (flushing.current) return;
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
     try {
-      const { files, pending, tooBig } = await backend.loadAll();
+      const loaded = await backend.loadAll(revision.current);
       if (flushing.current) return;
-      const next = parse(overlay(files, queue.current), pending, tooBig);
+      const { pending } = loaded;
       const prev = dataRef.current;
+      const next = afterLoad(prev, loaded, queue.current);
       const prevComplete = lastComplete.current;
       lastComplete.current = pending.length === 0;
+      dataRef.current = next;
+      revision.current = loaded.revision;
       setData(next);
       try {
         onLoadedRef.current?.(prev, next, prevComplete);

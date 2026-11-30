@@ -11,7 +11,7 @@ const DAY_MS = 86_400_000;
  * history that says so, its last change: later than the truth, so a card is
  * archived late rather than early.
  */
-export function enteredAt(card: Card, board: Board, history: HistoryEvent[]): string {
+export function enteredAt(card: Card, board: Board, history: readonly HistoryEvent[]): string {
   const stays = staysOf(card, board, history);
   const stay = stays[stays.length - 1];
   const entered = stay && !stay.guessed ? stay.from : card.updatedAt || card.createdAt;
@@ -24,7 +24,7 @@ export function enteredAt(card: Card, board: Board, history: HistoryEvent[]): st
  * The cards to archive now: past their column's delay. Not the ones someone
  * is working on, nor a routine waiting for its next card (see recurring.ts).
  */
-export function dueForArchive(board: Board, cards: Card[], historyOf: (cardId: string) => HistoryEvent[], now = Date.now()): Card[] {
+export function dueForArchive(board: Board, cards: Card[], historyOf: (cardId: string) => readonly HistoryEvent[], now = Date.now()): Card[] {
   const delays = new Map(board.columns.filter((c) => c.archiveAfter && c.archiveAfter > 0).map((c) => [c.id, c.archiveAfter! * DAY_MS]));
   if (!delays.size) return [];
   return cards.filter((card) => {

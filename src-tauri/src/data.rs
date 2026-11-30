@@ -197,6 +197,68 @@ pub(crate) struct Loaded {
     /// Still being read (Google Drive downloading an "online only" file) or unreadable for now;
     /// the UI shows what it has and loads again a moment later.
     pending: Vec<String>,
+    /// The state of every data file but the heartbeats (see is_heartbeat): the same
+    /// revision means the same files, read or pending, with the same content.
+    revision: String,
+    /// Nothing but heartbeats changed since the revision the page asked from: `files`
+    /// then holds the heartbeats only, the page keeps the rest as it was.
+    unchanged: bool,
+}
+
+/// The files rewritten every minute whatever happens: this app's and the other
+/// computers' presence (.presence/<host>.json), the agents' status
+/// (boards/<id>/agents/<host>-agent.json). Left out of the revision, or it would
+/// change every minute and every load would be a full one.
+pub(crate) fn is_heartbeat(rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        [".presence", _] | ["boards", _, "agents", _]
+    )
+}
+
+/// Hashes what the files are, not what they hold: a file's content changes only with
+/// its size or modification time, the same rule as the cache (is_fresh).
+fn revision_of(
+    root: &Path,
+    listed: &[Listed],
+    too_big: &[TooBig],
+    cache: &HashMap<PathBuf, CachedFile>,
+) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut state: Vec<(&str, u128, u64, bool)> = listed
+        .iter()
+        .filter(|l| !is_heartbeat(&l.rel))
+        .map(|l| {
+            let at = l
+                .modified
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            (l.rel.as_str(), at, l.len, is_fresh(l, cache))
+        })
+        .collect();
+    state.sort();
+    let mut big: Vec<(&str, u64)> = too_big
+        .iter()
+        .filter(|b| !is_heartbeat(&b.path))
+        .map(|b| (b.path.as_str(), b.size))
+        .collect();
+    big.sort();
+    let mut h = DefaultHasher::new();
+    root.hash(&mut h);
+    state.hash(&mut h);
+    big.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// The load the page gets: only the heartbeats when nothing else changed since `since`.
+pub(crate) fn since_revision(mut loaded: Loaded, since: Option<&str>) -> Loaded {
+    if since == Some(loaded.revision.as_str()) {
+        loaded.files.retain(|f| is_heartbeat(&f.path));
+        loaded.unchanged = true;
+    }
+    loaded
 }
 
 /// A load answers with what it has after this long, instead of waiting for the slowest file.
@@ -354,6 +416,7 @@ pub(crate) fn load_files(
             _ => pending.push(l.rel.clone()),
         }
     }
+    let revision = revision_of(root, &listed, &too_big, &cached);
     let ms = started.elapsed().as_millis();
     if todo.is_empty() {
         log::debug!(
@@ -386,6 +449,8 @@ pub(crate) fn load_files(
         files,
         too_big,
         pending,
+        revision,
+        unchanged: false,
     }
 }
 
@@ -394,17 +459,18 @@ pub(crate) fn read_file(path: &Path) -> std::io::Result<String> {
 }
 
 #[tauri::command]
-pub(crate) async fn load_all(app: AppHandle) -> Result<Loaded, String> {
-    blocking(app, |app| {
+pub(crate) async fn load_all(app: AppHandle, since: Option<String>) -> Result<Loaded, String> {
+    blocking(app, move |app| {
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
-        Ok(load_files(
+        let loaded = load_files(
             &root,
             &state.files,
             &state.reading,
             LOAD_DEADLINE,
             read_file,
-        ))
+        );
+        Ok(since_revision(loaded, since.as_deref()))
     })
     .await
 }
@@ -588,6 +654,132 @@ mod tests {
         assert_eq!(loaded.too_big[0].path, "boards/b1/cards/huge.json");
         assert_eq!(loaded.too_big[0].size, MAX_DATA_FILE_BYTES + 1);
         assert!(refuse_unreadable(&big, "boards/b1/cards/huge.json").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn load_rev(root: &Path, cache: &FileCache) -> Loaded {
+        load_files(
+            root,
+            cache,
+            &Default::default(),
+            Duration::from_secs(5),
+            read_file,
+        )
+    }
+
+    #[test]
+    fn heartbeats_are_the_presence_and_agent_files() {
+        assert!(is_heartbeat(".presence/PC-Main.json"));
+        assert!(is_heartbeat("boards/b1/agents/PC-Main-agent.json"));
+        for not in [
+            "settings.json",
+            "boards/b1/board.json",
+            "boards/b1/cards/c1.json",
+            "boards/b1/agents.json",
+            "boards/b1/history/c1/PC.json",
+            ".presence/sub/x.json",
+        ] {
+            assert!(!is_heartbeat(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn the_revision_changes_with_the_data_files_only() {
+        let root = std::env::temp_dir().join(format!("todoom-rev-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::create_dir_all(root.join("boards/b1/agents")).unwrap();
+        fs::create_dir_all(root.join(".presence")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        fs::write(root.join("boards/b1/cards/c1.json"), r#"{"id":"c1"}"#).unwrap();
+        fs::write(root.join(".presence/PC.json"), r#"{"at":1}"#).unwrap();
+        let cache: FileCache = Default::default();
+        let first = load_rev(&root, &cache).revision;
+        assert_eq!(load_rev(&root, &cache).revision, first, "nothing changed");
+
+        // Heartbeats: rewritten every minute, not a change of the data.
+        fs::write(root.join(".presence/PC.json"), r#"{"at":22}"#).unwrap();
+        fs::write(
+            root.join("boards/b1/agents/PC-agent.json"),
+            r#"{"state":"idle"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_rev(&root, &cache).revision,
+            first,
+            "a heartbeat is not a change"
+        );
+
+        let mut seen = vec![first];
+        let mut changed = |what: &str| {
+            let rev = load_rev(&root, &cache).revision;
+            assert!(!seen.contains(&rev), "{what} did not change the revision");
+            seen.push(rev);
+        };
+        fs::write(root.join("boards/b1/cards/c2.json"), r#"{"id":"c2"}"#).unwrap();
+        changed("an added file");
+        fs::write(
+            root.join("boards/b1/cards/c1.json"),
+            r#"{"id":"c1","title":"x"}"#,
+        )
+        .unwrap();
+        changed("a modified file");
+        fs::remove_file(root.join("boards/b1/cards/c2.json")).unwrap();
+        changed("a removed file");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pending_file_that_arrives_changes_the_revision() {
+        fn failing(path: &Path) -> std::io::Result<String> {
+            if path.ends_with("late.json") {
+                return Err(std::io::Error::other("pas encore là"));
+            }
+            read_file(path)
+        }
+        let root = std::env::temp_dir().join(format!("todoom-rev-late-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        fs::write(root.join("boards/b1/cards/late.json"), r#"{"id":"late"}"#).unwrap();
+        let cache: FileCache = Default::default();
+        let reading = Default::default();
+        let before = load_files(&root, &cache, &reading, Duration::from_secs(5), failing);
+        assert_eq!(before.pending, ["boards/b1/cards/late.json"]);
+        let after = load_files(&root, &cache, &reading, Duration::from_secs(5), read_file);
+        assert!(after.pending.is_empty());
+        assert_ne!(before.revision, after.revision);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn at_the_same_revision_only_the_heartbeats_are_sent() {
+        let root = std::env::temp_dir().join(format!("todoom-rev-same-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/agents")).unwrap();
+        fs::create_dir_all(root.join(".presence")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        fs::write(root.join("boards/b1/agents/PC-agent.json"), "{}").unwrap();
+        fs::write(root.join(".presence/PC.json"), "{}").unwrap();
+        let cache: FileCache = Default::default();
+        let rev = load_rev(&root, &cache).revision;
+
+        let full = since_revision(load_rev(&root, &cache), None);
+        assert!(!full.unchanged);
+        assert_eq!(full.files.len(), 3);
+        let other = since_revision(load_rev(&root, &cache), Some("0000"));
+        assert!(!other.unchanged);
+        assert_eq!(other.files.len(), 3);
+
+        let same = since_revision(load_rev(&root, &cache), Some(&rev));
+        assert!(same.unchanged);
+        assert_eq!(same.revision, rev);
+        let mut paths: Vec<&str> = same.files.iter().map(|f| f.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [".presence/PC.json", "boards/b1/agents/PC-agent.json"]
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

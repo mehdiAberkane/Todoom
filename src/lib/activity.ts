@@ -55,10 +55,23 @@ export const eventsFor = (changes: Change[], by: Author, at = new Date().toISOSt
   changes.map((c) => ({ at, by, ...c }));
 
 /** All the history of a card, from every writer, oldest first. */
-export function mergedHistory(byWriter: Record<string, HistoryEvent[]> | undefined): HistoryEvent[] {
-  return Object.values(byWriter ?? {})
-    .flat()
-    .sort((a, b) => a.at.localeCompare(b.at));
+// Kept while a card's history is the same object: the store replaces it when it changes.
+const merged = new WeakMap<Record<string, HistoryEvent[]>, readonly HistoryEvent[]>();
+const NONE: readonly HistoryEvent[] = Object.freeze([]);
+
+/** The history of a card from all its writers, oldest first; the same array while the history doesn't change. */
+export function mergedHistory(byWriter: Record<string, HistoryEvent[]> | undefined): readonly HistoryEvent[] {
+  if (!byWriter) return NONE;
+  let out = merged.get(byWriter);
+  if (!out) {
+    out = Object.freeze(
+      Object.values(byWriter)
+        .flat()
+        .sort((a, b) => a.at.localeCompare(b.at)),
+    );
+    merged.set(byWriter, out);
+  }
+  return out;
 }
 
 /** Who wrote something, for display: "PC-Main", "PC-Main · Claude". */
