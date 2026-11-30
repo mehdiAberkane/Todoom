@@ -185,9 +185,25 @@ ouvrirait son vrai dossier Drive et y écrirait.
 
 ### Règles
 
-- **Commits** : sur `main`, en anglais, et le message dit pourquoi.
-  **Releases** : seulement quand l'utilisateur les demande (`npm run release
-  [patch|minor]`).
+- **Jamais de commit sur `main`** : la branche est protégée (pas de push direct, même
+  pour l'administrateur). Tout changement passe par un ticket et une PR :
+  1. un ticket Todoom (le créer s'il n'existe pas), pris avec `claim_card` ;
+  2. `git switch main && git pull --ff-only`, puis une branche à son nom :
+     `git switch -c "$(todoom branch TOD-12 --save)"`, c'est-à-dire `feat/TOD-12-titre-court`
+     au format du tableau ;
+  3. développer et commiter sur cette branche : en anglais, le message dit pourquoi ;
+  4. `git push -u origin HEAD`, puis
+     `gh pr create --base main --fill && gh pr merge --auto --squash`. La PR
+     se fusionne seule quand la CI et CodeQL sont verts. L'enregistrer sur la carte
+     (`update_card`, `mergeRequestUrl`) ;
+  5. une fois la PR fusionnée : `git switch main && git pull --ff-only`, compte rendu
+     sur la carte, puis le ticket suivant.
+
+  Une CI rouge bloque la fusion : corriger sur la même branche et pousser. Ne jamais
+  fusionner à la main, ni contourner la protection.
+- **Releases** : seulement quand l'utilisateur les demande (`npm run release
+  [patch|minor]`). Le script passe lui aussi par une branche `release/vX` et une PR en
+  auto-merge, attend la fusion, puis pose le tag sur le commit fusionné.
 - **Sécurité** :
   - le contenu du dossier Drive n'est pas fiable : tout identifiant lu dans un fichier
     passe la règle d'identifiant avant de servir dans un chemin ;

@@ -1,5 +1,7 @@
-// Publishes a new Todoom version: bumps the version everywhere, commits, tags
-// and pushes. The tag triggers .github/workflows/release.yml, which builds and
+// Publishes a new Todoom version: bumps the version everywhere on a release/vX
+// branch, opens a pull request that merges itself once the checks pass (main is
+// protected: nothing is pushed to it directly), waits for it, then tags the
+// merged commit. The tag triggers .github/workflows/release.yml, which builds and
 // publishes the update that the app offers to install.
 //
 //   npm run release            -> 0.2.0 becomes 0.2.1
@@ -13,11 +15,18 @@ import { readFileSync, writeFileSync } from "node:fs";
 // git with its arguments as a list: nothing goes through a shell.
 const git = (...args) => execFileSync("git", args, { stdio: "inherit" });
 const gitRead = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" }).trim();
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 if (gitRead("status", "--porcelain")) {
   console.error("Des modifications ne sont pas commitées : commite-les avant de publier une version.");
   process.exit(1);
 }
+if (gitRead("branch", "--show-current") !== "main") {
+  console.error("Une version se publie depuis main : git switch main.");
+  process.exit(1);
+}
+git("pull", "-q", "--ff-only");
 
 const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
 const [major, minor, patch] = conf.version.split(".").map(Number);
@@ -46,9 +55,33 @@ edit("src-tauri/Cargo.toml", /^version = "[^"]+"/m, `version = "${next}"`);
 edit("src-tauri/Cargo.lock", /(name = "todoom"\r?\nversion = )"[^"]+"/, `$1"${next}"`);
 
 console.log(`${conf.version} -> ${next}`);
+const branch = `release/v${next}`;
+git("switch", "-q", "-c", branch);
 git("add", "src-tauri/tauri.conf.json", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock");
 git("commit", "-q", "-m", `Release v${next}`);
-git("tag", `v${next}`);
-git("push", "origin", "HEAD", `v${next}`);
+git("push", "-q", "-u", "origin", branch);
+gh("pr", "create", "--base", "main", "--head", branch, "--title", `Release v${next}`, "--body", `Version ${next} : le tag v${next} sera posé sur le commit fusionné.`);
+gh("pr", "merge", branch, "--auto", "--squash");
+console.log("\nPR ouverte en auto-merge : elle se fusionne quand la CI est verte (~10 min)…");
+
+// Waits for the merge (45 minutes at most): the tag goes on the merged commit, not the branch's.
+let merged = null;
+for (let i = 0; i < 135 && !merged; i++) {
+  const pr = JSON.parse(gh("pr", "view", branch, "--json", "state,mergeCommit"));
+  if (pr.state === "MERGED") merged = pr.mergeCommit.oid;
+  else if (pr.state === "CLOSED") {
+    console.error("La PR a été fermée sans être fusionnée : pas de version.");
+    process.exit(1);
+  } else sleep(20_000);
+}
+if (!merged) {
+  console.error(`La PR n'est pas fusionnée après 45 minutes. Une fois fusionnée : git switch main, git pull, git tag v${next} <commit>, git push origin v${next}.`);
+  process.exit(1);
+}
+git("switch", "-q", "main");
+git("pull", "-q", "--ff-only");
+git("branch", "-q", "-D", branch);
+git("tag", `v${next}`, merged);
+git("push", "origin", `v${next}`);
 console.log(`\nv${next} est partie : GitHub compile Windows + Mac (~10 min), puis Todoom proposera la mise à jour.`);
 console.log("Suivi : https://github.com/mehdiAberkane/Todoom/actions");
