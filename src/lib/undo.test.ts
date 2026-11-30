@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { describe, undoPlan, withEntry, type UndoEntry, type UndoGroup } from "./undo";
+import { describe, holds, returned, undoPlan, withEntry, type UndoEntry, type UndoGroup } from "./undo";
 
 const card = (id: string, extra: Partial<Card> = {}) =>
   ({ id, boardId: "b", columnId: "todo", order: 0, title: id, archivedAt: null, updatedAt: "1", ...extra }) as Card;
@@ -74,5 +74,44 @@ group("undoing", () => {
     const g = of([{ kind: "board", id: "b", before: board(), after: board({ columns: [], updatedAt: "2" }) }]);
     expect(undoPlan(g, () => undefined, () => board({ columns: [], updatedAt: "2" })).boards).toEqual([board({ updatedAt: "2" })]);
     expect(undoPlan(g, () => undefined, () => board({ updatedAt: "3" })).stale).toBe(1);
+  });
+});
+
+group("a card moved to another board (TOD-104)", () => {
+  const before = card("a", { boardId: "home", number: 4, updatedAt: "1" });
+  const after = card("a", { boardId: "nyx", number: 9, updatedAt: "2" });
+  const move: UndoEntry = { kind: "boardMove", id: "a", before, after, boardName: "Nyx" };
+  const boards: Record<string, Board> = { home: board({ id: "home" }), nyx: board({ id: "nyx" }) };
+
+  it("says where it went", () => {
+    expect(describe(of([move]))).toEqual({ key: "undo.movedToBoard", n: 1, params: { board: "Nyx" } });
+  });
+
+  it("goes back to its board while it is as the move left it", () => {
+    const plan = undoPlan(of([move]), () => after, (id) => boards[id]);
+    expect(plan.moveBack).toEqual([{ now: after, to: before }]);
+    expect(plan.stale).toBe(0);
+  });
+
+  it("is left alone when it changed since, moved again, or its board is in the trash or gone", () => {
+    expect(undoPlan(of([move]), () => ({ ...after, updatedAt: "3" }), (id) => boards[id]).stale).toBe(1);
+    expect(undoPlan(of([move]), () => ({ ...after, boardId: "other" }), (id) => boards[id]).stale).toBe(1);
+    expect(undoPlan(of([move]), () => undefined, (id) => boards[id]).stale).toBe(1);
+    expect(undoPlan(of([move]), () => after, (id) => (id === "home" ? board({ id, archivedAt: "x" }) : boards[id])).stale).toBe(1);
+    expect(undoPlan(of([move]), () => after, (id) => (id === "home" ? undefined : boards[id])).moveBack).toEqual([]);
+  });
+
+  it("takes back its old number, unless a card made there since has it", () => {
+    const now = { ...after, updatedAt: "5" };
+    expect(returned(before, now, [card("b", { boardId: "home", number: 3 })])).toEqual({ ...before, updatedAt: "5" });
+    expect(returned(before, now, [card("b", { boardId: "home", number: 4 }), card("c", { boardId: "home", number: 7 })]).number).toBe(8);
+  });
+
+  it("stays one move when the same action, or a number given by the app, changes it on its new board", () => {
+    const edited = { ...after, title: "x", updatedAt: "3" };
+    expect(withEntry([move], { kind: "card", id: "a", before: after, after: edited })).toEqual([{ ...move, after: edited }]);
+    expect(holds(move, { kind: "card", id: "a", before: after, after: edited })).toBe(true);
+    expect(holds(move, { kind: "card", id: "a", before: null, after: { ...edited, boardId: "home" } })).toBe(false);
+    expect(holds(move, { kind: "card", id: "b", before: null, after: edited })).toBe(false);
   });
 });
