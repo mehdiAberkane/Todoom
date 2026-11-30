@@ -274,3 +274,44 @@ export function mergeOutcomes(board: Board, cards: Card[], merged: Review[], clo
   }
   return out;
 }
+
+/** The merged or closed PR/MR of one repository, as gh or glab gave them. */
+export interface RepoChanges {
+  merged: Review[];
+  closed: Review[];
+}
+
+/** The cards of every board on the repository `key` whose PR/MR was merged or closed, with their board. */
+export function repoOutcomes(boards: Board[], cards: Record<string, Card[]>, key: string, sets: RepoChanges): (MergeOutcome & { board: Board })[] {
+  return boards
+    .filter((b) => !b.archivedAt && b.repo && parseRepo(b.repo) && repoKey(parseRepo(b.repo)!) === key)
+    .flatMap((b) => {
+      const own = cards[b.id] ?? [];
+      const bottom = (columnId: string) => own.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+      return mergeOutcomes(b, own, sets.merged, sets.closed, bottom).map((o) => ({ ...o, board: b }));
+    });
+}
+
+/**
+ * What a merged or closed PR/MR changes on its cards, decided on the folder as it is
+ * now (TOD-113): `fresh` reads it again after gh or glab answered, which may take
+ * seconds per repository. Deciding on the cards seen before, the app wrote back a
+ * card an agent had meanwhile moved to « A verifier » and released. Nothing when the
+ * folder couldn't be read again (a write in progress): the next look decides.
+ */
+export async function freshOutcomes(
+  fresh: () => Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null>,
+  key: string,
+  sets: RepoChanges,
+): Promise<(MergeOutcome & { board: Board })[]> {
+  if (!sets.merged.length && !sets.closed.length) return [];
+  const now = await fresh();
+  return now ? repoOutcomes(now.boards, now.cards, key, sets) : [];
+}
+
+/**
+ * The outcomes still to write: those whose card is as it was when they were decided.
+ * A card changed since (here, or by an agent and read since) is left for the next look.
+ */
+export const stillToWrite = <T extends MergeOutcome & { board: Board }>(outcomes: T[], now: (boardId: string, cardId: string) => Card | undefined): T[] =>
+  outcomes.filter((o) => now(o.board.id, o.card.id)?.updatedAt === o.card.updatedAt);
