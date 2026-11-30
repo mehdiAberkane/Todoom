@@ -6,8 +6,8 @@ import { t, tn } from "../lib/i18n";
 const SHOWN_MS = 8_000;
 
 const label = (group: UndoGroup) => {
-  const { key, n } = describe(group);
-  return tn(key as "undo.moved", n);
+  const { key, n, params } = describe(group);
+  return tn(key as "undo.moved", n, params);
 };
 
 /**

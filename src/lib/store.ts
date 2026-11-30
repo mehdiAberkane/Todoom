@@ -13,7 +13,7 @@ import { duplicateOf, mapByName } from "./transfer";
 import { nextNumber } from "./shortid";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { readAsBase64 } from "./fileData";
-import { undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
+import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 
 /** How many actions can be undone, one after the other. */
 const UNDO_DEPTH = 30;
@@ -539,8 +539,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         // the last action holding the thing now ends there, so it can still be undone.
         if (!entry.after) return;
         const groups = [...journal.current, openGroup.current].filter((g): g is UndoGroup => !!g);
-        const last = groups.reverse().find((g) => g.entries.some((e) => e.kind === entry.kind && e.id === entry.id && e.after));
-        if (last) last.entries = last.entries.map((e) => (e.kind === entry.kind && e.id === entry.id && e.after ? ({ ...e, after: entry.after } as UndoEntry) : e));
+        const last = groups.reverse().find((g) => g.entries.some((e) => holds(e, entry)));
+        if (last) last.entries = last.entries.map((e) => (holds(e, entry) ? ({ ...e, after: entry.after } as UndoEntry) : e));
         return;
       }
       let group = openGroup.current;
@@ -615,6 +615,53 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       writeJson(cardPath(saved), saved);
     };
 
+    /**
+     * Writes `moved` (a card of the board `from`, now on another board) in its new
+     * board, with its attachments, comments and history, then removes it from
+     * `from`: a move to another board, and its undo (TOD-104).
+     */
+    const relocate = async (card: Card, from: Board, moved: Card) => {
+      const d = dataRef.current;
+      const target = d.boards.find((b) => b.id === moved.boardId);
+      if (!target) throw new Error(`board ${moved.boardId} not found`);
+      // Attached files first: they are the only part that can fail (size, disk).
+      for (const a of d.attachments[card.id] ?? []) {
+        const data = await backend.readAttachment(attachmentFilePath(a, from.id));
+        await backend.writeAttachment(attachmentFilePath(a, target.id), data);
+        writeJson(attachmentMetaPath(a, target.id), a);
+      }
+      for (const c of d.comments[card.id] ?? []) writeJson(commentPath(c, target.id), c);
+      for (const [writer, events] of Object.entries(d.history[card.id] ?? {})) {
+        writeJson(historyPath(target.id, card.id, writer), { cardId: card.id, writer, events });
+      }
+
+      setData((s) => ({
+        ...s,
+        cards: {
+          ...s.cards,
+          [from.id]: (s.cards[from.id] ?? []).filter((c) => c.id !== card.id),
+          [target.id]: [...(s.cards[target.id] ?? []).filter((c) => c.id !== card.id), moved],
+        },
+      }));
+      lastSaved.current.set(moved.id, moved);
+      writeJson(cardPath(moved), moved);
+      const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
+      appendHistory(moved, [
+        {
+          at: now(),
+          by: { host: hostRef.current },
+          field: "board",
+          from: `${from.name} / ${column(from, card.columnId)}`,
+          to: `${target.name} / ${column(target, moved.columnId)}`,
+        },
+      ]);
+
+      removePath(cardPath(card));
+      removePath(commentsDir(from.id, card.id));
+      removePath(historyDir(from.id, card.id));
+      removePath(attachmentsDir(from.id, card.id));
+    };
+
     const saveBoard = (board: Board) => {
       const before = dataRef.current.boards.find((b) => b.id === board.id);
       const saved = { ...board, updatedAt: nextUpdatedAt(board.updatedAt) };
@@ -648,7 +695,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         if (!group) return null;
         const boardOf = (id: string) => dataRef.current.boards.find((b) => b.id === id);
         const cardOf = (id: string) => {
-          const entry = group.entries.find((e) => e.kind === "card" && e.id === id) as Extract<UndoEntry, { kind: "card" }> | undefined;
+          const entry = group.entries.find((e) => (e.kind === "card" || e.kind === "boardMove") && e.id === id) as Extract<UndoEntry, { kind: "card" | "boardMove" }> | undefined;
           const boardId = (entry?.after ?? entry?.before)?.boardId;
           return boardId ? currentCard(id, boardId) : undefined;
         };
@@ -659,6 +706,12 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           plan.save.forEach((card) => saveCard(card));
           plan.remove.forEach(deleteCard);
           for (const card of plan.recreate) recreateCard(card, group.deleted[card.id]);
+          for (const { now: card, to } of plan.moveBack) {
+            const from = boardOf(card.boardId)!;
+            const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? []);
+            // Attachments are read and written asynchronously: a failure there leaves the card where it is.
+            relocate(card, from, back).catch((e) => console.error("undo: moving the card back failed", e));
+          }
         } finally {
           tracking.current = true;
         }
@@ -838,52 +891,19 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         if (!source || source.id === target.id) return card;
         const targetCards = (d.cards[target.id] ?? []).filter((c) => c.id !== card.id);
         const order = targetCards.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+        const before = currentCard(card.id, source.id) ?? card;
         const moved: Card = {
-          ...card,
-          ...mapByName(card, source, target),
+          ...before,
+          ...mapByName(before, source, target),
           boardId: target.id,
           columnId,
           order,
           number: nextNumber(targetCards),
-          updatedAt: nextUpdatedAt(card.updatedAt),
+          updatedAt: nextUpdatedAt(before.updatedAt),
         };
-
-        // Attached files first: they are the only part that can fail (size, disk).
-        for (const a of d.attachments[card.id] ?? []) {
-          const data = await backend.readAttachment(attachmentFilePath(a, source.id));
-          await backend.writeAttachment(attachmentFilePath(a, target.id), data);
-          writeJson(attachmentMetaPath(a, target.id), a);
-        }
-        for (const c of d.comments[card.id] ?? []) writeJson(commentPath(c, target.id), c);
-        for (const [writer, events] of Object.entries(d.history[card.id] ?? {})) {
-          writeJson(historyPath(target.id, card.id, writer), { cardId: card.id, writer, events });
-        }
-
-        setData((s) => ({
-          ...s,
-          cards: {
-            ...s.cards,
-            [source.id]: (s.cards[source.id] ?? []).filter((c) => c.id !== card.id),
-            [target.id]: [...(s.cards[target.id] ?? []).filter((c) => c.id !== card.id), moved],
-          },
-        }));
-        lastSaved.current.set(moved.id, moved);
-        writeJson(cardPath(moved), moved);
-        const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
-        appendHistory(moved, [
-          {
-            at: now(),
-            by: { host: hostRef.current },
-            field: "board",
-            from: `${source.name} / ${column(source, card.columnId)}`,
-            to: `${target.name} / ${column(target, columnId)}`,
-          },
-        ]);
-
-        removePath(cardPath(card));
-        removePath(commentsDir(source.id, card.id));
-        removePath(historyDir(source.id, card.id));
-        removePath(attachmentsDir(source.id, card.id));
+        await relocate(before, source, moved);
+        // Undoable: the card goes back to its board, with its number, comments, history and attachments (TOD-104).
+        track({ kind: "boardMove", id: card.id, before, after: moved, boardName: target.name });
         return moved;
       },
 
