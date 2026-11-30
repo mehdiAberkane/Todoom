@@ -19,6 +19,7 @@ import { isAsleep } from "../lib/recurring";
 import { cardColor, prioritiesOf } from "../lib/priority";
 import { checklistDone, openBlockers, type Located } from "../lib/links";
 import { mergedHistory } from "../lib/activity";
+import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
 import type { CardComment, HistoryEvent } from "../types";
 import { cleanKey, nextNumber, parseRef, refOf } from "../lib/shortid";
@@ -137,6 +138,11 @@ export function BoardView({
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [newCard, setNewCard] = useState<Card | null>(null);
+  // The board picked for the new card in its editor (TOD-105); this one until then.
+  const [newCardBoardId, setNewCardBoardId] = useState<string | null>(null);
+  const newCardBoard = allBoards.find((b) => b.id === newCardBoardId) ?? board;
+  // A file of a new card that couldn't be attached: said when that card opens.
+  const [notice, setNotice] = useState<string | null>(null);
   const [showLabels, setShowLabels] = useState(false);
   const [newColumn, setNewColumn] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -336,13 +342,41 @@ export function BoardView({
     const first = board.columns[0];
     if (first) setNewCard(actions.draftCard(board, first.id, "", nextOrder(first.id), nextNumber(allCards)));
   };
-  // At the bottom of whichever column was picked in the editor.
-  const saveNewCard = (card: Card) =>
-    actions.saveCard({
-      ...card,
-      number: nextNumber(allCards),
-      order: card.columnId === newCard?.columnId ? card.order : nextOrder(card.columnId),
-    });
+  // Every card of a board, archived ones included (numbers count them).
+  const cardsOf = (boardId: string) =>
+    boardId === board.id ? allCards : [...index.values()].filter((l) => l.board.id === boardId).map((l) => l.card);
+  /**
+   * Writes the new card on the board picked, with its number, at the bottom of whichever
+   * column was picked (or where it was opened), then what was gathered with it: the links
+   * back on the other cards, the first comment, the files. One action for undo, but for
+   * the files, written once read.
+   */
+  const createNewCard = (card: Card, { files, comment }: NewCardExtras) => {
+    const opened = newCard && card.boardId === newCard.boardId ? { columnId: newCard.columnId, order: newCard.order } : null;
+    const saved = placed(card, cardsOf(card.boardId), opened);
+    actions.saveCard(saved);
+    for (const other of linkedBack(saved, index)) actions.saveCard(other);
+    if (comment.trim()) actions.addComment(saved, comment.trim());
+    for (const file of files) {
+      actions.addAttachment(saved, file).catch((e) => {
+        if (saved.boardId !== board.id) return;
+        setNotice(t("cardModal.attachFailed", { name: file.name, error: e instanceof Error ? e.message : String(e) }));
+        setOpenCardId(saved.id);
+      });
+    }
+  };
+  /** A card made of a checklist item of the new card: at the bottom of the first column of its board. */
+  const itemCardOfNew = (text: string) => {
+    const target = newCardBoard;
+    const first = target.columns[0];
+    const list = cardsOf(target.id);
+    const order = list.filter((c) => c.columnId === first?.id && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+    return actions.newCard(target, first?.id ?? "", text, order, nextNumber(list));
+  };
+  const closeNewCard = () => {
+    setNewCard(null);
+    setNewCardBoardId(null);
+  };
 
   const addColumn = () => {
     const name = newColumn.trim();
@@ -697,7 +731,8 @@ export function BoardView({
           board={board}
           cardRef={refOf(board, openCard)}
           onSave={actions.saveCard}
-          onClose={() => setOpenCardId(null)}
+          onClose={() => (setOpenCardId(null), setNotice(null))}
+          notice={notice}
           onManageLabels={() => setShowLabels(true)}
           links={{
             index,
@@ -745,16 +780,26 @@ export function BoardView({
         <CardModal
           key={newCard.id}
           card={newCard}
-          board={board}
+          board={newCardBoard}
           isNew
-          onSave={saveNewCard}
-          onClose={() => setNewCard(null)}
+          onSave={() => {}}
+          onClose={closeNewCard}
           onManageLabels={() => setShowLabels(true)}
+          create={{
+            index,
+            boards: allBoards.filter((b) => !b.archivedAt && b.columns.length > 0),
+            onPickBoard: setNewCardBoardId,
+            number: nextNumber(cardsOf(newCardBoard.id)),
+            onOpen: openLinked,
+            claim: actions.claimHere,
+            onItemToCard: itemCardOfNew,
+            onCreate: createNewCard,
+          }}
         />
       )}
       {selected.length > 0 && <BulkBar board={board} count={selected.length} actions={bulk} />}
       {showContext && <BoardContext board={board} onSave={actions.saveBoard} onClose={() => setShowContext(false)} />}
-      {showLabels && <LabelManager board={board} onSave={actions.saveBoard} onClose={() => setShowLabels(false)} />}
+      {showLabels && <LabelManager board={newCard ? newCardBoard : board} onSave={actions.saveBoard} onClose={() => setShowLabels(false)} />}
       {showGraph && <DependencyGraph board={board} index={index} onOpen={openLinked} onClose={() => setShowGraph(false)} />}
       {showArchive && (
         <ArchiveModal

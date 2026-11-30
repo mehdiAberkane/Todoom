@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, FileEntry, Loaded } from "./backend";
-import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, HistoryEvent, LinkType, Presence } from "../types";
+import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType, Presence } from "../types";
 import { nextUpdatedAt, now, reorder, uid } from "./utils";
 import { agentProblem, attachmentProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
@@ -920,6 +920,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** This computer works on the card (by hand: no agent, no conversation). */
       claimCard(card: Card) {
         saveCard({ ...card, claimedBy: newClaim({ host: hostRef.current }) });
+      },
+
+      /** This computer's claim, for a card not written yet (TOD-105). */
+      claimHere(): Claim {
+        return newClaim({ host: hostRef.current });
       },
 
       releaseCard(card: Card) {

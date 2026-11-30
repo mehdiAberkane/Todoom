@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { Board, Card } from "../types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Board, Card, Claim } from "../types";
 import { addDays, dueStatus, formatDateTime, formatDue, now, uid } from "../lib/utils";
 import { conflicts, mergeEdits, rebase, type Field } from "../lib/merge";
 import { t } from "../lib/i18n";
@@ -17,7 +17,9 @@ import { branchName, branchUrl, MR_STATES, webUrl } from "../lib/dev";
 import { CARD_COLORS, toISODate } from "../lib/utils";
 import { isAsleep, nextDue, REPEATS, type Repeat } from "../lib/recurring";
 import { claimLabel } from "../lib/claim";
-import { checklistDone, isFinished } from "../lib/links";
+import { checklistDone, isFinished, withLink, withoutLink, type Located } from "../lib/links";
+import { isEmptyNew, onBoard, type NewCardExtras } from "../lib/newCard";
+import { formatSize, MAX_ATTACHMENT_BYTES } from "../lib/attachments";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
 import { datesOf, formatDuration, staysOf, timeByColumn } from "../lib/timeline";
@@ -52,6 +54,26 @@ interface Props {
     onDuplicate: (current: Card) => void;
     onMoveToBoard: (current: Card, boardId: string, columnId: string) => Promise<void>;
   };
+  /**
+   * A new card (with `isNew`): links, claim, files and a first comment are kept here
+   * and written with the card when it is saved; closed empty, nothing is written (TOD-105).
+   */
+  create?: {
+    index: Map<string, Located>;
+    /** The boards it can be created on; picking one shows that board's columns and labels. */
+    boards: Board[];
+    onPickBoard: (boardId: string) => void;
+    /** The number the card would get on the board shown. */
+    number: number;
+    onOpen: (boardId: string, cardId: string) => void;
+    /** This computer's claim, for « Take ». */
+    claim: () => Claim;
+    /** Makes a card of a checklist item's text, right away; the new card will depend on it. */
+    onItemToCard: (text: string) => Card;
+    onCreate: (card: Card, extras: NewCardExtras) => void;
+  };
+  /** A message shown on opening, such as a file that couldn't be attached when the card was created. */
+  notice?: string | null;
 }
 
 /**
@@ -60,7 +82,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, onRestore, attachments, onItemToCard, transfer }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, onRestore, attachments, onItemToCard, transfer, create, notice }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -87,12 +109,22 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
     }
   };
 
-  // Files pasted, dropped or picked are attached right away, like comments.
-  const [attachError, setAttachError] = useState<string | null>(null);
+  // Files pasted, dropped or picked are attached right away, like comments; to a new
+  // card, once it is saved (kept here until then).
+  const [attachError, setAttachError] = useState<string | null>(notice ?? null);
   const [dropping, setDropping] = useState(false);
+  const [newFiles, setNewFiles] = useState<File[]>([]);
+  const [newComment, setNewComment] = useState("");
+  const canAttach = !!attachments || !!create;
   const attach = (files: File[]) => {
-    if (!attachments) return;
     setAttachError(null);
+    if (create) {
+      const big = files.find((f) => f.size > MAX_ATTACHMENT_BYTES);
+      if (big) setAttachError(t("attach.tooBig", { name: big.name }));
+      setNewFiles((list) => [...list, ...files.filter((f) => f.size <= MAX_ATTACHMENT_BYTES)]);
+      return;
+    }
+    if (!attachments) return;
     for (const file of files) attachments.onAdd(file).catch((e) => setAttachError(e instanceof Error ? e.message : String(e)));
   };
   const [incoming, setIncoming] = useState<Field[]>([]);
@@ -109,6 +141,19 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
     setIncoming((prev) => [...new Set([...prev, ...r.incoming])]);
   }, [card]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new card moved to another board: its column, labels and priority follow that board.
+  useEffect(() => {
+    if (!create || draft.boardId === board.id) return;
+    setBase((b) => onBoard(b, board, create.number));
+    setDraft((d) => onBoard(d, board, create.number));
+  }, [board]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Its links are checked (no cycle) and shown as if it were already on the board.
+  const createIndex = create?.index;
+  const newIndex = useMemo(
+    () => (createIndex ? new Map(createIndex).set(draft.id, { card: draft, board }) : null),
+    [createIndex, draft, board],
+  );
+
   // A merge request whose address isn't a web address is dropped rather than saved.
   const cleaned = () => ({
     ...draft,
@@ -123,6 +168,13 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   const pending = conflicts(base, cleaned(), card);
 
   const finish = (archive: boolean, theirs: ReadonlySet<Field>) => {
+    if (create) {
+      // Written with everything gathered here, or not at all when nothing was put in it.
+      const extras = { files: newFiles, comment: newComment };
+      if (!isEmptyNew(base, draft, extras)) create.onCreate(cleaned(), extras);
+      onClose();
+      return;
+    }
     // A new card only exists once something was put in it; picking a column alone isn't enough.
     const empty = isNew && !mergeEdits(base, { ...draft, columnId: base.columnId }, card, theirs);
     const merged = empty ? null : mergeEdits(base, cleaned(), card, theirs);
@@ -145,7 +197,17 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   const openLinked = (boardId: string, cardId: string) => {
     if (pending.length) return close();
     finish(false, new Set());
-    links?.onOpen(boardId, cardId);
+    (links ?? create)?.onOpen(boardId, cardId);
+  };
+  // A checklist item made a card: this card depends on it (written now, or with the new card).
+  const itemToCard = links || create ? (onItemToCard ?? create?.onItemToCard) : undefined;
+  const makeItemCard = (id: string, text: string) => {
+    if (!itemToCard) return;
+    const made = itemToCard(text);
+    setDraft((d) => {
+      const checklist = d.checklist.map((i) => (i.id === id ? { ...i, cardId: made.id } : i));
+      return create ? { ...withLink(d, "dependsOn", made.id), checklist } : { ...d, checklist };
+    });
   };
   // Ctrl + Enter (Cmd + Enter on a Mac) saves from any field, like the button.
   const closeRef = useRef<(() => void) | null>(close);
@@ -226,18 +288,18 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
         className="drop-area"
         onPaste={(e) => {
           const files = filesOf(e.clipboardData);
-          if (!attachments || !files.length) return;
+          if (!canAttach || !files.length) return;
           e.preventDefault();
           attach(files);
         }}
         onDragOver={(e) => {
-          if (!attachments || !e.dataTransfer.types.includes("Files")) return;
+          if (!canAttach || !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           setDropping(true);
         }}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)}
         onDrop={(e) => {
-          if (!attachments) return;
+          if (!canAttach) return;
           e.preventDefault();
           setDropping(false);
           attach(filesOf(e.dataTransfer));
@@ -334,7 +396,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               onToggleTask={(line) => set({ description: toggleTask(draft.description, line) })}
             />
           )}
-          {links && <Mentions text={draft.description} selfId={card.id} index={links.index} onOpen={openLinked} />}
+          {(links || newIndex) && <Mentions text={draft.description} selfId={card.id} index={links?.index ?? newIndex!} onOpen={openLinked} />}
 
           <h4>
             {t("field.checklist")} {total > 0 && <span className="muted">{done}/{total}</span>}
@@ -347,7 +409,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           <ul className="checklist">
             {draft.checklist.map((item) => {
               // An item turned into a card follows that card: ticked once it is finished.
-              const linked = item.cardId ? links?.index.get(item.cardId) : undefined;
+              const linked = item.cardId ? (links?.index ?? newIndex)?.get(item.cardId) : undefined;
               const done = linked ? isFinished(linked.card, linked.board) : item.done;
               return (
               <li key={item.id} className={done ? "done" : ""}>
@@ -367,16 +429,9 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                     <span className="muted item-card">{t("checklist.cardGone")}</span>
                   )
                 ) : (
-                  onItemToCard &&
+                  itemToCard &&
                   item.text.trim() && (
-                    <button
-                      className="icon-btn"
-                      title={t("checklist.toCard")}
-                      onClick={() => {
-                        const made = onItemToCard(item.text.trim());
-                        updateItem(item.id, { cardId: made.id });
-                      }}
-                    >
+                    <button className="icon-btn" title={t("checklist.toCard")} onClick={() => makeItemCard(item.id, item.text.trim())}>
                       ↗
                     </button>
                   )
@@ -402,8 +457,30 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </div>
 
           {links && <LinkSection card={card} {...links} onOpen={openLinked} />}
+          {create && newIndex && (
+            <LinkSection
+              card={draft}
+              index={newIndex}
+              onLink={(type, target) => setDraft((d) => withLink(d, type, target.id))}
+              onUnlink={(targetId) => setDraft((d) => withoutLink(d, targetId))}
+              onOpen={openLinked}
+            />
+          )}
           {attachments && <AttachmentsSection {...attachments} onAdd={async (file) => attach([file])} error={attachError} />}
+          {create && <NewFiles files={newFiles} error={attachError} onAdd={attach} onRemove={(f) => setNewFiles((list) => list.filter((x) => x !== f))} />}
           {activity && <ActivitySection {...activity} />}
+          {create && (
+            <>
+              <h4>{t("field.activity")}</h4>
+              <textarea
+                className="first-comment"
+                rows={2}
+                placeholder={t("cardModal.firstComment")}
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+              />
+            </>
+          )}
         </div>
 
         <aside className="modal-side">
@@ -428,6 +505,35 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                   </button>
                 )}
               </div>
+            </>
+          )}
+          {create && (
+            <>
+              <h4>{t("field.claimedBy")}</h4>
+              <div className="claim-row">
+                {draft.claimedBy ? <span className="claim-who">👤 {claimLabel(draft.claimedBy)}</span> : <span className="muted">{t("claim.nobody")}</span>}
+                {draft.claimedBy ? (
+                  <button className="btn-ghost small" onClick={() => set({ claimedBy: null })} title={t("claim.releaseTitle")}>
+                    {t("claim.release")}
+                  </button>
+                ) : (
+                  <button className="btn-ghost small" onClick={() => set({ claimedBy: create.claim() })} title={t("claim.takeTitle")}>
+                    {t("claim.take")}
+                  </button>
+                )}
+              </div>
+              {create.boards.length > 1 && (
+                <>
+                  <h4>{t("transfer.board")}</h4>
+                  <select value={board.id} onChange={(e) => create.onPickBoard(e.target.value)}>
+                    {create.boards.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </>
           )}
           <h4>{t("field.columnId")}</h4>
@@ -657,6 +763,51 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
       </div>
       </div>
     </Modal>
+  );
+}
+
+/** The files of a card not saved yet: listed, attached once it is (TOD-105). */
+function NewFiles({ files, error, onAdd, onRemove }: { files: File[]; error: string | null; onAdd: (files: File[]) => void; onRemove: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <h4>
+        {t("field.attachments")} {files.length > 0 && <span className="muted">{files.length}</span>}
+        <button className="link" onClick={() => input.current?.click()} title={t("attach.addTitle")}>
+          {t("attach.add")}
+        </button>
+      </h4>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          onAdd([...(e.target.files ?? [])]);
+          e.target.value = "";
+        }}
+      />
+      {error && <div className="error-box">{error}</div>}
+      {files.length === 0 ? (
+        <div className="attach-empty muted">{t("attach.empty")}</div>
+      ) : (
+        <>
+          <ul className="attachments">
+            {files.map((f, i) => (
+              <li key={i} className="attachment">
+                <span className="attach-icon">📄</span>
+                <span className="attach-name">{f.name || t("attach.pasted")}</span>
+                <span className="attach-size muted">{formatSize(f.size)}</span>
+                <button className="icon-btn" onClick={() => onRemove(f)} title={t("attach.remove")}>
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">{t("cardModal.attachWhenSaved")}</p>
+        </>
+      )}
+    </>
   );
 }
 
