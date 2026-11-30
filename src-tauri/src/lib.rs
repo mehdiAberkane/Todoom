@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -87,7 +87,7 @@ struct AppState {
     watcher: Mutex<Option<Debouncer<RecommendedWatcher>>>,
     files: FileCache,
     /// Files being read by a background reader, possibly started by an earlier load.
-    reading: Arc<Mutex<HashSet<PathBuf>>>,
+    reading: Arc<Reading>,
     /// The last folder picked in the folder dialog (pick_data_dir): with the Drive
     /// folder found and the current one, the only folders set_data_dir accepts.
     picked_dir: Mutex<Option<String>>,

@@ -167,6 +167,15 @@ pub(crate) fn allowed(rel: &str, access: Access) -> bool {
 
 pub(crate) type FileCache = Arc<Mutex<HashMap<PathBuf, CachedFile>>>;
 
+/// The files background readers are working on, possibly started by an earlier
+/// load. `done` is notified each time one is finished, so a load waiting for its
+/// files wakes up as soon as the last one is in the cache (TOD-95).
+#[derive(Default)]
+pub(crate) struct Reading {
+    pub(crate) busy: Mutex<HashSet<PathBuf>>,
+    pub(crate) done: Condvar,
+}
+
 /// A data file found in the folder, before it is read.
 #[derive(Clone)]
 pub(crate) struct Listed {
@@ -315,7 +324,7 @@ pub(crate) fn is_fresh(l: &Listed, cache: &HashMap<PathBuf, CachedFile>) -> bool
 pub(crate) fn load_files(
     root: &Path,
     cache: &FileCache,
-    reading: &Arc<Mutex<HashSet<PathBuf>>>,
+    reading: &Arc<Reading>,
     deadline: Duration,
     read: fn(&Path) -> std::io::Result<String>,
 ) -> Loaded {
@@ -354,7 +363,7 @@ pub(crate) fn load_files(
     };
     // Files an earlier load is still reading aren't read twice: their reader will fill the cache.
     let queue: Vec<Listed> = {
-        let mut busy = reading.lock().unwrap();
+        let mut busy = reading.busy.lock().unwrap();
         todo.iter()
             .filter(|l| busy.insert(l.path.clone()))
             .cloned()
@@ -382,24 +391,33 @@ pub(crate) fn load_files(
                     }
                     Err(e) => log::warn!("lecture impossible de {} : {e}", l.rel),
                 }
-                reading.lock().unwrap().remove(&l.path);
+                // Removed after the cache is filled, and under the lock the waiting load
+                // checks both with: it cannot miss this notification.
+                reading.busy.lock().unwrap().remove(&l.path);
+                reading.done.notify_all();
             }
         });
     }
     // Waits for the files to read, until the deadline, or until no reader works on them any more.
-    while !todo.is_empty() {
-        let missing = {
-            let cached = cache.lock().unwrap();
-            todo.iter().filter(|l| !is_fresh(l, &cached)).count()
-        };
-        let busy = {
-            let reading = reading.lock().unwrap();
-            todo.iter().any(|l| reading.contains(&l.path))
-        };
-        if missing == 0 || !busy || started.elapsed() >= deadline {
-            break;
+    // Woken by each reader that finishes, not on a timer: no delay after the last file.
+    if !todo.is_empty() {
+        let mut busy = reading.busy.lock().unwrap();
+        loop {
+            let missing = {
+                let cached = cache.lock().unwrap();
+                todo.iter().filter(|l| !is_fresh(l, &cached)).count()
+            };
+            let working = todo.iter().any(|l| busy.contains(&l.path));
+            let elapsed = started.elapsed();
+            if missing == 0 || !working || elapsed >= deadline {
+                break;
+            }
+            busy = reading
+                .done
+                .wait_timeout(busy, deadline - elapsed)
+                .unwrap()
+                .0;
         }
-        thread::sleep(Duration::from_millis(40));
     }
 
     let cached = cache.lock().unwrap();
@@ -802,6 +820,36 @@ mod tests {
     }
 
     #[test]
+    fn the_load_answers_as_soon_as_the_last_file_is_read() {
+        // Each read takes 10 ms: waiting by steps of 40 ms (before TOD-95) answered after 40 ms at least.
+        fn read_10ms(path: &Path) -> std::io::Result<String> {
+            thread::sleep(Duration::from_millis(10));
+            read_file(path)
+        }
+        let root = std::env::temp_dir().join(format!("todoom-wake-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), "board").unwrap();
+        fs::write(root.join("boards/b1/cards/c.json"), "card").unwrap();
+        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+        // The fastest of five loads, each reading both files again: other tests may slow one down.
+        let mut fastest = Duration::MAX;
+        for _ in 0..5 {
+            cache.lock().unwrap().clear();
+            let started = Instant::now();
+            let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), read_10ms);
+            fastest = fastest.min(started.elapsed());
+            assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
+            assert_eq!(loaded.files.len(), 2);
+        }
+        assert!(
+            fastest < Duration::from_millis(38),
+            "answered after {fastest:?}"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_cache_emptied_during_a_load_does_not_break_the_count() {
         // As in the app: the counts are only computed when the summary is logged.
         log::set_max_level(log::LevelFilter::Info);
@@ -813,7 +861,7 @@ mod tests {
         for i in 0..5 {
             fs::write(cards.join(format!("c{i}.json")), "card").unwrap();
         }
-        let (cache, reading): (FileCache, Arc<Mutex<HashSet<PathBuf>>>) = Default::default();
+        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
         let deadline = Duration::from_millis(300);
         assert_eq!(
             load_files(&root, &cache, &reading, deadline, slow_read)
@@ -894,7 +942,7 @@ mod tests {
         }
         fs::write(cards.join("slow1.json"), "s1").unwrap();
         fs::write(cards.join("slow2.json"), "s2").unwrap();
-        let (cache, reading): (FileCache, Arc<Mutex<HashSet<PathBuf>>>) = Default::default();
+        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
 
         // The slow files take 600 ms each; the load answers after 150 ms with everything else.
         let started = Instant::now();
