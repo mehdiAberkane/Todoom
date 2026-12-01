@@ -326,6 +326,7 @@ textarea { resize: vertical; }
 .pr-releaseStarted { --tint: #f59e0b; }
 .pr-releasePublished { --tint: #22c55e; }
 .pr-releaseFailed { --tint: #ef4444; }
+.pr-mainFailed { --tint: #ef4444; }
 .pr-more { --tint: #64748b; display: flex; align-items: center; gap: 8px; cursor: default; color: #c9cfdf; }
 .pr-more span { flex: 1; }
 .pr-notice-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }

@@ -43,6 +43,22 @@ export interface Release {
   updatedAt: string;
 }
 
+/**
+ * The CI of the default branch's latest commit: what runs there once a pull/merge
+ * request is merged. It can fail where the PR was green (a new advisory, a cancelled
+ * runner). TOD-110.
+ */
+export interface BranchCi {
+  branch: string;
+  /** The commit, short. */
+  commit: string;
+  state: "running" | "success" | "failure";
+  /** The failed run, else the one under way, else the first one; the pipeline on GitLab. */
+  url: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
 /** Merged ones, and a finished release, are shown for a day. */
 export const MERGED_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -131,6 +147,8 @@ export interface ReviewSets {
   closed: Review[];
   /** Null when the latest tag set nothing off (or there is no tag). */
   release: Release | null;
+  /** Null when nothing ran on the default branch's latest commit, or it wasn't read. */
+  main: BranchCi | null;
 }
 
 /** The open and merged lists of a GraphQL answer ({ data: { <root>: { open, merged, tags, releases } } }). */
@@ -167,22 +185,71 @@ export function githubRelease(found: any): Release | null {
   const name = str(tag?.name);
   // A lightweight tag points at the commit, an annotated one at a tag object first.
   const commit = tag?.target?.checkSuites ? tag.target : tag?.target?.target;
+  const runs = runsOn(commit, name);
+  if (!runs) return null;
+  return {
+    tag: name,
+    state: runs.state,
+    url: (runs.state === "success" && releasePage(found.releases, name, (r) => r.url)) || runs.url,
+    startedAt: runs.startedAt,
+    updatedAt: runs.updatedAt,
+  };
+}
+
+/**
+ * The workflows a commit started on `ref` (a tag or a branch: its check suites carry
+ * that name), as one state: one failed, failure; one still going, running; else
+ * success. Null when none ran there. Suites without a workflow run (an app's, or a
+ * workflow that wasn't triggered) don't count.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+function runsOn(commit: any, ref: string): { state: BranchCi["state"]; url: string; startedAt: string; updatedAt: string } | null {
   const suites: unknown = commit?.checkSuites?.nodes;
-  if (!name || !Array.isArray(suites)) return null;
+  if (!ref || !Array.isArray(suites)) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
-  const runs: any[] = suites.filter((s: any) => s?.branch?.name === name && str(s?.workflowRun?.url));
+  const runs: any[] = suites.filter((s: any) => s?.branch?.name === ref && str(s?.workflowRun?.url));
   if (!runs.length) return null;
   const states = runs.map((s) => (s.status === "COMPLETED" ? str(s.conclusion).toUpperCase() : "RUNNING"));
   const failed = states.findIndex((s) => FAILED.includes(s));
   const going = states.indexOf("RUNNING");
-  const state: Release["state"] = failed >= 0 ? "failure" : going >= 0 ? "running" : "success";
-  const run = str(runs[failed >= 0 ? failed : going >= 0 ? going : 0].workflowRun.url);
   return {
-    tag: name,
-    state,
-    url: (state === "success" && releasePage(found.releases, name, (r) => r.url)) || run,
+    state: failed >= 0 ? "failure" : going >= 0 ? "running" : "success",
+    url: str(runs[failed >= 0 ? failed : going >= 0 ? going : 0].workflowRun.url),
     startedAt: runs.map((s) => str(s.workflowRun.createdAt)).sort()[0],
     updatedAt: runs.map((s) => str(s.workflowRun.updatedAt)).sort().pop()!,
+  };
+}
+
+/** GitHub: the workflows the default branch's latest commit started on it (TOD-110). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+export function githubBranchCi(found: any): BranchCi | null {
+  const branch = str(found?.main?.name);
+  const commit = found?.main?.target;
+  const runs = runsOn(commit, branch);
+  return runs && { branch, commit: str(commit?.oid).slice(0, 7), ...runs };
+}
+
+/**
+ * GitLab: the latest pipeline of the default branch, among the latest branch pipelines
+ * (TOD-110). A canceled or skipped one tells nothing.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+export function gitlabBranchCi(found: any, host: string): BranchCi | null {
+  const branch = str(found?.repository?.rootRef);
+  const nodes: unknown = found?.branches?.nodes;
+  if (!branch || !Array.isArray(nodes)) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
+  const p: any = nodes.find((n: any) => n?.ref === branch);
+  const ci = ciOfPipeline(p?.status);
+  if (!p || ci === "none") return null;
+  const path = str(p.path);
+  return {
+    branch,
+    commit: str(p.sha).slice(0, 7),
+    state: ci,
+    url: path.startsWith("/") ? `https://${host}${path}` : "",
+    startedAt: str(p.createdAt),
+    updatedAt: str(p.updatedAt),
   };
 }
 
@@ -239,13 +306,13 @@ function gitlabReview(m: any): Review {
 /** gh api graphql: repository.open / merged / tags / releases (see GITHUB_QUERY in Rust). */
 export function githubReviews(output: string): ReviewSets {
   const sets = graphqlSets(output, "repository");
-  return { open: sets.open.map(githubReview), merged: sets.merged.map(githubReview), closed: sets.closed.map(githubReview), release: githubRelease(sets.found) };
+  return { open: sets.open.map(githubReview), merged: sets.merged.map(githubReview), closed: sets.closed.map(githubReview), release: githubRelease(sets.found), main: githubBranchCi(sets.found) };
 }
 
 /** glab api graphql: project.open / merged / tags / releases (see GITLAB_QUERY in Rust). */
 export function gitlabReviews(output: string, host = "gitlab.com"): ReviewSets {
   const sets = graphqlSets(output, "project");
-  return { open: sets.open.map(gitlabReview), merged: sets.merged.map(gitlabReview), closed: sets.closed.map(gitlabReview), release: gitlabRelease(sets.found, host) };
+  return { open: sets.open.map(gitlabReview), merged: sets.merged.map(gitlabReview), closed: sets.closed.map(gitlabReview), release: gitlabRelease(sets.found, host), main: gitlabBranchCi(sets.found, host) };
 }
 
 /**
@@ -254,7 +321,7 @@ export function gitlabReviews(output: string, host = "gitlab.com"): ReviewSets {
  */
 export function parseReviews(forge: Forge, output: string, now = Date.now(), host?: string): ReviewSets {
   const sets = forge === "github" ? githubReviews(output) : gitlabReviews(output, host);
-  return { open: sets.open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), merged: recentlyMerged(sets.merged, now), closed: sets.closed, release: sets.release };
+  return { open: sets.open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), merged: recentlyMerged(sets.merged, now), closed: sets.closed, release: sets.release, main: sets.main };
 }
 
 /** A release worth showing: under way, or finished in the last 24 hours. */

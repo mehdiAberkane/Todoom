@@ -4,7 +4,7 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
-import { cardOfReview, parseRepo, parseReviews, repoUrl, reviewError, shownRelease, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { cardOfReview, parseRepo, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
 import { formatDateTime } from "../lib/utils";
 
 const REFRESH_MS = 60_000;
@@ -26,6 +26,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [merged, setMerged] = useState<Review[]>([]);
   const [release, setRelease] = useState<Release | null>(null);
+  const [main, setMain] = useState<BranchCi | null>(null);
   const [error, setError] = useState<ReviewError | null>(null);
   const [loading, setLoading] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
       setReviews(sets.open);
       setMerged(sets.merged);
       setRelease(sets.release);
+      setMain(sets.main);
       setError(null);
     } catch (e) {
       setError(reviewError(e));
@@ -56,6 +58,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
     setReviews(null);
     setMerged([]);
     setRelease(null);
+    setMain(null);
     setError(null);
     if (!key) return;
     refresh();
@@ -115,6 +118,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
             error && <ReviewErrorText error={error} />
           )}
           {!error && <ReleaseLine release={shownRelease(release)} />}
+          {!error && <BranchCiLine ci={main} />}
           {reviews && reviews.length === 0 && !error && <p className="muted reviews-empty">{t("reviews.none")}</p>}
           {reviews && reviews.length > 0 && (
             <ul className="reviews-list">
@@ -150,6 +154,20 @@ export function ReleaseLine({ release }: { release: Release | null }) {
       <span className={`ci ci-${release.state}`}>{CI_ICON[release.state]}</span>
       <span className="release-text">{t(`reviews.release.${release.state}`, { tag: release.tag })}</span>
       <span className="muted">{release.state === "running" ? t("reviews.release.since", { date: formatDateTime(release.startedAt) }) : formatDateTime(release.updatedAt)}</span>
+    </button>
+  );
+}
+
+/** « ✕ CI of main failed · c07a0d2 · 11:02 »: the default branch's CI after a merge (TOD-110). */
+export function BranchCiLine({ ci }: { ci: BranchCi | null }) {
+  if (!ci) return null;
+  return (
+    <button className={`release-line release-${ci.state}`} onClick={() => openExternal(ci.url)} title={t("reviews.main.open")}>
+      <span className={`ci ci-${ci.state}`}>{CI_ICON[ci.state]}</span>
+      <span className="release-text">{t(`reviews.main.${ci.state}`, { branch: ci.branch })}</span>
+      <span className="muted">
+        {ci.commit} · {ci.state === "running" ? t("reviews.release.since", { date: formatDateTime(ci.startedAt) }) : formatDateTime(ci.updatedAt)}
+      </span>
     </button>
   );
 }

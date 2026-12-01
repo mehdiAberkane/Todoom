@@ -3,7 +3,7 @@
 // one merged. The last state seen is kept per repository on this computer.
 
 import type { AppSettings, Board, Card, Column } from "../types";
-import { cardOfReview, hostAllowed, parseRepo, repoKey, sameUrl, type Release, type Repo, type Review } from "./reviews";
+import { cardOfReview, hostAllowed, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
 import { isDoneName } from "./links";
 import { isReviewName } from "./sorting";
 import { refOf } from "./shortid";
@@ -21,9 +21,15 @@ export interface Seen {
   merged: string[];
   /** The latest tag's release and its state; absent when not looked at yet (before TOD-78). */
   release?: { tag: string; state: Release["state"] } | null;
+  /** The default branch's latest commit and its CI; absent when not looked at yet (before TOD-110). */
+  main?: { commit: string; state: BranchCi["state"] } | null;
 }
 
-export type PrEvent = { kind: PrEventKind; review: Review } | { kind: ReleaseEventKind; release: Release };
+export type PrEvent =
+  | { kind: PrEventKind; review: Review }
+  | { kind: ReleaseEventKind; release: Release }
+  /** The CI of the default branch failed after a merge (TOD-110). */
+  | { kind: "mainFailed"; ci: BranchCi };
 
 export interface ReviewNotifySettings {
   enabled: boolean;
@@ -37,7 +43,7 @@ export interface ReviewNotifySettings {
 
 /** The setting that lets an event through. */
 const settingOf = (kind: PrEvent["kind"]): Exclude<keyof ReviewNotifySettings, "enabled"> =>
-  kind === "releasePublished" || kind === "releaseFailed" ? "releaseFinished" : kind;
+  kind === "releasePublished" || kind === "releaseFailed" ? "releaseFinished" : kind === "mainFailed" ? "ciFailed" : kind;
 
 /** A look every 2 minutes while something can happen soon. */
 export const PR_WATCH_FAST_MS = 2 * 60_000;
@@ -55,9 +61,9 @@ export const BACK_LOOK_AFTER_MS = 30_000;
  * or only robots' (they only report a red CI): slowly. A slower look only delays a
  * notice: what changed is found by comparing with what was seen, never missed.
  */
-export function nextLookDelay(open: Review[], awaySince: number | null, now: number, releaseRunning = false): number {
-  // A release being built: its end is what the popup is for, as a CI's failure.
-  if (releaseRunning || open.some((r) => r.ci === "running")) return PR_WATCH_FAST_MS;
+export function nextLookDelay(open: Review[], awaySince: number | null, now: number, building = false): number {
+  // A release being built, or the default branch's CI running: their end is what the popup is for, as a CI's failure.
+  if (building || open.some((r) => r.ci === "running")) return PR_WATCH_FAST_MS;
   if (awaySince !== null && now - awaySince >= AWAY_LONG_MS) return PR_WATCH_SLOW_MS;
   return open.some((r) => !isBot(r)) ? PR_WATCH_FAST_MS : PR_WATCH_SLOW_MS;
 }
@@ -83,15 +89,22 @@ export const isBot = (review: Review) => review.bot === true || /bot\]?$|^(depen
  * (nothing seen yet) reports nothing: it only records the state. Robots only
  * report a CI going red.
  */
-export function reviewEvents(prev: Seen | undefined, open: Review[], merged: Review[], release: Release | null = null): { events: PrEvent[]; next: Seen } {
+export function reviewEvents(
+  prev: Seen | undefined,
+  open: Review[],
+  merged: Review[],
+  release: Release | null = null,
+  main: BranchCi | null = null,
+): { events: PrEvent[]; next: Seen } {
   const next: Seen = {
     open: Object.fromEntries(open.map((r) => [r.url, { ci: r.ci }])),
     // Kept while GitHub/GitLab still list them as recent, so none is reported twice.
     merged: [...new Set([...merged.map((r) => r.url), ...(prev?.merged ?? []).filter((u) => merged.some((r) => r.url === u))])],
     release: release && { tag: release.tag, state: release.state },
+    main: main && { commit: main.commit, state: main.state },
   };
   if (!prev) return { events: [], next };
-  const events: PrEvent[] = releaseEvents(prev, release);
+  const events: PrEvent[] = [...releaseEvents(prev, release), ...mainEvents(prev, main)];
   for (const r of open) {
     const before = prev.open[r.url];
     if (!before) {
@@ -120,6 +133,17 @@ function releaseEvents(prev: Seen, release: Release | null): PrEvent[] {
   if (release.state === "running") return [{ kind: "releaseStarted", release }];
   // Ended: after running, as a new tag seen only once done, or re-run after a failure.
   return [{ kind: release.state === "success" ? "releasePublished" : "releaseFailed", release }];
+}
+
+/**
+ * The default branch's CI: a failure is reported once per commit, whether it was seen
+ * running first or failed between two looks. Success is the normal case: nothing.
+ * Nothing either when it was never looked at before (the first look after TOD-110).
+ */
+function mainEvents(prev: Seen, main: BranchCi | null): PrEvent[] {
+  if (!main || main.state !== "failure" || prev.main === undefined) return [];
+  const before = prev.main && prev.main.commit === main.commit ? prev.main.state : null;
+  return before === "failure" ? [] : [{ kind: "mainFailed", ci: main }];
 }
 
 /** The events the settings let through. */
@@ -155,6 +179,8 @@ export type NoticeEvent = PrEvent & { repo: Repo; board: Board; cards: Card[]; m
 export function noticesOf(events: NoticeEvent[], stamp: string): PrNotice[] {
   const shown = events.slice(0, events.length > MAX_POPUPS ? MAX_POPUPS - 1 : MAX_POPUPS);
   const notices: PrNotice[] = shown.map((e, i) => {
+    // The default branch's CI: the branch and its commit in place of a number.
+    if ("ci" in e) return { id: `${stamp}-${i}`, kind: e.kind, repo: e.repo.path, number: `${e.ci.branch} ${e.ci.commit}`, title: "", author: "", url: e.ci.url, card: null };
     // A release: its tag in place of a number, nobody's, no card.
     if (!("review" in e)) return { id: `${stamp}-${i}`, kind: e.kind, repo: e.repo.path, number: e.release.tag, title: "", author: "", url: e.release.url, card: null };
     const card = cardOfReview(e.review, e.cards);

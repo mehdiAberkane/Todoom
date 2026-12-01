@@ -23,6 +23,7 @@ const DEMO: PrNotice[] = [
   { id: "7", kind: "merged", repo: "mehdiAberkane/Todoom", number: "#62", title: "Carte déplacée quand sa PR/MR est fusionnée", author: "mehdiAberkane", url: "https://github.com/mehdiAberkane/Todoom/pull/62", card: "TOD-69", merge: { outcome: "held", column: "A verifier", columnId: "c", boardId: "b", cardId: "y", heldBy: "PC-Main · Claude (todoom-dev)" } },
   { id: "5", kind: "releaseStarted", repo: "mehdiAberkane/Todoom", number: "v0.16.2", title: "", author: "", url: "https://github.com/mehdiAberkane/Todoom/actions", card: null },
   { id: "6", kind: "releasePublished", repo: "mehdiAberkane/Todoom", number: "v0.16.1", title: "", author: "", url: "https://github.com/mehdiAberkane/Todoom/releases/tag/v0.16.1", card: null },
+  { id: "8", kind: "mainFailed", repo: "mehdiAberkane/Todoom", number: "main c07a0d2", title: "", author: "", url: "https://github.com/mehdiAberkane/Todoom/actions", card: null },
   { id: "4", kind: "more", repo: "", number: "", title: "", author: "", url: "", card: null, count: 2 },
 ];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
-import type { Release, Repo, Review } from "./reviews";
+import type { BranchCi, Release, Repo, Review } from "./reviews";
 import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
@@ -15,14 +15,15 @@ const pr = (number: number, patch: Partial<Review> = {}): Review => ({
   ...patch,
 });
 const seen = (open: Review[], merged: string[] = []): Seen => ({ open: Object.fromEntries(open.map((r) => [r.url, { ci: r.ci }])), merged });
-const kinds = (r: ReturnType<typeof reviewEvents>) => r.events.map((e) => `${e.kind} ${"review" in e ? e.review.number : e.release.tag}`);
+const kinds = (r: ReturnType<typeof reviewEvents>) => r.events.map((e) => `${e.kind} ${"review" in e ? e.review.number : "ci" in e ? e.ci.commit : e.release.tag}`);
+const mainCi = (commit: string, state: BranchCi["state"]): BranchCi => ({ branch: "main", commit, state, url: `https://github.com/o/r/actions/runs/${commit}`, startedAt: "2026-12-01T09:40:00Z", updatedAt: "2026-12-01T09:50:00Z" });
 const release = (tag: string, state: Release["state"]): Release => ({ tag, state, url: `https://github.com/o/r/actions/runs/${tag}`, startedAt: "2026-11-26T17:09:58Z", updatedAt: "2026-11-26T17:20:00Z" });
 
 describe("what changed since the last look", () => {
   it("reports nothing at the first look, only records the state", () => {
     const r = reviewEvents(undefined, [pr(1, { ci: "failure" })], [pr(9, { mergedAt: "2026-11-22T09:00:00Z" })]);
     expect(r.events).toEqual([]);
-    expect(r.next).toEqual({ open: { [pr(1).url]: { ci: "failure" } }, merged: [pr(9).url], release: null });
+    expect(r.next).toEqual({ open: { [pr(1).url]: { ci: "failure" } }, merged: [pr(9).url], release: null, main: null });
   });
 
   it("follows a release: started, then published or failed, each once (TOD-78)", () => {
@@ -47,6 +48,26 @@ describe("what changed since the last look", () => {
     expect(old.next.release).toEqual({ tag: "v1.2.0", state: "running" });
     // No tag, or a tag that set nothing off: nothing.
     expect(reviewEvents(before, [], [], null).events).toEqual([]);
+  });
+
+  it("reports the main branch's CI failing after a merge, once per commit, never its success (TOD-110)", () => {
+    const start = { ...seen([]), main: { commit: "aaa1111", state: "success" as const } };
+    // Running, then failed: one notice.
+    const running = reviewEvents(start, [], [], null, mainCi("bbb2222", "running"));
+    expect(running.events).toEqual([]);
+    expect(running.next.main).toEqual({ commit: "bbb2222", state: "running" });
+    const failed = reviewEvents(running.next, [], [], null, mainCi("bbb2222", "failure"));
+    expect(kinds(failed)).toEqual(["mainFailed bbb2222"]);
+    // Still failed at the next look: nothing more.
+    expect(reviewEvents(failed.next, [], [], null, mainCi("bbb2222", "failure")).events).toEqual([]);
+    // A new commit that fails too, even between two looks: reported again.
+    expect(kinds(reviewEvents(failed.next, [], [], null, mainCi("ccc3333", "failure")))).toEqual(["mainFailed ccc3333"]);
+    // A success, or a commit fixed: nothing.
+    expect(reviewEvents(failed.next, [], [], null, mainCi("ccc3333", "success")).events).toEqual([]);
+    // Seen before TOD-110 (no main recorded): only recorded, even failed.
+    const old = reviewEvents(seen([]), [], [], null, mainCi("bbb2222", "failure"));
+    expect(old.events).toEqual([]);
+    expect(old.next.main).toEqual({ commit: "bbb2222", state: "failure" });
   });
 
   it("reports a new one, a CI that turns red once, and a merge", () => {
@@ -88,6 +109,16 @@ describe("what is shown", () => {
   it("a release's popup: its tag, its build or release page, no card", () => {
     const [notice] = noticesOf([{ kind: "releaseFailed" as const, release: release("v1.2.0", "failure"), repo, board, cards }], "t");
     expect(notice).toEqual({ id: "t-0", kind: "releaseFailed", repo: "o/r", number: "v1.2.0", title: "", author: "", url: "https://github.com/o/r/actions/runs/v1.2.0", card: null });
+  });
+
+  it("the main branch's popup: the branch and its commit, its run, no card (TOD-110)", () => {
+    const [notice] = noticesOf([{ kind: "mainFailed" as const, ci: mainCi("bbb2222", "failure"), repo, board, cards }], "t");
+    expect(notice).toEqual({ id: "t-0", kind: "mainFailed", repo: "o/r", number: "main bbb2222", title: "", author: "", url: "https://github.com/o/r/actions/runs/bbb2222", card: null });
+    // It goes with « CI failed » in the settings.
+    const s = reviewNotifySettings({} as AppSettings);
+    const event = [{ kind: "mainFailed" as const, ci: mainCi("bbb2222", "failure") }];
+    expect(allowed(event, s)).toHaveLength(1);
+    expect(allowed(event, { ...s, ciFailed: false })).toEqual([]);
   });
 
   it("follows the settings, all on by default", () => {

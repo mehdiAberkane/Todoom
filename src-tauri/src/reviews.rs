@@ -40,27 +40,33 @@ pub(crate) fn is_forge_path(forge: &str, path: &str) -> bool {
 /// One question per repository and per look (one gh or glab launched, not two):
 /// the open ones, the latest merged ones (the interface keeps the last 24 hours),
 /// the latest closed without merging (their cards' merge request becomes closed, TOD-69),
-/// and the release under way: the pipeline of the latest tag, and its release page
-/// (TOD-78). Read by gitlabReviews in reviews.ts.
+/// the release under way: the pipeline of the latest tag, and its release page
+/// (TOD-78), and the CI of the default branch after a merge: its latest pipeline, found
+/// among the latest branch pipelines by the default branch's name (TOD-110). Read by
+/// gitlabReviews in reviews.ts.
 pub(crate) const GITLAB_QUERY: &str = "query($path: ID!) { project(fullPath: $path) { \
 open: mergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ...M } } \
 merged: mergeRequests(state: merged, first: 20, sort: MERGED_AT_DESC) { nodes { ...M } } \
 closed: mergeRequests(state: closed, first: 10, sort: UPDATED_DESC) { nodes { ...M } } \
 tags: pipelines(scope: TAGS, first: 1) { nodes { ref status path createdAt updatedAt } } \
-releases(first: 1, sort: RELEASED_AT_DESC) { nodes { tagName links { selfUrl } } } } } \
+releases(first: 1, sort: RELEASED_AT_DESC) { nodes { tagName links { selfUrl } } } \
+repository { rootRef } \
+branches: pipelines(scope: BRANCHES, first: 30) { nodes { ref sha status path createdAt updatedAt } } } } \
 fragment M on MergeRequest { iid title webUrl draft sourceBranch updatedAt mergedAt author { username } headPipeline { status } }";
 
 /// The same for GitHub, with each check of the last commit (the CI state is worked
 /// out as before, in ciOfChecks), and the release under way: the workflows the latest
-/// tag started (their check suites carry the tag's name), and its release page (TOD-78).
-/// Read by githubReviews in reviews.ts.
+/// tag started (their check suites carry the tag's name), and its release page (TOD-78),
+/// and the CI of the default branch after a merge: the workflows its latest commit
+/// started on it (TOD-110). Read by githubReviews in reviews.ts.
 pub(crate) const GITHUB_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
 open: pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
 merged: pullRequests(states: MERGED, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
 closed: pullRequests(states: CLOSED, first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
 tags: refs(refPrefix: \"refs/tags/\", first: 1, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes { name \
 target { ... on Commit { ...R } ... on Tag { target { ... on Commit { ...R } } } } } } \
-releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url } } } } \
+releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url } } \
+main: defaultBranchRef { name target { ... on Commit { oid ...R } } } } } \
 fragment R on Commit { checkSuites(first: 30) { nodes { status conclusion branch { name } \
 workflowRun { url createdAt updatedAt } } } } \
 fragment P on PullRequest { number title url isDraft headRefName updatedAt mergedAt author { __typename login } \
@@ -369,6 +375,8 @@ mod tests {
         // One launch brings both lists.
         let query = args.iter().find(|a| a.starts_with("query=")).unwrap();
         assert!(query.contains("states: OPEN") && query.contains("states: MERGED"));
+        // The default branch's CI after a merge (TOD-110), in the same question.
+        assert!(query.contains("main: defaultBranchRef"));
         assert!(!query.contains("Todoom"), "the repository is a variable");
         let (tool, args) = review_args("gitlab", "gitlab.example.com", "g/sub/project").unwrap();
         assert_eq!(tool, "glab");
@@ -376,6 +384,7 @@ mod tests {
         assert!(args.contains(&"gitlab.example.com".to_string()));
         let query = args.iter().find(|a| a.starts_with("query=")).unwrap();
         assert!(query.contains("state: opened") && query.contains("state: merged"));
+        assert!(query.contains("rootRef") && query.contains("branches: pipelines(scope: BRANCHES"));
         for (forge, host, path) in [
             ("github", "github.com", "a/b/c"),
             ("github", "github.com", "../b"),
