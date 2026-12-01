@@ -261,15 +261,6 @@ fn revision_of(
     format!("{:016x}", h.finish())
 }
 
-/// The load the page gets: only the heartbeats when nothing else changed since `since`.
-pub(crate) fn since_revision(mut loaded: Loaded, since: Option<&str>) -> Loaded {
-    if since == Some(loaded.revision.as_str()) {
-        loaded.files.retain(|f| is_heartbeat(&f.path));
-        loaded.unchanged = true;
-    }
-    loaded
-}
-
 /// A load answers with what it has after this long, instead of waiting for the slowest file.
 pub(crate) const LOAD_DEADLINE: Duration = Duration::from_secs(15);
 /// Files read at once: Google Drive downloads "online only" files one per read.
@@ -321,12 +312,29 @@ pub(crate) fn is_fresh(l: &Listed, cache: &HashMap<PathBuf, CachedFile>) -> bool
 /// threads; after `deadline` the load answers with what it has, and the files
 /// still being read are listed as pending. Those threads go on and fill the
 /// cache, so the next load finds them ready.
+// The app loads with load_files_since; this is the full load the tests ask for.
+#[cfg(test)]
 pub(crate) fn load_files(
     root: &Path,
     cache: &FileCache,
     reading: &Arc<Reading>,
     deadline: Duration,
     read: fn(&Path) -> std::io::Result<String>,
+) -> Loaded {
+    load_files_since(root, cache, reading, deadline, read, None)
+}
+
+/// As load_files, for a page that has the data of revision `since`: when nothing
+/// but heartbeats changed since, only the heartbeats are sent (`unchanged`), and
+/// only they are copied out of the cache (TOD-91: the other files' content was
+/// copied, then thrown away, at every load where nothing had changed).
+pub(crate) fn load_files_since(
+    root: &Path,
+    cache: &FileCache,
+    reading: &Arc<Reading>,
+    deadline: Duration,
+    read: fn(&Path) -> std::io::Result<String>,
+    since: Option<&str>,
 ) -> Loaded {
     let started = Instant::now();
     let mut listed = Vec::new();
@@ -424,17 +432,23 @@ pub(crate) fn load_files(
     // Counted on `todo` itself: the cache may have been emptied meanwhile (another
     // folder, a snapshot restored), so more files can be pending than were to read.
     let read_now = todo.iter().filter(|l| is_fresh(l, &cached)).count();
+    let revision = revision_of(root, &listed, &too_big, &cached);
+    let unchanged = since == Some(revision.as_str());
     let (mut files, mut pending) = (Vec::new(), Vec::new());
     for l in &listed {
         match cached.get(&l.path) {
-            Some(c) if is_fresh(l, &cached) => files.push(FileEntry {
-                path: l.rel.clone(),
-                content: c.content.clone(),
-            }),
+            Some(c) if is_fresh(l, &cached) => {
+                // Unchanged: the page keeps what it has, only the heartbeats go.
+                if !unchanged || is_heartbeat(&l.rel) {
+                    files.push(FileEntry {
+                        path: l.rel.clone(),
+                        content: c.content.clone(),
+                    });
+                }
+            }
             _ => pending.push(l.rel.clone()),
         }
     }
-    let revision = revision_of(root, &listed, &too_big, &cached);
     let ms = started.elapsed().as_millis();
     if todo.is_empty() {
         log::debug!(
@@ -468,7 +482,7 @@ pub(crate) fn load_files(
         too_big,
         pending,
         revision,
-        unchanged: false,
+        unchanged,
     }
 }
 
@@ -481,14 +495,14 @@ pub(crate) async fn load_all(app: AppHandle, since: Option<String>) -> Result<Lo
     blocking(app, move |app| {
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
-        let loaded = load_files(
+        Ok(load_files_since(
             &root,
             &state.files,
             &state.reading,
             LOAD_DEADLINE,
             read_file,
-        );
-        Ok(since_revision(loaded, since.as_deref()))
+            since.as_deref(),
+        ))
     })
     .await
 }
@@ -676,12 +690,17 @@ mod tests {
     }
 
     fn load_rev(root: &Path, cache: &FileCache) -> Loaded {
-        load_files(
+        load_since(root, cache, None)
+    }
+
+    fn load_since(root: &Path, cache: &FileCache, since: Option<&str>) -> Loaded {
+        load_files_since(
             root,
             cache,
             &Default::default(),
             Duration::from_secs(5),
             read_file,
+            since,
         )
     }
 
@@ -782,14 +801,14 @@ mod tests {
         let cache: FileCache = Default::default();
         let rev = load_rev(&root, &cache).revision;
 
-        let full = since_revision(load_rev(&root, &cache), None);
+        let full = load_since(&root, &cache, None);
         assert!(!full.unchanged);
         assert_eq!(full.files.len(), 3);
-        let other = since_revision(load_rev(&root, &cache), Some("0000"));
+        let other = load_since(&root, &cache, Some("0000"));
         assert!(!other.unchanged);
         assert_eq!(other.files.len(), 3);
 
-        let same = since_revision(load_rev(&root, &cache), Some(&rev));
+        let same = load_since(&root, &cache, Some(&rev));
         assert!(same.unchanged);
         assert_eq!(same.revision, rev);
         let mut paths: Vec<&str> = same.files.iter().map(|f| f.path.as_str()).collect();
@@ -798,6 +817,43 @@ mod tests {
             paths,
             [".presence/PC.json", "boards/b1/agents/PC-agent.json"]
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn at_the_same_revision_a_file_still_pending_is_still_said_pending() {
+        // TOD-91: an unchanged load copies only the heartbeats, and still lists the
+        // files Drive hasn't given yet, as the full load did.
+        fn late(path: &Path) -> std::io::Result<String> {
+            if path.ends_with("late.json") {
+                return Err(std::io::Error::other("pas encore là"));
+            }
+            read_file(path)
+        }
+        let root = std::env::temp_dir().join(format!("todoom-rev-pending-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::create_dir_all(root.join(".presence")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        fs::write(root.join("boards/b1/cards/late.json"), "{}").unwrap();
+        fs::write(root.join(".presence/PC.json"), "{}").unwrap();
+        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+        let deadline = Duration::from_secs(5);
+        let first = load_files_since(&root, &cache, &reading, deadline, late, None);
+        assert_eq!(first.pending, ["boards/b1/cards/late.json"]);
+        assert_eq!(first.files.len(), 2);
+        let same = load_files_since(
+            &root,
+            &cache,
+            &reading,
+            deadline,
+            late,
+            Some(&first.revision),
+        );
+        assert!(same.unchanged);
+        assert_eq!(same.pending, ["boards/b1/cards/late.json"]);
+        let paths: Vec<&str> = same.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, [".presence/PC.json"]);
         let _ = fs::remove_dir_all(&root);
     }
 
