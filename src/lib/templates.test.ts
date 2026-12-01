@@ -59,6 +59,27 @@ describe("board templates", () => {
     expect(defaultTemplate("kanban", [source])).toBe("dev");
   });
 
+  it("sets up a simple board: three columns, only Done collapsed, in the app's language", () => {
+    const folded = () => boardSetup("simple", []).columns.map((c) => [c.name, !!c.collapsed]);
+    expect(folded()).toEqual([
+      ["À faire", false],
+      ["En cours", false],
+      ["Terminé", true],
+    ]);
+    setLang("en");
+    try {
+      expect(folded()).toEqual([
+        ["To do", false],
+        ["In progress", false],
+        ["Done", true],
+      ]);
+    } finally {
+      setLang("fr");
+    }
+    // The flag goes through to the new board.
+    expect(fromSetup(boardSetup("simple", [])).columns.map((c) => !!c.collapsed)).toEqual([false, false, true]);
+  });
+
   it("falls back to the simple set-up", () => {
     expect(boardSetup("copy:gone", []).columns.map((c) => c.name)).toEqual(["À faire", "En cours", "Terminé"]);
   });

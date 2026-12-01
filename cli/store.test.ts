@@ -372,6 +372,13 @@ describe("a new board", () => {
   it("copies the set-up of a board, or takes the simple one", () => {
     expect(store.createBoard("Copie", { template: "todoom" }).columns).toEqual(["À faire", "En cours", "A verifier"]);
     expect(store.createBoard("Courses", { template: "simple" }).columns).toEqual(["À faire", "En cours", "Terminé"]);
+    // Done is folded in a simple board, as in the app; a copy keeps the folding of its model.
+    expect(store.columns("Courses").columns.map((c) => [c.name, c.collapsed])).toEqual([
+      ["À faire", false],
+      ["En cours", false],
+      ["Terminé", true],
+    ]);
+    expect(store.columns("Copie").columns.every((c) => !c.collapsed)).toBe(true);
   });
 
   it("refuses an existing name, an empty one, or an address that isn't a repository", () => {
