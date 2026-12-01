@@ -125,6 +125,12 @@ dans `update_board` règle la couleur des cartes par priorité ; `update_board` 
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
 l'import et les instantanés sont refusés (ils valent pour tout le dossier).
 
+**Un paramètre inconnu est refusé**, jamais ignoré : l'appel échoue sans rien écrire, et l'erreur nomme le
+paramètre, celui qui était sans doute voulu, et ceux que l'outil prend. Exemple : `labels` dans `update_card`
+donne « did you mean addLabels? », `column` y donne « use move_card ». Le schéma publié aux clients le dit
+aussi (`additionalProperties: false`). Un client qui envoyait un champ en trop, ignoré jusqu'ici, reçoit
+donc maintenant une erreur : il suffit de retirer ce champ ou de le renommer.
+
 Pour Claude Code, une fois pour toutes sur chaque PC :
 
 ```
