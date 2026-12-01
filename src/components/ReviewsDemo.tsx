@@ -2,9 +2,11 @@ import { useState } from "react";
 import type { Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "../lib/reviews";
 import { BranchCiLine, ReleaseLine, ReviewItem } from "./ReviewsPanel";
+import { MyWork } from "./MyWork";
+import { DEFAULT_SETTINGS } from "../lib/store";
 
 // Under `vite dev` in a browser, ?reviews-demo shows the PR/MR panel's lines in every state
-// (TOD-117), in either theme and density, to look at their colours.
+// (TOD-117) and « Mon travail »'s project tiles (TOD-119), in either theme and density.
 
 const at = "2026-12-01T14:02:00.000Z";
 const repo: Repo = { forge: "github", host: "github.com", path: "mehdiAberkane/Todoom" };
@@ -46,6 +48,21 @@ const MAIN: BranchCi[] = (["failure", "running", "success"] as const).map((state
   updatedAt: at,
 }));
 
+// « Mon travail »: three projects, each with its open PR/MR and release.
+const project = (id: string, name: string, key: string) =>
+  ({ ...board, id, name, key, repo: `https://github.com/mehdiAberkane/${name}`, columns: [{ id: `${id}-todo`, name: "À faire" }] }) as Board;
+const PROJECTS = [project("p1", "Todoom", "TOD"), project("p2", "Ongaku", "ONG"), project("p3", "Kanade", "KAN")];
+const PROJECT_REVIEWS: Record<string, Review[]> = {
+  "github:github.com/mehdiaberkane/todoom": [OPEN[0], OPEN[1], OPEN[2], OPEN[3]],
+  "github:github.com/mehdiaberkane/ongaku": [OPEN[2], OPEN[3]],
+  "github:github.com/mehdiaberkane/kanade": [],
+};
+const PROJECT_RELEASES: Record<string, Release | null> = {
+  "github:github.com/mehdiaberkane/todoom": RELEASES[1],
+  "github:github.com/mehdiaberkane/ongaku": RELEASES[0],
+  "github:github.com/mehdiaberkane/kanade": RELEASES[2],
+};
+
 export function ReviewsDemo() {
   const root = document.documentElement;
   const [theme, setTheme] = useState(root.dataset.theme === "light" ? "light" : "dark");
@@ -57,7 +74,7 @@ export function ReviewsDemo() {
   return (
     <div className="reviews-demo">
       <div className="reviews-demo-tools">
-        <strong>Panneau PR/MR : tous les états</strong>
+        <strong>Panneau PR/MR et « Mon travail » : tous les états</strong>
         <button className="btn-ghost small" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           Thème : {theme}
         </button>
@@ -84,6 +101,17 @@ export function ReviewsDemo() {
           ))}
         </ul>
       </aside>
+      <MyWork
+        boards={PROJECTS}
+        cards={{}}
+        settings={DEFAULT_SETTINGS}
+        onSaveSettings={none}
+        index={new Map()}
+        comments={{}}
+        reviews={PROJECT_REVIEWS}
+        releases={PROJECT_RELEASES}
+        onOpen={none}
+      />
     </div>
   );
 }
