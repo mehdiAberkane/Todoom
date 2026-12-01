@@ -3,7 +3,7 @@ import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType, Presence } from "../types";
 import { nextUpdatedAt, now, reorder, uid, validDue } from "./utils";
 import { agentProblem, attachmentProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
-import { changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
+import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, isDoneName, withLink, withoutLink } from "./links";
 import type { ImportedBoard } from "./importer";
@@ -515,7 +515,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const appendHistory = (next: Card, events: HistoryEvent[]) => {
       if (!events.length || !hostRef.current) return;
       const writer = writerName(hostRef.current);
-      const all = [...(dataRef.current.history[next.id]?.[writer] ?? []), ...events];
+      const all = capped([...(dataRef.current.history[next.id]?.[writer] ?? []), ...events]);
       dataRef.current = {
         ...dataRef.current,
         history: { ...dataRef.current.history, [next.id]: { ...dataRef.current.history[next.id], [writer]: all } },

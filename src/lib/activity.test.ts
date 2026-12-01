@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card, HistoryEvent } from "../types";
-import { changesBetween, mergedHistory, writerName } from "./activity";
+import { capped, changesBetween, MAX_HISTORY_EVENTS, mergedHistory, writerName } from "./activity";
 import { commentProblem, historyProblem } from "./validate";
 
 const board: Board = {
@@ -83,5 +83,29 @@ describe("history", () => {
     expect(commentProblem({ ...comment, author: "PC" })).toEqual({ code: "bad_field", field: "author" });
     expect(historyProblem({ cardId: "c1", writer: "PC", events: [{ at: "x", by: { host: "PC" }, field: "title" }] })).toBeNull();
     expect(historyProblem({ cardId: "c1", writer: "PC", events: [{ at: "x", field: "title" }] })).toEqual({ code: "bad_field", field: "events" });
+  });
+});
+
+describe("a writer's history file is capped (TOD-92)", () => {
+  const by = { host: "PC" };
+  const ev = (i: number, field: HistoryEvent["field"] = "title"): HistoryEvent => ({ at: `2026-11-01T00:00:${String(i).padStart(6, "0")}Z`, by, field, to: String(i) });
+
+  it("keeps a short history as it is", () => {
+    const events = [ev(0, "created"), ev(1), ev(2)];
+    expect(capped(events)).toBe(events);
+  });
+
+  it("keeps the latest events and the card's creation first", () => {
+    const events = [ev(0, "created"), ...Array.from({ length: 1100 }, (_, i) => ev(i + 1))];
+    const kept = capped(events);
+    expect(kept).toHaveLength(MAX_HISTORY_EVENTS);
+    expect(kept[0]).toBe(events[0]);
+    expect(kept[1].to).toBe("102");
+    expect(kept[kept.length - 1].to).toBe("1100");
+  });
+
+  it("keeps only the latest when this writer never created the card", () => {
+    const kept = capped(Array.from({ length: 5 }, (_, i) => ev(i)), 3);
+    expect(kept.map((e) => e.to)).toEqual(["2", "3", "4"]);
   });
 });

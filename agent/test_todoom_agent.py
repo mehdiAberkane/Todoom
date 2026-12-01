@@ -262,6 +262,16 @@ class FreshCardTest(unittest.TestCase):
 
 
 class HistoryTest(unittest.TestCase):
+    def test_a_history_file_keeps_the_latest_events_and_the_creation(self):
+        # Same rule as the app (capped, TOD-92).
+        events = [{"field": "created", "to": "0"}] + [{"field": "title", "to": str(i)} for i in range(1, 1101)]
+        kept = agent.capped(events)
+        self.assertEqual(len(kept), agent.MAX_HISTORY_EVENTS)
+        self.assertEqual(kept[0], {"field": "created", "to": "0"})
+        self.assertEqual([kept[1]["to"], kept[-1]["to"]], ["102", "1100"])
+        self.assertEqual(agent.capped(events[:3]), events[:3])
+        self.assertEqual([e["to"] for e in agent.capped([{"field": "title", "to": str(i)} for i in range(5)], 3)], ["2", "3", "4"])
+
     def test_a_history_file_that_cant_be_read_is_never_written_over(self):
         import tempfile
         card = {"id": "abc", "title": "T"}

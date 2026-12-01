@@ -18,6 +18,7 @@
     },
     "events": {
       "type": "array",
+      "description": "Oldest first. Writers keep the latest 1000 events of their file, the card's creation always kept first.",
       "items": {
         "type": "object",
         "required": [

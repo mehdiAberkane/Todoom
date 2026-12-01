@@ -164,6 +164,21 @@ describe("writes", () => {
     expect(() => store.update(a.id, { priority: "P9" })).toThrow(/Priorité.*P1/);
   });
 
+  it("caps its history file as the app does: the latest events, the creation kept (TOD-92)", () => {
+    const writer = new Store(dir, { tool: "cli", author: { host: "PC-TEST" } });
+    const a = writer.create("Todoom", "Un");
+    const path = join(dir, "boards", "b1", "history", a.id, "PC-TEST-cli.json");
+    const file = JSON.parse(readFileSync(path, "utf8"));
+    const by = file.events[0].by;
+    const many = Array.from({ length: 1200 }, (_, i) => ({ at: `2026-11-01T00:00:00.${String(i).padStart(3, "0")}Z`, by, field: "title", from: null, to: String(i) }));
+    writeFileSync(path, JSON.stringify({ ...file, events: [{ at: "2026-10-01T00:00:00.000Z", by, field: "created", to: "À faire" }, ...many] }));
+    writer.update(a.id, { title: "Deux" });
+    const events = JSON.parse(readFileSync(path, "utf8")).events;
+    expect(events).toHaveLength(1000);
+    expect(events[0].field).toBe("created");
+    expect(events.at(-1)).toMatchObject({ field: "title", to: "Deux" });
+  });
+
   it("reads a due date written wrong as none, and keeps a link of an unknown type (TOD-94)", () => {
     const a = store.create("Todoom", "Un");
     writeFileSync(join(cardsDir(), `${a.id}.json`), JSON.stringify({ ...onDisk(a.id), due: "31/12/2026", links: [{ type: "supersedes", cardId: "x" }] }));
