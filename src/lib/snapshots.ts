@@ -23,8 +23,13 @@ export interface Snapshot {
   files: Record<string, string>;
 }
 
-/** The files a snapshot holds: the board, card, comment, history and attachment descriptions, and the settings. */
-export const isSnapshotData = (path: string) => path.endsWith(".json") && (path === "settings.json" || path.startsWith("boards/"));
+/**
+ * The files a snapshot holds: the board, card, comment, history and attachment
+ * descriptions, and the settings. Not the agent's state (boards/<id>/agents/): the
+ * app may not write it, so a snapshot holding it could not be restored (TOD-109).
+ */
+export const isSnapshotData = (path: string) =>
+  path.endsWith(".json") && (path === "settings.json" || (path.startsWith("boards/") && !/^boards\/[^/]+\/agents\//.test(path)));
 
 /** A snapshot of the files read; those that aren't valid JSON are left out (they would be restored broken). */
 export function snapshotOf(files: FileEntry[], host: string, at = new Date()): Snapshot {

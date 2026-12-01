@@ -6,11 +6,13 @@
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { Attachment, Board, Card, Column, Label } from "../src/types";
-import { boardProblem, cardProblem, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
+import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/types";
+import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
-import { DEFAULT_KEEP } from "../src/lib/snapshots";
+import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
+import { boardCsv, boardMarkdown } from "../src/lib/exporter";
+import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
 import { captureBoard } from "../src/lib/capture";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
@@ -1886,6 +1888,318 @@ export class Store {
     }
     return { removed: a.name, ref: refOf(board, card), attachments: this.attachments(card.id) };
   }
+
+  /**
+   * The board as a report, as the app's export (TOD-109): Markdown (a heading per
+   * column, a line per card; descriptions and checklists with `details`) or CSV
+   * for a spreadsheet. Archived cards are left out, as in the app.
+   */
+  exportBoard(wanted: string, opts: { format?: "md" | "csv"; details?: boolean } = {}): string {
+    const board = this.board(wanted);
+    setLang(this.language());
+    const cards = this.cards(board);
+    return opts.format === "csv" ? boardCsv(board, cards) : boardMarkdown(board, cards, { details: opts.details });
+  }
+
+  /**
+   * A new board from a Trello board (JSON export) or GitLab issues (CSV export or
+   * JSON of the API), as the app's « Importer » (TOD-109): same reading, same
+   * board. Everything is checked before the first file is written, so a refused
+   * import leaves nothing behind.
+   */
+  importBoard(file: string, opts: { name?: string } = {}) {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : pas de nouveau tableau.");
+    const text = readImportFile(file);
+    setLang(this.language());
+    let imported: ImportedBoard;
+    try {
+      imported = importFile(basename(file), text);
+    } catch (e) {
+      if (e instanceof ImportError) throw new TodoomError(t(`import.error.${e.message}` as "import.error.json"));
+      throw e;
+    }
+    if (!imported.cards.length || !imported.columns.length) throw new TodoomError(t("import.error.empty"));
+    const name = (opts.name ?? imported.name).trim() || basename(file);
+    const boards = this.boards(true);
+    if (boards.some((b) => !b.archivedAt && normalize(b.name) === normalize(name)))
+      throw new TodoomError(`Un tableau « ${name} » existe déjà : choisis un autre nom (--name, ou name pour le serveur MCP)`);
+    const at = new Date().toISOString();
+    const orders = boards.map((b) => b.order).filter((o): o is number => o !== undefined);
+    const columns: Column[] = imported.columns.map((n) => ({ id: uid(), name: n, ...(isDoneName(n) ? { collapsed: true } : {}) }));
+    const labels: Label[] = imported.labels.map((l) => ({ id: uid(), name: l.name, color: l.color }));
+    const board: Board = {
+      id: uid(),
+      name,
+      key: deriveKey(name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k)),
+      columns,
+      labels,
+      ...(orders.length ? { order: Math.max(...orders) + 1 } : {}),
+      archivedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    const problem = boardProblem(board);
+    if (problem) throw new TodoomError(refusal("Tableau", problem));
+    const source = imported.source === "trello" ? "Trello" : "GitLab";
+    const inColumn = new Map<string, number>();
+    const cards: Card[] = [];
+    const comments: CardComment[] = [];
+    imported.cards.forEach((c, i) => {
+      const columnId = columns.find((col) => col.name === c.column)?.id ?? columns[0].id;
+      const order = inColumn.get(columnId) ?? 0;
+      inColumn.set(columnId, order + 1);
+      const card: Card = {
+        id: uid(),
+        number: i + 1,
+        boardId: board.id,
+        columnId,
+        order,
+        title: c.title,
+        description: c.description,
+        labels: c.labels.map((n) => labels.find((l) => l.name === n)?.id).filter((id): id is string => !!id),
+        priority: null,
+        due: c.due,
+        checklist: c.checklist.map((item) => ({ id: uid(), text: item.text, done: item.done })),
+        links: [],
+        branch: null,
+        mergeRequest: null,
+        claimedBy: null,
+        archivedAt: c.archived ? at : null,
+        createdAt: at,
+        updatedAt: at,
+      };
+      const cardIssue = cardProblem(card);
+      if (cardIssue) throw new TodoomError(`${refusal(`Carte « ${c.title.slice(0, 60)} »`, cardIssue)} : rien n'est importé.`);
+      cards.push(card);
+      for (const m of c.comments) {
+        const comment: CardComment = {
+          id: uid(),
+          cardId: card.id,
+          createdAt: /^\d{4}-\d{2}-\d{2}T/.test(m.date) && !Number.isNaN(Date.parse(m.date)) ? new Date(m.date).toISOString() : at,
+          author: this.who.author,
+          text: t("import.commentBy", { author: m.author, source, text: m.text }),
+        };
+        const commentIssue = commentProblem(comment);
+        if (commentIssue) throw new TodoomError(`${refusal(`Commentaire de « ${c.title.slice(0, 60)} »`, commentIssue)} : rien n'est importé.`);
+        comments.push(comment);
+      }
+    });
+    mkdirUnder(this.dir, join(this.boardDir(board.id), "cards"));
+    writeAtomic(this.dir, join(this.boardDir(board.id), "board.json"), board);
+    // As in the app, an import writes no history: the cards are born there.
+    for (const card of cards) writeAtomic(this.dir, join(this.boardDir(board.id), "cards", `${card.id}.json`), card);
+    for (const comment of comments) {
+      const path = join(this.dir, commentPath(comment, board.id));
+      mkdirUnder(this.dir, dirname(path));
+      writeAtomic(this.dir, path, comment);
+    }
+    return { ...this.boardDetail(board.id), imported: { source: imported.source, cards: cards.length, comments: comments.length } };
+  }
+
+  /**
+   * Where this computer's app keeps its snapshots (TOD-109): outside the synced
+   * folder, so each computer only sees its own. TODOOM_SNAPSHOT_DIR changes it.
+   */
+  snapshotDir = process.env.TODOOM_SNAPSHOT_DIR || defaultSnapshotDir();
+
+  /** Snapshots are of the whole folder: not for a Store restricted to one board. */
+  private refuseScopedSnapshot() {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les instantanés valent pour tout le dossier.");
+  }
+
+  /** This computer's snapshots, newest first, as the app's Settings page lists them. */
+  snapshots() {
+    this.refuseScopedSnapshot();
+    if (!existsSync(this.snapshotDir)) return { dir: this.snapshotDir, snapshots: [] };
+    const list = readdirSync(this.snapshotDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith(".json") && isSnapshotName(e.name.slice(0, -5)))
+      .map((e) => {
+        const name = e.name.slice(0, -5);
+        const { kind, day, time } = parseName(name);
+        return { name, kind, day, time, size: lstatSync(join(this.snapshotDir, e.name)).size };
+      })
+      .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+    return { dir: this.snapshotDir, snapshots: list };
+  }
+
+  /**
+   * Copies the data files into a new snapshot, as the app's « Faire un instantané »:
+   * the board, card, comment, history and attachment descriptions, and the settings.
+   * The oldest ones past the setting snapshotKeep are then removed, as in the app.
+   */
+  takeSnapshot(kind: Exclude<SnapshotKind, "daily"> = "manual") {
+    this.refuseScopedSnapshot();
+    const files: FileEntry[] = [];
+    for (const rel of dataFiles(this.dir)) {
+      if (!isSnapshotData(rel)) continue;
+      const path = join(this.dir, ...rel.split("/"));
+      try {
+        const content = readUpTo(path, MAX_DATA_FILE_BYTES);
+        if (content !== null) files.push({ path: rel, content }); // a bigger one is skipped by the app too
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+    const snapshot = snapshotOf(files, this.who.author.host);
+    const content = JSON.stringify(snapshot);
+    if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw new TodoomError(`Instantané refusé : plus de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    let name = snapshotName(kind);
+    // Two in the same second (a restore right after a snapshot): the second one takes the next second.
+    for (let n = 1; existsSync(join(this.snapshotDir, `${name}.json`)); n++) name = snapshotName(kind, new Date(Date.now() + n * 1000));
+    mkdirSync(this.snapshotDir, { recursive: true });
+    const target = join(this.snapshotDir, `${name}.json`);
+    const tmp = `${target}.${process.pid}.tmp`;
+    rmSync(tmp, { force: true, recursive: true });
+    writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, target);
+    const keep = (this.settings().settings as Record<string, unknown>).snapshotKeep as number;
+    for (const old of toPrune(this.snapshots().snapshots.map((s) => s.name), keep)) if (old !== name) rmSync(join(this.snapshotDir, `${old}.json`), { force: true });
+    return { name, files: Object.keys(snapshot.files).length };
+  }
+
+  /**
+   * Puts the data files back as in the snapshot, as the app does (TOD-109): a
+   * snapshot of the current state is made first (« avant restauration »), so the
+   * restore can be undone; then each file is written back and the data files made
+   * since are removed. Only Todoom data files are touched (not the presence files,
+   * nor the agent's state, nor attached files themselves). The app picks it up.
+   */
+  restoreSnapshot(name: string) {
+    this.refuseScopedSnapshot();
+    if (!isSnapshotName(name)) throw new TodoomError(`Nom d'instantané refusé : ${name}`);
+    const path = join(this.snapshotDir, `${name}.json`);
+    if (!existsSync(path)) {
+      const names = this.snapshots().snapshots.map((s) => s.name);
+      throw new TodoomError(`Instantané « ${name} » introuvable. Choix : ${names.join(", ") || "aucun"}`);
+    }
+    const text = readUpTo(path, MAX_SNAPSHOT_BYTES);
+    if (text === null) throw new TodoomError(`Instantané refusé : au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      throw new TodoomError(`Instantané abîmé : ${name}`);
+    }
+    const files = (raw as { files?: unknown } | null)?.files;
+    if (!files || typeof files !== "object" || Array.isArray(files)) throw new TodoomError(`Instantané abîmé : ${name}`);
+    const entries = Object.entries(files as Record<string, unknown>);
+    for (const [rel, content] of entries) {
+      if (!isRestorable(rel)) throw new TodoomError(`Instantané refusé : ${rel} n'est pas un fichier de données Todoom.`);
+      if (typeof content !== "string") throw new TodoomError(`Instantané abîmé : ${rel}`);
+      try {
+        JSON.parse(content);
+      } catch {
+        throw new TodoomError(`Instantané abîmé : ${rel}`);
+      }
+    }
+    const before = this.takeSnapshot("before-restore").name;
+    let removed = 0;
+    for (const rel of dataFiles(this.dir)) {
+      if (!isRestorable(rel) || Object.hasOwn(files, rel)) continue;
+      const target = join(this.dir, ...rel.split("/"));
+      refuseLinks(this.dir, target);
+      rmSync(target, { force: true });
+      removed++;
+    }
+    for (const [rel, content] of entries as [string, string][]) {
+      const target = join(this.dir, ...rel.split("/"));
+      // settings.json is at the top of the data folder: no folder to make for it.
+      if (rel.includes("/")) mkdirUnder(this.dir, dirname(target));
+      // Written even over a file that became unreadable: that is what a restore is for.
+      refuseLinks(this.dir, target);
+      const tmp = `${target}.${process.pid}.tmp`;
+      rmSync(tmp, { force: true, recursive: true });
+      writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
+      renameSync(tmp, target);
+    }
+    return { restored: name, written: entries.length, removed, before };
+  }
+}
+
+/** The biggest snapshot written or restored, as in the app (snapshots.rs). */
+const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
+
+/** The biggest file imported: a Trello board with its history of actions can be a few MB. */
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+
+/** Where the app keeps its snapshots: Tauri's app_local_data_dir, then « snapshots ». */
+export function defaultSnapshotDir(): string {
+  if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), APP_ID, "snapshots");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", APP_ID, "snapshots");
+  return join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), APP_ID, "snapshots");
+}
+
+/** A snapshot's name as the app makes it (2026-11-22, 2026-11-22_09-30-00_manual): no path in it. */
+const isSnapshotName = (name: string) => name.length <= 80 && !name.startsWith(".") && /^[A-Za-z0-9_-]+$/.test(name);
+
+/**
+ * The data files a restore may write or remove: those the app itself writes
+ * (data.rs, allowed for writing), the presence files apart.
+ */
+export function isRestorable(rel: string): boolean {
+  const jsonId = (f: string) => f.endsWith(".json") && isId(f.slice(0, -5));
+  const p = rel.split("/");
+  if (p.length === 1) return p[0] === "settings.json";
+  if (p[0] !== "boards" || !isId(p[1])) return false;
+  if (p.length === 3) return p[2] === "board.json";
+  if (p.length === 4) return p[2] === "cards" && jsonId(p[3]);
+  if (p.length === 5) return ["comments", "history", "attachments"].includes(p[2]) && isId(p[3]) && jsonId(p[4]);
+  return false;
+}
+
+/** The .json files of the data folder, as paths with « / », links neither followed nor listed. */
+function dataFiles(root: string, dir = root, out: string[] = []): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.isSymbolicLink()) continue;
+    const path = join(dir, e.name);
+    if (e.isDirectory()) dataFiles(root, path, out);
+    else if (e.isFile() && e.name.endsWith(".json")) out.push(relative(root, path).split(sep).join("/"));
+  }
+  return out;
+}
+
+/**
+ * A file read as text, opened once: the size checked is the size of the file
+ * read, even if it is replaced meanwhile. null when it is over `max` bytes.
+ */
+function readUpTo(path: string, max: number): string | null {
+  const fd = openSync(path, "r");
+  try {
+    if (fstatSync(fd).size > max) return null;
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A file to import, read as text: a file, not over MAX_IMPORT_BYTES, without its byte-order mark. */
+function readImportFile(file: string): string {
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EISDIR") throw new TodoomError(`Pas un fichier : ${file}`);
+    throw new TodoomError(`Fichier introuvable : ${file}`);
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new TodoomError(`Pas un fichier : ${file}`);
+    const tooBig = (size: number) => new TodoomError(`Fichier trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, 20 Mo au plus) : ${file}`);
+    if (info.size > MAX_IMPORT_BYTES) throw tooBig(info.size);
+    const buffer = Buffer.alloc(MAX_IMPORT_BYTES + 1);
+    let length = 0;
+    for (let n; length < buffer.length && (n = readSync(fd, buffer, length, buffer.length - length, null)) > 0; ) length += n;
+    if (length > MAX_IMPORT_BYTES) throw tooBig(length);
+    return buffer.subarray(0, length).toString("utf8").replace(/^\uFEFF/, "");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -1940,7 +2254,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

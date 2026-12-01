@@ -104,6 +104,16 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom detach <carte> <nom>                 retire une pièce jointe
   todoom archive <carte>
   todoom restore <carte>
+  todoom export <tableau> [--csv] [--details]
+                                              le tableau en rapport, comme l'export de l'app :
+                                              Markdown (--details : descriptions et checklists)
+                                              ou CSV ; texte sur la sortie standard
+  todoom import <fichier> [--name <nom>]      nouveau tableau depuis un export Trello (JSON) ou
+                                              GitLab (CSV ou JSON), comme « Importer » de l'app
+  todoom snapshots                            instantanés gardés par l'app sur cet ordinateur
+  todoom snapshot                             en fait un maintenant (« à la main »)
+  todoom snapshot restore <nom>               remet tout le dossier comme dans cet instantané,
+                                              après en avoir fait un de l'état actuel
   todoom mcp [--board <tableau>]              serveur MCP (stdio) pour Claude ; --board limite
                                               ses outils à ce seul tableau
 
@@ -195,6 +205,8 @@ export async function main(argv: string[]): Promise<number> {
       remove: { type: "string", multiple: true },
       top: { type: "boolean" },
       save: { type: "boolean" },
+      csv: { type: "boolean" },
+      details: { type: "boolean" },
       template: { type: "string" },
       repo: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -565,10 +577,41 @@ export async function main(argv: string[]): Promise<number> {
       out(store().restore(rest[0]));
       return 0;
 
+    case "export": {
+      need(1, "export <tableau> [--csv] [--details]");
+      if (o.csv && o.details) throw new TodoomError("--details ne vaut que pour le Markdown, pas avec --csv");
+      process.stdout.write(store().exportBoard(rest[0], { format: o.csv ? "csv" : "md", details: o.details }));
+      return 0;
+    }
+
+    case "import":
+      need(1, "import <fichier> [--name <nom>]");
+      out(store().importBoard(rest.join(" "), { name: o.name }));
+      return 0;
+
+    case "snapshots":
+      out(store().snapshots());
+      return 0;
+
+    case "snapshot":
+      if (!rest.length) {
+        out(store().takeSnapshot());
+        return 0;
+      }
+      if (rest[0] !== "restore" || rest.length !== 2) throw new TodoomError("Usage : todoom snapshot [restore <nom>]");
+      out(store().restoreSnapshot(rest[1]));
+      return 0;
+
     default:
       throw new TodoomError(`Commande inconnue : ${command}. Voir todoom --help`);
   }
 }
+
+// A reader that stops early (todoom export … | head) closes the pipe: not an error of ours.
+process.stdout.on("error", (e: NodeJS.ErrnoException) => {
+  if (e.code !== "EPIPE") throw e;
+  process.exit(0);
+});
 
 main(process.argv.slice(2)).then(
   (code) => {

@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune } from "./snapshots";
 
 describe("snapshots", () => {
-  it("keep the data files that read well, not presence nor broken ones", () => {
+  it("keep the data files that read well, not presence, the agent's state nor broken ones", () => {
     const s = snapshotOf(
       [
         { path: "settings.json", content: "{}" },
         { path: "boards/b/board.json", content: '{"id":"b"}' },
         { path: "boards/b/cards/c.json", content: "{ broken" },
         { path: ".presence/PC.json", content: "{}" },
+        { path: "boards/b/agents/PC-agent.json", content: "{}" },
       ],
       "PC",
       new Date("2026-11-22T08:00:00Z"),
