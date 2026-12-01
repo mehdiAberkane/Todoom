@@ -49,7 +49,8 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
     };
   }
   return {
-    columns: [{ name: t("default.todo") }, { name: t("default.doing") }, { name: t("default.done") }],
+    // Done is folded, as in the development set-up: finished cards pile up there.
+    columns: [{ name: t("default.todo") }, { name: t("default.doing") }, { name: t("default.done"), collapsed: true }],
     labels: [
       { name: t("default.urgent"), color: LABEL_COLORS[0] },
       { name: t("default.bug"), color: LABEL_COLORS[1] },
