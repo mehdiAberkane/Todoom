@@ -991,7 +991,7 @@ describe("a board's columns from the command (TOD-97)", () => {
 
   it("lists the columns with their sort, limit, archiving and cards", () => {
     store.create("Todoom", "Une");
-    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "priority", sortChosen: false, limit: null, archiveAfter: null, cards: 1 });
+    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "priority", sortChosen: false, limit: null, archiveAfter: null, collapsed: false, cards: 1 });
     expect(store.columns("Todoom").columns[2]).toMatchObject({ name: "A verifier", sort: "manual" });
   });
 
@@ -1018,6 +1018,23 @@ describe("a board's columns from the command (TOD-97)", () => {
     expect(boardFile().columns[2]).toEqual({ id: "doing", name: "Doing" });
     expect(() => store.editColumn("Todoom", "doing", { name: "a verifier" })).toThrow(/existe déjà/);
     expect(() => store.editColumn("Todoom", "doing", {})).toThrow(/Rien à modifier/);
+  });
+
+  it("folds a column and opens it again, as the app's ⋯ › Replier (TOD-112)", () => {
+    store.addColumn("Todoom", "Terminé", { collapsed: true });
+    expect(store.columns("Todoom").columns[3]).toMatchObject({ name: "Terminé", collapsed: true });
+    expect(boardFile().columns[3]).toMatchObject({ name: "Terminé", collapsed: true });
+    store.editColumn("Todoom", "en cours", { collapsed: true });
+    expect(store.columns("Todoom").columns.map((c) => c.collapsed)).toEqual([false, true, false, true]);
+    // Opened: the key goes, as a column never folded.
+    store.editColumn("Todoom", "terminé", { collapsed: false });
+    expect(boardFile().columns[3]).toEqual({ id: boardFile().columns[3].id, name: "Terminé" });
+    // A column the app opened (collapsed: false) reads as open too.
+    store.editColumn("Todoom", "en cours", { collapsed: false });
+    expect(store.columns("Todoom").columns[1].collapsed).toBe(false);
+    // Created open by default.
+    store.addColumn("Todoom", "Backlog");
+    expect(store.columns("Todoom").columns[4].collapsed).toBe(false);
   });
 
   it("back to « by hand », the cards keep the place the sort gave them", () => {

@@ -164,6 +164,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     sort: z.enum(["manual", "priority", "due", "created", "updated"]).optional().describe("How the column orders its cards: by hand, or kept sorted"),
     limit: z.number().int().min(1).nullable().optional().describe("Most cards it should hold (the app flags it past that); null: no limit"),
     archiveAfter: z.number().int().min(1).nullable().optional().describe("Cards that stayed this many days in it are archived; null: never"),
+    collapsed: z.boolean().optional().describe("Folded to a narrow strip on the board (true), or open (false)"),
     before: z.string().optional().describe("Put it just before this column"),
     after: z.string().optional().describe("Put it just after this column"),
   };
@@ -172,7 +173,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "list_columns",
     {
       title: "List a board's columns",
-      description: "A board's columns in order, with how each sorts its cards, its card limit, its automatic archiving and how many cards it holds.",
+      description: "A board's columns in order, with how each sorts its cards, its card limit, its automatic archiving, whether it is folded (collapsed) and how many cards it holds.",
       inputSchema: { board: z.string().describe("Board name") },
       annotations: readOnly,
     },
@@ -194,7 +195,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "update_column",
     {
       title: "Change a column",
-      description: `Renames a column, moves it, or changes its sort, card limit or automatic archiving. Back to « manual » from a sort, its cards keep the place they had. ${NAMES}`,
+      description: `Renames a column, moves it, folds or opens it (collapsed), or changes its sort, card limit or automatic archiving. Back to « manual » from a sort, its cards keep the place they had. ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().describe("Its current name"),
