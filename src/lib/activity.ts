@@ -19,6 +19,23 @@ export const historyDir = (boardId: string, cardId: string) => `boards/${boardId
 export const commentPath = (c: Pick<CardComment, "id" | "cardId">, boardId: string) => `${commentsDir(boardId, c.cardId)}/${c.id}.json`;
 export const historyPath = (boardId: string, cardId: string, writer: string) => `${historyDir(boardId, cardId)}/${writer}.json`;
 
+/**
+ * Events kept in one writer's history file of a card (TOD-92): the latest ones,
+ * plus always the card's creation. Real files hold a few dozen (2.7 KB at most in
+ * November 2026); a card edited thousands of times would otherwise grow its file
+ * up to the 5 MB limit, past which it is refused. The command and the agent keep
+ * the same number.
+ */
+export const MAX_HISTORY_EVENTS = 1000;
+
+/** A writer's history events once capped: the latest MAX_HISTORY_EVENTS, the creation kept first. */
+export function capped(events: HistoryEvent[], max = MAX_HISTORY_EVENTS): HistoryEvent[] {
+  if (events.length <= max) return events;
+  const created = events.find((e) => e.field === "created");
+  const latest = events.slice(-(created ? max - 1 : max));
+  return created && !latest.includes(created) ? [created, ...latest] : latest;
+}
+
 export type Change = Pick<HistoryEvent, "field" | "from" | "to">;
 
 const columnName = (board: Board, id: string) => board.columns.find((c) => c.id === id)?.name ?? null;

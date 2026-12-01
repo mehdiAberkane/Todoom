@@ -296,6 +296,19 @@ def add_comment(card, text):
     write_json(path, comment)
 
 
+# Events kept in one writer's history file of a card, as in the app (MAX_HISTORY_EVENTS, TOD-92).
+MAX_HISTORY_EVENTS = 1000
+
+
+def capped(events, limit=MAX_HISTORY_EVENTS):
+    """The latest events, the card's creation always kept first."""
+    if len(events) <= limit:
+        return events
+    created = next((e for e in events if isinstance(e, dict) and e.get("field") == "created"), None)
+    latest = events[-(limit - 1 if created is not None else limit):]
+    return [created] + latest if created is not None and not any(e is created for e in latest) else latest
+
+
 def record_history(card, events):
     """Appends to this agent's own history file of the card, which nothing else writes."""
     path = BOARD_DIR / "history" / card["id"] / f"{WRITER}.json"
@@ -313,7 +326,7 @@ def record_history(card, events):
                     card.get("title", card["id"]), path)
         return
     make_dir(path.parent)
-    write_json(path, {"cardId": card["id"], "writer": WRITER, "events": earlier + events})
+    write_json(path, {"cardId": card["id"], "writer": WRITER, "events": capped(earlier + events)})
 
 
 def claim_label(c):

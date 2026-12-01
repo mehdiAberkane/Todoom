@@ -18,7 +18,7 @@ import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, 
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
 import { cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
-import { changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
+import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
 import { branchName, DEFAULT_BRANCH_FORMAT, MR_STATES, webUrl } from "../src/lib/dev";
 import { claimLabel, mayClaim, newClaim, sameClaimant } from "../src/lib/claim";
@@ -1149,7 +1149,8 @@ export class Store {
       earlier = (raw as { events: HistoryEvent[] }).events;
     }
     mkdirUnder(this.dir, dirname(path));
-    writeAtomic(this.dir, path, { cardId: next.id, writer, events: [...earlier, ...events] });
+    // Capped as in the app (TOD-92): the latest events, the creation always kept.
+    writeAtomic(this.dir, path, { cardId: next.id, writer, events: capped([...earlier, ...events]) });
   }
 
   /** Comments of a card, oldest first. */
