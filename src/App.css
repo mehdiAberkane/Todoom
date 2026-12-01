@@ -320,13 +320,14 @@ textarea { resize: vertical; }
 }
 .pr-notice::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tint); }
 .pr-notice:hover { background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 36%, #14161f), #1b1e2a 70%); }
+/* The dark theme's state colours, as in the PR/MR panel (TOD-119); blue for a new one, which the panel has no colour for. */
 .pr-opened { --tint: #3b82f6; }
-.pr-ciFailed { --tint: #ef4444; }
-.pr-merged { --tint: #a855f7; }
-.pr-releaseStarted { --tint: #f59e0b; }
-.pr-releasePublished { --tint: #22c55e; }
-.pr-releaseFailed { --tint: #ef4444; }
-.pr-mainFailed { --tint: #ef4444; }
+.pr-ciFailed { --tint: #ff6b57; }
+.pr-merged { --tint: #b58cff; }
+.pr-releaseStarted { --tint: #ff9f1c; }
+.pr-releasePublished { --tint: #3ddc84; }
+.pr-releaseFailed { --tint: #ff6b57; }
+.pr-mainFailed { --tint: #ff6b57; }
 .pr-more { --tint: #64748b; display: flex; align-items: center; gap: 8px; cursor: default; color: #c9cfdf; }
 .pr-more span { flex: 1; }
 .pr-notice-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
@@ -772,8 +773,10 @@ button.badge-link:focus-visible { outline: 2px solid var(--accent-2); outline-of
 .project-state.active { color: var(--ok); }
 .project-stats { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
 .project-stats .wait { color: var(--accent); font-weight: 600; }
-.project-prs { font-size: 12px; color: var(--muted); }
-.project-prs .ci { width: auto; font-weight: 700; }
+.project-prs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+/* A count of PR/MR, or the release, in its state's colour (TOD-119): the icon coloured, the number in the text's ink. */
+.state-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--status) 20%, transparent); border: 1px solid color-mix(in srgb, var(--status) 45%, transparent); }
+.state-pill .ci { width: auto; color: var(--status); }
 .my-work-origin { margin-top: 6px; font-size: 11px; color: var(--muted); }
 .my-work-board h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; margin: 0 0 10px; }
 .my-work-row { display: flex; gap: 14px; align-items: flex-start; overflow-x: auto; }

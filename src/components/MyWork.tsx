@@ -43,6 +43,18 @@ export function myWork(boards: Board[], cards: Record<string, Card[]>, chosen: s
 
 const RELEASE_ICON = { running: "◌", success: "✓", failure: "✕" } as const;
 
+/** « ✕ 2 », « ✓ v0.19.2 »: a count of PR/MR or the release, in its state's colour (TOD-119). */
+function StatePill({ state, icon, title, text }: { state: "running" | "success" | "failure"; icon: string; title: string; text: string | number }) {
+  return (
+    <span className={`state-pill status-${state}`} title={title}>
+      <span className="ci">
+        {icon}
+      </span>
+      {text}
+    </span>
+  );
+}
+
 export function MyWork({
   boards,
   cards,
@@ -141,9 +153,9 @@ export function MyWork({
                     p.prs.open ? (
                       <>
                         {tn("myWork.prs", p.prs.open)}
-                        {p.prs.failing > 0 && <span className="ci ci-failure" title={t("reviews.ci.failure")}> ✕{p.prs.failing}</span>}
-                        {p.prs.running > 0 && <span className="ci ci-running" title={t("reviews.ci.running")}> ◌{p.prs.running}</span>}
-                        {p.prs.passing > 0 && <span className="ci ci-success" title={t("reviews.ci.success")}> ✓{p.prs.passing}</span>}
+                        {p.prs.failing > 0 && <StatePill state="failure" icon="✕" title={t("reviews.ci.failure")} text={p.prs.failing} />}
+                        {p.prs.running > 0 && <StatePill state="running" icon="◌" title={t("reviews.ci.running")} text={p.prs.running} />}
+                        {p.prs.passing > 0 && <StatePill state="success" icon="✓" title={t("reviews.ci.success")} text={p.prs.passing} />}
                       </>
                     ) : (
                       t("myWork.noPr")
@@ -152,10 +164,12 @@ export function MyWork({
                     <span className="muted">{t("myWork.prsUnknown")}</span>
                   )}
                   {p.release && (
-                    <span className={`ci ci-${p.release.state} project-release`} title={t(`reviews.release.${p.release.state}`, { tag: p.release.tag })}>
-                      {" · "}
-                      {RELEASE_ICON[p.release.state]} {p.release.tag}
-                    </span>
+                    <StatePill
+                      state={p.release.state}
+                      icon={RELEASE_ICON[p.release.state]}
+                      title={t(`reviews.release.${p.release.state}`, { tag: p.release.tag })}
+                      text={p.release.tag}
+                    />
                   )}
                 </span>
               )}
