@@ -112,6 +112,49 @@ describe("what the tools return", () => {
     expect(githubReviews(github([], [])).release).toBeNull();
   });
 
+  it("reads the main branch's CI: the workflows its latest commit started on it (TOD-110)", () => {
+    const answer = (suites: unknown[], name = "main") =>
+      JSON.stringify({ data: { repository: { open: { nodes: [] }, merged: { nodes: [] }, main: { name, target: { oid: "c07a0d2f00", checkSuites: { nodes: suites } } } } } });
+    // As GitHub answered for c07a0d2: an untriggered workflow, the CI, CodeQL, and the release on the tag.
+    const done = [suite("main", "QUEUED", null, null), suite("main", "COMPLETED", "SUCCESS", "ci"), suite("main", "COMPLETED", "SUCCESS", "codeql"), suite("v0.19.2", "COMPLETED", "FAILURE", "release")];
+    expect(githubReviews(answer(done)).main).toEqual({
+      branch: "main",
+      commit: "c07a0d2",
+      state: "success",
+      url: "https://github.com/o/r/actions/runs/ci",
+      startedAt: "2026-11-26T17:02:00Z",
+      updatedAt: "2026-11-26T17:36:00Z",
+    });
+    // One running, or one failed (a cancelled runner counts): that run.
+    expect(githubReviews(answer([...done, suite("main", "IN_PROGRESS", null, "macos")])).main).toMatchObject({ state: "running", url: "https://github.com/o/r/actions/runs/macos" });
+    expect(githubReviews(answer([...done, suite("main", "COMPLETED", "CANCELLED", "macos")])).main).toMatchObject({ state: "failure", url: "https://github.com/o/r/actions/runs/macos" });
+    // Another default branch's name is followed.
+    expect(githubReviews(answer([suite("trunk", "COMPLETED", "SUCCESS", "ci")], "trunk")).main).toMatchObject({ branch: "trunk", state: "success" });
+    // Nothing ran on it, or an older answer without it: nothing.
+    expect(githubReviews(answer([suite("main", "QUEUED", null, null)])).main).toBeNull();
+    expect(githubReviews(github([], [])).main).toBeNull();
+  });
+
+  it("reads the main branch's CI on GitLab: its latest pipeline among the branches' (TOD-110)", () => {
+    const pipeline = (ref: string, status: string, id: number) => ({ ref, sha: `${id}abcdef0123`, status, path: `/g/p/-/pipelines/${id}`, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:20:00Z" });
+    const project = (nodes: unknown[], rootRef = "main") =>
+      JSON.stringify({ data: { project: { open: { nodes: [] }, merged: { nodes: [] }, repository: { rootRef }, branches: { nodes } } } });
+    const latest = [pipeline("feature", "FAILED", 3), pipeline("main", "RUNNING", 2), pipeline("main", "SUCCESS", 1)];
+    expect(gitlabReviews(project(latest), "git.example.fr").main).toEqual({
+      branch: "main",
+      commit: "2abcdef",
+      state: "running",
+      url: "https://git.example.fr/g/p/-/pipelines/2",
+      startedAt: "2026-12-01T10:00:00Z",
+      updatedAt: "2026-12-01T10:20:00Z",
+    });
+    expect(gitlabReviews(project([pipeline("main", "FAILED", 4)])).main).toMatchObject({ state: "failure", url: "https://gitlab.com/g/p/-/pipelines/4" });
+    // Cancelled, none for the default branch, or an older answer: nothing.
+    expect(gitlabReviews(project([pipeline("main", "CANCELED", 5)])).main).toBeNull();
+    expect(gitlabReviews(project([pipeline("feature", "FAILED", 3)])).main).toBeNull();
+    expect(gitlabReviews(project(latest, "")).main).toBeNull();
+  });
+
   it("reads the release on GitLab: the latest tag's pipeline, its page once done", () => {
     const project = (status: string, releases: unknown[] = []) =>
       JSON.stringify({

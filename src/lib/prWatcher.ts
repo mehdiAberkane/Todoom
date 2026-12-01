@@ -121,8 +121,8 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
             read[w.key] = sets.open;
             readReleases[w.key] = sets.release;
             known[w.key] = sets.open;
-            building[w.key] = sets.release?.state === "running";
-            const result = reviewEvents(seen[w.key], sets.open, sets.merged, sets.release);
+            building[w.key] = sets.release?.state === "running" || sets.main?.state === "running";
+            const result = reviewEvents(seen[w.key], sets.open, sets.merged, sets.release, sets.main);
             seen[w.key] = result.next;
             const boardCards = boards.flatMap((b) => cards[b.id] ?? []);
             // The cards of every board on this repository whose PR/MR was merged or closed,
