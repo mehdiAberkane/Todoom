@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
-import { findDataDir, listed, normalize, Store, TodoomError } from "./store";
+import { defaultSnapshotDir, findDataDir, isRestorable, listed, normalize, Store, TodoomError } from "./store";
 import { acquireLock, LockBusy, lockPath } from "./lock";
 
 // The lock files of these tests stay in a temporary folder, not in Todoom's settings.
@@ -14,6 +14,7 @@ let dir: string;
 let store: Store;
 const cardsDir = () => join(dir, "boards", "b1", "cards");
 const onDisk = (id: string) => JSON.parse(readFileSync(join(cardsDir(), `${id}.json`), "utf8"));
+const onDiskIn = (boardId: string, id: string) => JSON.parse(readFileSync(join(dir, "boards", boardId, "cards", `${id}.json`), "utf8"));
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "todoom-cli-"));
@@ -1203,5 +1204,227 @@ describe("the shared settings from the command (TOD-100)", () => {
     expect(() => store.settings()).toThrow(/illisible/);
     expect(() => store.setSettings({ inbox: false })).toThrow(/illisible/);
     expect(readFileSync(join(dir, "settings.json"), "utf8")).toBe('{"language": "fr", "backgr');
+  });
+});
+
+describe("export (TOD-109)", () => {
+  it("writes the board as the app's Markdown, details on demand, archived cards left out", () => {
+    const card = store.create("Todoom", "Réparer la synchro", { description: "Le détail", labels: ["Bug"] });
+    store.checklist(card.id, { add: ["Étape"] });
+    const gone = store.create("Todoom", "Ancienne carte");
+    store.archive(gone.id);
+    const md = store.exportBoard("todoom");
+    expect(md).toMatch(/^# Todoom\n/);
+    expect(md).toContain("## À faire (1)");
+    expect(md).toMatch(new RegExp(`- \\*\\*${card.ref}\\*\\* Réparer la synchro — Bug · ☑ 0/1`));
+    expect(md).not.toContain("Le détail");
+    expect(md).not.toContain("Ancienne carte");
+    const detailed = store.exportBoard("todoom", { details: true });
+    expect(detailed).toContain("  Le détail");
+    expect(detailed).toContain("  - [ ] Étape");
+  });
+
+  it("writes CSV for a spreadsheet: byte-order mark, « ; », a line per card", () => {
+    store.create("Todoom", "=1+1; oui", { priority: "P1" });
+    const csv = store.exportBoard("todoom", { format: "csv" });
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    const lines = csv.slice(1).trimEnd().split("\r\n");
+    expect(lines).toHaveLength(2);
+    // A cell that looks like a formula stays text.
+    expect(lines[1]).toContain(`"'=1+1; oui";À faire;P1`);
+  });
+
+  it("follows the interface language", () => {
+    store.setSettings({ language: "en" });
+    expect(store.exportBoard("todoom", { format: "csv" })).toContain("Title");
+  });
+});
+
+describe("import (TOD-109)", () => {
+  const trello = {
+    name: "Projet Trello",
+    lists: [
+      { id: "L1", name: "To Do", pos: 1 },
+      { id: "L2", name: "Done", pos: 2 },
+      { id: "L3", name: "Vieille liste", closed: true, pos: 3 },
+    ],
+    labels: [{ id: "G", name: "", color: "green" }, { id: "R", name: "Urgent", color: "red" }],
+    cards: [
+      { id: "C1", name: "Première", desc: "Texte", idList: "L1", idLabels: ["R", "G"], due: "2026-12-24T10:00:00.000Z", pos: 1 },
+      { id: "C2", name: "Finie", idList: "L2", pos: 1 },
+      { id: "C3", name: "Rangée", idList: "L3", pos: 1 },
+    ],
+    checklists: [{ idCard: "C1", checkItems: [{ name: "A", state: "complete", pos: 1 }, { name: "B", state: "incomplete", pos: 2 }] }],
+    actions: [{ type: "commentCard", date: "2026-11-01T09:00:00.000Z", data: { card: { id: "C1" }, text: "Bien vu" }, memberCreator: { fullName: "Alice" } }],
+  };
+  const file = (name: string, content: string) => {
+    mkdirSync(join(dir, "in"), { recursive: true });
+    const path = join(dir, "in", name);
+    writeFileSync(path, content);
+    return path;
+  };
+  const boardCount = () => store.boards(true).length;
+
+  it("makes a board from a Trello export, as the app does", () => {
+    const result = store.importBoard(file("trello.json", "\uFEFF" + JSON.stringify(trello)));
+    expect(result.imported).toEqual({ source: "trello", cards: 3, comments: 1 });
+    const board = store.board("Projet Trello");
+    expect(board.key).toBeTruthy();
+    expect(board.columns.map((c) => [c.name, !!c.collapsed])).toEqual([["To Do", false], ["Done", true]]);
+    expect(board.labels.map((l) => l.name)).toEqual(["green", "Urgent"]);
+    const cards = store.cards(board);
+    const first = cards.find((c) => c.title === "Première")!;
+    expect(first).toMatchObject({ number: 1, description: "Texte", due: "2026-12-24", labels: [board.labels[1].id, board.labels[0].id] });
+    expect(first.checklist.map((i) => [i.text, i.done])).toEqual([["A", true], ["B", false]]);
+    expect(cards.find((c) => c.title === "Rangée")!.archivedAt).toBeTruthy();
+    const [comment] = store.comments(board, first.id);
+    expect(comment).toMatchObject({ createdAt: "2026-11-01T09:00:00.000Z", text: "**Alice** (Trello) :\n\nBien vu" });
+    // Each card reads back as the app would read it.
+    for (const c of cards) expect(cardProblem(onDiskIn(board.id, c.id))).toBeNull();
+  });
+
+  it("makes a board from GitLab issues (CSV), named after the file unless told otherwise", () => {
+    const path = file("issues.csv", "Title,State,Labels,Description\nOuvert,opened,\"Bug, doing\",Corps\nFermé,closed,,\n");
+    const result = store.importBoard(path, { name: "Mon GitLab" });
+    expect(result.imported).toEqual({ source: "gitlab", cards: 2, comments: 0 });
+    const board = store.board("Mon GitLab");
+    const cards = store.cards(board);
+    const column = (title: string) => board.columns.find((c) => c.id === cards.find((x) => x.title === title)!.columnId)!.name;
+    expect(column("Ouvert")).toBe("En cours");
+    expect(column("Fermé")).toBe("Terminé");
+  });
+
+  it("refuses a file it can't read, an empty one, a name taken, and writes nothing then", () => {
+    const before = boardCount();
+    expect(() => store.importBoard(file("bad.json", "{ pas du json"))).toThrow(/pas du JSON lisible/);
+    expect(() => store.importBoard(file("other.json", '{"name": "x"}'))).toThrow(/pas un export de tableau Trello/);
+    expect(() => store.importBoard(file("empty.json", JSON.stringify({ ...trello, cards: [] })))).toThrow(/aucune carte/);
+    expect(() => store.importBoard(file("taken.json", JSON.stringify({ ...trello, name: "todoom" })))).toThrow(/existe déjà/);
+    expect(() => store.importBoard(join(dir, "nope.json"))).toThrow(/introuvable/);
+    expect(() => store.importBoard(dir)).toThrow(/Pas un fichier/);
+    // One card refused: no board at all, not half of one.
+    const long = { ...trello, cards: [...trello.cards, { id: "C4", name: "x".repeat(600), idList: "L1" }] };
+    expect(() => store.importBoard(file("long.json", JSON.stringify(long)))).toThrow(/rien n'est importé/);
+    expect(boardCount()).toBe(before);
+    expect(readdirSync(join(dir, "boards"))).toEqual(["b1"]);
+  });
+
+  it("refuses a file over 20 MB", () => {
+    const big = file("big.json", "");
+    truncateSync(big, 20 * 1024 * 1024 + 1);
+    expect(() => store.importBoard(big)).toThrow(/trop gros/);
+  });
+
+  it("is not for a store restricted to one board", () => {
+    store.restrictTo("Todoom");
+    expect(() => store.importBoard(file("t.json", JSON.stringify(trello)))).toThrow(/Limité à un tableau/);
+  });
+});
+
+describe("snapshots (TOD-109)", () => {
+  let snaps: string;
+  beforeEach(() => {
+    snaps = mkdtempSync(join(tmpdir(), "todoom-snaps-"));
+    store.snapshotDir = join(snaps, "snapshots");
+  });
+  afterEach(() => rmSync(snaps, { recursive: true, force: true }));
+
+  it("finds them where the app keeps them on this computer", () => {
+    const expected = process.platform === "win32" ? /AppData[\\/]Local[\\/]fr\.devsecopsforce\.todoom[\\/]snapshots$/ : /fr\.devsecopsforce\.todoom\/snapshots$/;
+    expect(defaultSnapshotDir()).toMatch(expected);
+    expect(store.snapshots()).toEqual({ dir: store.snapshotDir, snapshots: [] });
+  });
+
+  it("takes one as the app does, and lists them newest first", () => {
+    store.create("Todoom", "Gardée");
+    writeFileSync(join(dir, "boards", "b1", "cards", "broken.json"), "{ abîmé");
+    mkdirSync(join(dir, ".presence"));
+    writeFileSync(join(dir, ".presence", "PC.json"), "{}");
+    mkdirSync(join(store.snapshotDir), { recursive: true });
+    writeFileSync(join(store.snapshotDir, "2026-01-01.json"), "{}");
+    writeFileSync(join(store.snapshotDir, "pas un nom.json"), "{}");
+    const { name, files } = store.takeSnapshot();
+    expect(name).toMatch(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_manual$/);
+    const saved = JSON.parse(readFileSync(join(store.snapshotDir, `${name}.json`), "utf8"));
+    expect(saved).toMatchObject({ version: 1, host: expect.any(String) });
+    // The board and the card (with its history), not the broken card nor the presence file.
+    expect(Object.keys(saved.files).sort()).toEqual(expect.arrayContaining(["boards/b1/board.json"]));
+    expect(Object.keys(saved.files).some((p) => p.includes("broken") || p.startsWith(".presence"))).toBe(false);
+    expect(files).toBe(Object.keys(saved.files).length);
+    const list = store.snapshots().snapshots;
+    expect(list.map((s) => s.name)).toEqual([name, "2026-01-01"]);
+    expect(list[0]).toMatchObject({ kind: "manual", time: expect.stringMatching(/^\d{2}:\d{2}$/) });
+    expect(list[1]).toMatchObject({ kind: "daily", day: "2026-01-01", time: null });
+  });
+
+  it("keeps only as many daily ones as the setting says", () => {
+    store.setSettings({ snapshotKeep: 2 });
+    mkdirSync(store.snapshotDir, { recursive: true });
+    for (const day of ["2026-01-01", "2026-01-02", "2026-01-03"]) writeFileSync(join(store.snapshotDir, `${day}.json`), "{}");
+    store.takeSnapshot();
+    expect(store.snapshots().snapshots.filter((s) => s.kind === "daily").map((s) => s.name)).toEqual(["2026-01-03", "2026-01-02"]);
+  });
+
+  it("restores one: files written back, those made since removed, the current state kept first", () => {
+    const kept = store.create("Todoom", "Gardée");
+    store.setSettings({ snapshotKeep: 10 });
+    const { name } = store.takeSnapshot();
+    store.setSettings({ snapshotKeep: 20 });
+    store.update(kept.id, { title: "Changée" });
+    const added = store.create("Todoom", "Ajoutée");
+    store.comment(kept.id, "Après coup");
+    writeFileSync(join(cardsDir(), `${kept.id}.json`), "{ abîmé"); // unreadable since: written over anyway
+    mkdirSync(join(dir, ".presence"));
+    writeFileSync(join(dir, ".presence", "PC.json"), '{"host":"PC"}');
+    mkdirSync(join(dir, "boards", "b1", "agents"));
+    writeFileSync(join(dir, "boards", "b1", "agents", "PC-agent.json"), "{}");
+    const result = store.restoreSnapshot(name);
+    expect(result).toMatchObject({ restored: name, removed: expect.any(Number) });
+    expect(result.removed).toBeGreaterThanOrEqual(2);
+    expect(onDisk(kept.id).title).toBe("Gardée");
+    expect(store.settings().settings).toMatchObject({ snapshotKeep: 10 });
+    expect(existsSync(join(cardsDir(), `${added.id}.json`))).toBe(false);
+    expect(store.comments(store.board("Todoom"), kept.id)).toEqual([]);
+    // Presence and the agent's state are not data a snapshot holds.
+    expect(readFileSync(join(dir, ".presence", "PC.json"), "utf8")).toBe('{"host":"PC"}');
+    expect(existsSync(join(dir, "boards", "b1", "agents", "PC-agent.json"))).toBe(true);
+    // The state before the restore can itself be restored.
+    expect(result.before).toMatch(/_before-restore$/);
+    store.restoreSnapshot(result.before);
+    expect(existsSync(join(cardsDir(), `${added.id}.json`))).toBe(true);
+  });
+
+  it("refuses a bad name, an unknown one, and a snapshot that would write outside the data files", () => {
+    expect(() => store.restoreSnapshot("../settings")).toThrow(/Nom d'instantané refusé/);
+    expect(() => store.restoreSnapshot("2020-01-01")).toThrow(/introuvable/);
+    mkdirSync(store.snapshotDir, { recursive: true });
+    const put = (n: string, files: unknown) => writeFileSync(join(store.snapshotDir, `${n}.json`), JSON.stringify({ version: 1, files }));
+    put("2020-01-02", { "boards/b1/board.json": "{}", "../evil.json": "{}" });
+    put("2020-01-03", { ".presence/PC.json": "{}" });
+    put("2020-01-04", { "boards/b1/cards/x.json": "{ abîmé" });
+    put("2020-01-05", ["boards/b1/board.json"]);
+    writeFileSync(join(store.snapshotDir, "2020-01-06.json"), "{ abîmé");
+    expect(() => store.restoreSnapshot("2020-01-02")).toThrow(/\.\.\/evil\.json n'est pas un fichier de données/);
+    expect(() => store.restoreSnapshot("2020-01-03")).toThrow(/n'est pas un fichier de données/);
+    expect(() => store.restoreSnapshot("2020-01-04")).toThrow(/abîmé : boards\/b1\/cards\/x\.json/);
+    expect(() => store.restoreSnapshot("2020-01-05")).toThrow(/abîmé/);
+    expect(() => store.restoreSnapshot("2020-01-06")).toThrow(/abîmé/);
+    // Nothing touched, not even a snapshot of the current state.
+    expect(store.board("Todoom").name).toBe("Todoom");
+    expect(store.snapshots().snapshots.every((s) => s.name.startsWith("2020-"))).toBe(true);
+  });
+
+  it("knows the data files a restore may touch, as the app", () => {
+    for (const ok of ["settings.json", "boards/b1/board.json", "boards/b1/cards/c1.json", "boards/b1/comments/c1/m1.json", "boards/b1/history/c1/PC-cli.json", "boards/b1/attachments/c1/a1.json"])
+      expect(isRestorable(ok), ok).toBe(true);
+    for (const no of [".presence/PC.json", "boards/b1/agents/PC-agent.json", "boards/../x.json", "boards/b1/cards/../../x.json", "boards/b1/attachments/c1/a1-photo.png", "boards/b1/board.txt", "lecture/x.json", "x.json"])
+      expect(isRestorable(no), no).toBe(false);
+  });
+
+  it("is not for a store restricted to one board", () => {
+    store.restrictTo("Todoom");
+    expect(() => store.snapshots()).toThrow(/Limité à un tableau/);
+    expect(() => store.takeSnapshot()).toThrow(/Limité à un tableau/);
+    expect(() => store.restoreSnapshot("2026-01-01")).toThrow(/Limité à un tableau/);
   });
 });

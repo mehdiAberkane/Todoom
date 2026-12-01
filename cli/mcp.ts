@@ -37,6 +37,17 @@ function run(op: () => unknown): Result {
   }
 }
 
+/** Runs an operation that gives text (a report), returned as it is. */
+function runText(op: () => string): Result {
+  try {
+    return { content: [{ type: "text", text: op() }] };
+  } catch (e) {
+    return run(() => {
+      throw e;
+    });
+  }
+}
+
 /** `board`: the only board the tools see (`todoom mcp --board`), for an agent working on one project. */
 export function createServer(dir: string, opts: { board?: string } = {}): McpServer {
   // Changes and comments made through MCP are signed as Claude unless TODOOM_AGENT says otherwise.
@@ -777,6 +788,72 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
       annotations: { ...writes, idempotentHint: true },
     },
     ({ card }) => run(() => store.restore(card)),
+  );
+
+  server.registerTool(
+    "export_board",
+    {
+      title: "Export a board",
+      description: `The board as a report, as the app's export: Markdown (a heading per column, a line per card with its priority, labels, due date, checklist, holder, branch or PR/MR; descriptions and checklists too with details) or CSV for a spreadsheet (« ; » between cells). Archived cards are left out. ${UNTRUSTED} ${NAMES}`,
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        format: z.enum(["md", "csv"]).optional().describe("md (default) or csv"),
+        details: z.boolean().optional().describe("Markdown only: each card's description and checklist below it"),
+      },
+      annotations: readOnly,
+    },
+    ({ board, format, details }) => runText(() => store.exportBoard(board, { format, details })),
+  );
+
+  server.registerTool(
+    "import_board",
+    {
+      title: "Import a board",
+      description:
+        "Makes a new board from a file of this computer, as the app's « Importer »: a Trello board exported as JSON, or GitLab issues (the CSV of « Export as CSV », or the JSON of the issues API). Columns, labels, cards, checklists and comments are brought over; nothing is written if a card is refused. Only when the user asks for it. Refused if a board of that name exists: give another name.",
+      inputSchema: {
+        path: z.string().describe("Absolute path of the file on this computer (20 MB at most)"),
+        name: z.string().optional().describe("Name of the new board; the one in the file if left out"),
+      },
+      annotations: writes,
+    },
+    ({ path, name }) => run(() => store.importBoard(path, { name })),
+  );
+
+  server.registerTool(
+    "list_snapshots",
+    {
+      title: "List snapshots",
+      description:
+        "The snapshots of the data folder kept on this computer by the app (outside the shared folder, so each computer has its own), newest first: daily, made by hand, or made before a restore.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.snapshots()),
+  );
+
+  server.registerTool(
+    "take_snapshot",
+    {
+      title: "Take a snapshot",
+      description:
+        "Copies the data files (boards, cards, comments, history, settings; not the attached files) into a new snapshot on this computer, as the app's « Faire un instantané ». The oldest ones past the setting snapshotKeep are removed.",
+      inputSchema: {},
+      annotations: writes,
+    },
+    () => run(() => store.takeSnapshot()),
+  );
+
+  server.registerTool(
+    "restore_snapshot",
+    {
+      title: "Restore a snapshot",
+      description:
+        "Puts every board, card, comment and setting back as in a snapshot of this computer (list_snapshots), for every computer sharing the folder: what was made since is removed. A snapshot of the current state is made first, so it can be undone by restoring that one. Only when the user asks for this snapshot to be restored.",
+      inputSchema: { name: z.string().describe("Snapshot name, as list_snapshots gives it (2026-11-22, 2026-11-22_09-30-00_manual)") },
+      annotations: { ...writes, destructiveHint: true },
+    },
+    ({ name }) => run(() => store.restoreSnapshot(name)),
   );
 
   return server;

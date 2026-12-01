@@ -66,7 +66,9 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 - `add_comment`, `delete_comment` ;
 - `list_attachments`, `attach_file`, `remove_attachment` ;
 - `link_cards`, `unlink_cards` ;
-- `archive_card`, `restore_card`.
+- `archive_card`, `restore_card` ;
+- `export_board` (Markdown ou CSV, comme l'export de l'application), `import_board` (export Trello ou GitLab, à la demande de l'utilisateur seulement) ;
+- `list_snapshots`, `take_snapshot`, `restore_snapshot` : les instantanés que l'application garde sur cet ordinateur.
 
 Tableaux, colonnes, étiquettes et priorités se désignent par leur nom (casse et accents
 ignorés, un début unique suffit), les cartes par `TOD-12`.
@@ -111,6 +113,9 @@ les porter d'un ordinateur à l'autre.
   `delete_comment` avec `force`) : seulement à la demande de l'utilisateur, pour ce
   tableau ou cette carte-là. Rien ne les annule : un tableau doit d'abord être dans la
   corbeille, une carte archivée.
+- `restore_snapshot` remet **tout le dossier** comme dans l'instantané, pour tous les
+  ordinateurs : seulement si l'utilisateur demande cet instantané-là. L'état d'avant est
+  gardé dans un instantané « avant restauration », qui l'annule.
 
 ---
 

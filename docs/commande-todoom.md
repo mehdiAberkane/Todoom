@@ -89,6 +89,11 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom attach <carte> <fichier> [--name <nom>]` | joint un fichier, comme l'application : 10 Mo au plus, copié sous un nom nettoyé dans le dossier de la carte |
 | `todoom detach <carte> <nom>` | retire une pièce jointe (nom, début unique du nom, ou identifiant) |
 | `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne |
+| `todoom export <tableau> [--csv] [--details]` | le tableau en rapport, comme l'export de l'application, en texte sur la sortie standard : Markdown (un titre par colonne, une ligne par carte ; `--details` ajoute descriptions et checklists) ou CSV pour un tableur (`;` entre les cellules). Les cartes archivées n'y sont pas. Ex. : `todoom export Todoom --csv > todoom.csv` |
+| `todoom import <fichier> [--name <nom>]` | nouveau tableau depuis un export Trello (JSON) ou des tickets GitLab (CSV « Export as CSV », ou JSON de l'API), comme « Importer » de l'application : colonnes, étiquettes, cartes, checklists et commentaires. 20 Mo au plus ; refusé si une carte ne passe pas les vérifications (rien n'est écrit) ou si le nom est pris |
+| `todoom snapshots` | les instantanés que l'application garde **sur cet ordinateur**, hors du dossier Drive (`%LOCALAPPDATA%\fr.devsecopsforce.todoom\snapshots` sur Windows, `~/Library/Application Support/fr.devsecopsforce.todoom/snapshots` sur Mac ; `TODOOM_SNAPSHOT_DIR` pour un autre) : du jour, à la main, avant restauration |
+| `todoom snapshot` | en fait un maintenant, comme « Faire un instantané » ; les plus anciens au-delà du réglage `snapshotKeep` sont supprimés |
+| `todoom snapshot restore <nom>` | remet tout le dossier comme dans l'instantané (tableaux, cartes, commentaires, historique, réglages ; pas les fichiers joints eux-mêmes), pour tous les ordinateurs, et supprime ce qui a été fait depuis. Fait d'abord un instantané « avant restauration », qui permet de revenir en arrière |
 | `todoom mcp [--board <tableau>]` | lance le serveur MCP ; avec `--board`, ses outils ne voient que ce tableau |
 
 - **Noms** : tableaux, colonnes, étiquettes et priorités se désignent par leur nom. Casse et
@@ -116,7 +121,9 @@ dans `update_board` règle la couleur des cartes par priorité ; `update_board` 
 `onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
 `duplicate_card`, `delete_card` (carte archivée seulement), `delete_comment`, `list_attachments`, `attach_file` et
-`remove_attachment`.
+`remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
+`take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
+l'import et les instantanés sont refusés (ils valent pour tout le dossier).
 
 Pour Claude Code, une fois pour toutes sur chaque PC :
 
