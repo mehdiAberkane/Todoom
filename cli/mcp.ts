@@ -48,12 +48,71 @@ function runText(op: () => string): Result {
   }
 }
 
+/** What an agent may have meant by a name the tool doesn't take: names of the todoom command, or close ones. */
+const LIKELY: Record<string, string[]> = {
+  labels: ["addLabels"],
+  label: ["addLabels", "labels"],
+  unlabel: ["removeLabels"],
+  removelabel: ["removeLabels"],
+  mr: ["mergeRequestUrl"],
+  mrurl: ["mergeRequestUrl"],
+  url: ["mergeRequestUrl"],
+  mrstate: ["mergeRequestState"],
+  body: ["text", "description"],
+  comment: ["text"],
+  message: ["text"],
+  id: ["card"],
+  ref: ["card"],
+  cardid: ["card"],
+  name: ["title"],
+};
+/** A change another tool makes. */
+const OTHER_TOOL: Record<string, string> = {
+  "update_card.column": "move_card",
+  "update_card.position": "move_card",
+  "update_card.comment": "add_comment",
+  "update_card.checklist": "update_checklist",
+  "update_card.claimedBy": "claim_card",
+};
+const simple = (key: string) => key.toLowerCase().replace(/[_-]/g, "");
+
+function guess(tool: string, key: string, accepted: string[]): string | undefined {
+  const other = OTHER_TOOL[`${tool}.${key}`];
+  if (other) return `use ${other}`;
+  const wanted = accepted.find((a) => simple(a) === simple(key)) ?? LIKELY[simple(key)]?.find((a) => accepted.includes(a));
+  return wanted && `did you mean ${wanted}?`;
+}
+
+/**
+ * A tool's parameters, where one it doesn't know is refused, named, rather than dropped
+ * without a word (TOD-118): an agent sending `labels` to update_card would otherwise think
+ * the card changed. The JSON schema given to clients says so too (additionalProperties: false).
+ */
+export function strictInput(tool: string, shape: z.ZodRawShape) {
+  const accepted = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (issue) => {
+      if (issue.code !== "unrecognized_keys") return undefined;
+      const each = issue.keys.map((key) => {
+        const hint = guess(tool, key, accepted);
+        return hint ? `"${key}" (${hint})` : `"${key}"`;
+      });
+      const takes = accepted.length ? `takes ${accepted.join(", ")}` : "takes no parameter";
+      return `Unknown parameter${issue.keys.length > 1 ? "s" : ""} ${each.join(", ")}: ${tool} ${takes}`;
+    },
+  });
+}
+
 /** `board`: the only board the tools see (`todoom mcp --board`), for an agent working on one project. */
 export function createServer(dir: string, opts: { board?: string } = {}): McpServer {
   // Changes and comments made through MCP are signed as Claude unless TODOOM_AGENT says otherwise.
   const store = new Store(dir, identity("mcp", process.env.TODOOM_AGENT ?? "Claude"));
   if (opts.board) store.restrictTo(opts.board);
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
+  // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: { inputSchema?: z.ZodRawShape }, cb: never) =>
+    register(name, { ...config, inputSchema: strictInput(name, config.inputSchema ?? {}) }, cb)) as unknown as typeof server.registerTool;
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
   // Replaces what was there (the board's context): not undone by writing again.
