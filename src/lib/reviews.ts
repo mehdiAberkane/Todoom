@@ -339,6 +339,16 @@ export function recentlyMerged(list: Review[], now = Date.now()): Review[] {
 export const sameUrl = (a: string, b: string) => a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
 
 /** The card a review belongs to: the one with its address, else the one on its branch. */
+/**
+ * The state a line of the PR/MR panel shows by its colour (TOD-117): a merged one is merged,
+ * a draft shows none (it isn't asking for anything yet), else its CI.
+ */
+export type LineState = CiState | "merged";
+export function reviewLineState(review: Pick<Review, "ci" | "draft" | "mergedAt">): LineState {
+  if (review.mergedAt) return "merged";
+  return review.draft ? "none" : review.ci;
+}
+
 export function cardOfReview(review: Review, cards: Card[]): Card | undefined {
   return (
     cards.find((c) => c.mergeRequest && sameUrl(c.mergeRequest.url, review.url)) ??

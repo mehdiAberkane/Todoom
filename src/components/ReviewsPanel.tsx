@@ -4,7 +4,7 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
-import { cardOfReview, parseRepo, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { cardOfReview, parseRepo, reviewLineState, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
 import { formatDateTime } from "../lib/utils";
 
 const REFRESH_MS = 60_000;
@@ -150,7 +150,7 @@ const CI_ICON = { running: "◌", success: "✓", failure: "✕", none: "·" } a
 export function ReleaseLine({ release }: { release: Release | null }) {
   if (!release) return null;
   return (
-    <button className={`release-line release-${release.state}`} onClick={() => openExternal(release.url)} title={t("reviews.release.open")}>
+    <button className={`release-line status-line status-${release.state}`} onClick={() => openExternal(release.url)} title={t("reviews.release.open")}>
       <span className={`ci ci-${release.state}`}>{CI_ICON[release.state]}</span>
       <span className="release-text">{t(`reviews.release.${release.state}`, { tag: release.tag })}</span>
       <span className="muted">{release.state === "running" ? t("reviews.release.since", { date: formatDateTime(release.startedAt) }) : formatDateTime(release.updatedAt)}</span>
@@ -162,7 +162,7 @@ export function ReleaseLine({ release }: { release: Release | null }) {
 export function BranchCiLine({ ci }: { ci: BranchCi | null }) {
   if (!ci) return null;
   return (
-    <button className={`release-line release-${ci.state}`} onClick={() => openExternal(ci.url)} title={t("reviews.main.open")}>
+    <button className={`release-line status-line status-${ci.state}`} onClick={() => openExternal(ci.url)} title={t("reviews.main.open")}>
       <span className={`ci ci-${ci.state}`}>{CI_ICON[ci.state]}</span>
       <span className="release-text">{t(`reviews.main.${ci.state}`, { branch: ci.branch })}</span>
       <span className="muted">
@@ -173,11 +173,11 @@ export function BranchCiLine({ ci }: { ci: BranchCi | null }) {
 }
 
 /** One pull/merge request: CI, number and title (opens it), draft, author, its card. Merged: when instead of the CI. */
-function ReviewItem({ review: r, repo, board, cards, onOpenCard }: { review: Review; repo: Repo; board: Board; cards: Card[]; onOpenCard: (id: string) => void }) {
+export function ReviewItem({ review: r, repo, board, cards, onOpenCard }: { review: Review; repo: Repo; board: Board; cards: Card[]; onOpenCard: (id: string) => void }) {
   const card = cardOfReview(r, cards);
   const cardRef = card ? refOf(board, card) : null;
   return (
-    <li className="review">
+    <li className={`review status-line status-${reviewLineState(r)}`}>
       {r.mergedAt ? (
         <span className="ci ci-merged" title={t("reviews.mergedAt", { date: formatDateTime(r.mergedAt) })}>
           ⑂
