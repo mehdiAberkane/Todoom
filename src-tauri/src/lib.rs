@@ -150,6 +150,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(window_state_plugin())
         .manage(AppState::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -181,6 +182,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(&format!("Todoom v{}", app.package_info().version));
                 set_taskbar_icon(&window);
+                keep_main_window_in_view(&window);
             }
             Ok(())
         })

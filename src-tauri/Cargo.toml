@@ -33,6 +33,9 @@ tauri-plugin-opener = "2"
 base64 = "0.22"
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
+# The main window comes back where it was closed (size, place, screen, maximized),
+# kept in this computer's app config folder, never in the Drive folder.
+tauri-plugin-window-state = "2"
 
 # The taskbar icon and the PR/MR popup's place off the taskbar (windows.rs): the same
 # version as Tauri's own, so its window handles are the same type.
