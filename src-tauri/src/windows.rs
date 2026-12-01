@@ -1,7 +1,94 @@
-//! The app's small windows and its icon: the quick capture window and its global
-//! shortcut, the notification area icon, and the PR/MR popup.
+//! The app's windows and its icon: the main window's place from one opening to the
+//! next, the quick capture window and its global shortcut, the notification area
+//! icon, and the PR/MR popup.
 
 use super::*;
+
+// ---- Main window place -----------------------------------------------------
+// Windows doesn't keep where a window was: the app does. The main window comes back
+// with its size, place (so its screen), maximized or full screen. The state is kept
+// in this computer's app config folder (.window-state.json), never in the Drive
+// folder, or the PC's right-hand screen would follow the window onto the Mac.
+// Nothing is granted to the pages: the plugin's commands stay out of capabilities.
+
+pub(crate) fn window_state_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    use tauri_plugin_window_state::{Builder, StateFlags};
+    Builder::new()
+        // Not VISIBLE: a window closed while hidden must not open hidden.
+        .with_state_flags(
+            StateFlags::SIZE
+                | StateFlags::POSITION
+                | StateFlags::MAXIMIZED
+                | StateFlags::FULLSCREEN,
+        )
+        // Only the main window: the capture window is centred, the popup sits in its corner.
+        .with_filter(|label| label == "main")
+        .build()
+}
+
+/// Pixels of the title bar, below the invisible border, that must be on a screen.
+const TITLE_BAR: (i64, i64) = (8, 28);
+/// Width of title bar to grab the window by.
+const GRAB_WIDTH: i64 = 120;
+
+/// Whether a window whose outer top-left corner is (x, y), `width` wide, can still be
+/// moved with the mouse: a piece of its title bar lies on one of the screens
+/// (x, y, width, height), all in physical pixels.
+pub(crate) fn title_bar_on_a_screen(
+    x: i32,
+    y: i32,
+    width: u32,
+    screens: &[(i32, i32, u32, u32)],
+) -> bool {
+    let (x, y, width) = (i64::from(x), i64::from(y), i64::from(width));
+    screens.iter().any(|&(sx, sy, sw, sh)| {
+        let (sx, sy, sw, sh) = (i64::from(sx), i64::from(sy), i64::from(sw), i64::from(sh));
+        let shared = (x + width).min(sx + sw) - x.max(sx);
+        y + TITLE_BAR.0 >= sy && y + TITLE_BAR.1 <= sy + sh && shared >= GRAB_WIDTH
+    })
+}
+
+/// The plugin only checks that a corner of the window is on a screen: a window left
+/// above a screen, or on one unplugged since, comes back centred on the main screen,
+/// at its first size if it no longer fits there.
+pub(crate) fn keep_main_window_in_view(window: &tauri::WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let (Ok(place), Ok(size), Ok(monitors)) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.available_monitors(),
+    ) else {
+        return;
+    };
+    let screens: Vec<_> = monitors
+        .iter()
+        .map(|m| {
+            (
+                m.position().x,
+                m.position().y,
+                m.size().width,
+                m.size().height,
+            )
+        })
+        .collect();
+    if screens.is_empty() || title_bar_on_a_screen(place.x, place.y, size.width, &screens) {
+        return;
+    }
+    log::info!(
+        "fenêtre principale hors de vue ({}, {}) : recentrée",
+        place.x,
+        place.y
+    );
+    if let Ok(Some(main)) = window.primary_monitor() {
+        let _ = window.set_position(*main.position());
+        if size.width > main.size().width || size.height > main.size().height {
+            let _ = window.set_size(tauri::LogicalSize::new(1360.0, 860.0));
+        }
+    }
+    let _ = window.center();
+}
 
 // ---- Quick capture ---------------------------------------------------------
 // A small window to note an idea from anywhere: a global shortcut, or the
@@ -314,5 +401,31 @@ mod tests {
         );
         // Taller than the screen: capped.
         assert_eq!(pr_popup_place(0, 0, 1920, 1040, 1.0, 5000.0).0, 1008.0);
+    }
+    #[test]
+    fn a_window_counts_as_in_view_while_its_title_bar_can_be_grabbed() {
+        let two = [(0, 0, 1920, 1080), (1920, 0, 2560, 1440)];
+        // On the main screen, on the right-hand one, snapped to its right half.
+        assert!(title_bar_on_a_screen(100, 100, 1360, &two));
+        assert!(title_bar_on_a_screen(3200 - 7, 0, 1280 + 14, &two));
+        // Across both screens: the title bar is on each.
+        assert!(title_bar_on_a_screen(1500, 50, 1000, &two));
+        // Maximized windows sit 8 px out of the screen on Windows.
+        assert!(title_bar_on_a_screen(-8, -8, 1936, &two[..1]));
+    }
+
+    #[test]
+    fn a_window_out_of_reach_is_said_out_of_view() {
+        let main = [(0, 0, 1920, 1080)];
+        // It was on the right-hand screen, unplugged since.
+        assert!(!title_bar_on_a_screen(2000, 100, 1360, &main));
+        // Only a corner left on the screen: the plugin would keep it there.
+        assert!(!title_bar_on_a_screen(1900, 100, 1360, &main));
+        assert!(!title_bar_on_a_screen(-1300, 100, 1360, &main));
+        // Its title bar above the screen, or below it.
+        assert!(!title_bar_on_a_screen(100, -200, 1360, &main));
+        assert!(!title_bar_on_a_screen(100, 1070, 1360, &main));
+        // No screen at all.
+        assert!(!title_bar_on_a_screen(100, 100, 1360, &[]));
     }
 }

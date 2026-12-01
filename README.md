@@ -48,6 +48,12 @@ ignorés ») avec la raison, et Todoom ne l'écrase jamais.
 - Les cartes ont un `order` décimal : déplacer une carte ne réécrit que cette carte.
 - L'app surveille le dossier et se recharge quand un autre PC modifie quelque chose
   (plus un rafraîchissement toutes les 2 min et au retour sur la fenêtre).
+- La fenêtre rouvre où elle a été fermée (taille, place, écran, agrandie ou plein
+  écran). C'est retenu par ordinateur, hors du dossier de données, dans
+  `.window-state.json` (`%APPDATA%\fr.devsecopsforce.todoom` sur Windows,
+  `~/Library/Application Support/fr.devsecopsforce.todoom` sur Mac). Pour revenir à la
+  taille de départ, supprimer ce fichier, l'app fermée. Une fenêtre qui tomberait hors
+  de vue, par exemple sur un écran débranché, revient au centre de l'écran principal.
 
 ## Commande `todoom` et serveur MCP
 

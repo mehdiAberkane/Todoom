@@ -77,3 +77,13 @@ fn the_pr_popup_may_only_size_itself() {
         assert!(call("prpopup", cmd).is_err(), "{cmd}");
     }
 }
+
+#[test]
+fn no_page_may_move_a_window_through_the_window_state_plugin() {
+    // The main window's place is restored and saved from Rust alone (windows.rs).
+    for entry in std::fs::read_dir("capabilities").unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("window-state"), "{}", path.display());
+    }
+}
