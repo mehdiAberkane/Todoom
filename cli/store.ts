@@ -2034,8 +2034,8 @@ export class Store {
       if (!isSnapshotData(rel)) continue;
       const path = join(this.dir, ...rel.split("/"));
       try {
-        if (lstatSync(path).size > MAX_DATA_FILE_BYTES) continue; // skipped by the app too
-        files.push({ path: rel, content: readFileSync(path, "utf8") });
+        const content = readUpTo(path, MAX_DATA_FILE_BYTES);
+        if (content !== null) files.push({ path: rel, content }); // a bigger one is skipped by the app too
       } catch {
         /* gone meanwhile */
       }
@@ -2072,11 +2072,11 @@ export class Store {
       const names = this.snapshots().snapshots.map((s) => s.name);
       throw new TodoomError(`Instantané « ${name} » introuvable. Choix : ${names.join(", ") || "aucun"}`);
     }
-    const size = lstatSync(path).size;
-    if (size > MAX_SNAPSHOT_BYTES) throw new TodoomError(`Instantané refusé : ${(size / 1024 / 1024).toFixed(1)} Mo, au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    const text = readUpTo(path, MAX_SNAPSHOT_BYTES);
+    if (text === null) throw new TodoomError(`Instantané refusé : au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
     let raw: unknown;
     try {
-      raw = JSON.parse(readFileSync(path, "utf8"));
+      raw = JSON.parse(text);
     } catch {
       throw new TodoomError(`Instantané abîmé : ${name}`);
     }
@@ -2162,6 +2162,20 @@ function dataFiles(root: string, dir = root, out: string[] = []): string[] {
     else if (e.isFile() && e.name.endsWith(".json")) out.push(relative(root, path).split(sep).join("/"));
   }
   return out;
+}
+
+/**
+ * A file read as text, opened once: the size checked is the size of the file
+ * read, even if it is replaced meanwhile. null when it is over `max` bytes.
+ */
+function readUpTo(path: string, max: number): string | null {
+  const fd = openSync(path, "r");
+  try {
+    if (fstatSync(fd).size > max) return null;
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** A file to import, read as text: a file, not over MAX_IMPORT_BYTES, without its byte-order mark. */
