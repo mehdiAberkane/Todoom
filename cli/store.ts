@@ -342,6 +342,8 @@ export interface ColumnSettings {
   limit?: number | null;
   /** Cards that stayed this many days are archived; null: never. */
   archiveAfter?: number | null;
+  /** Folded to a narrow strip (true), or open (false), as the app's ⋯ › Replier does (TOD-112). */
+  collapsed?: boolean;
   /** Its place: just before or after this other column. */
   before?: string;
   after?: string;
@@ -369,6 +371,7 @@ function columnPatch(settings: ColumnSettings): Partial<Column> {
     if (!Number.isInteger(n) || n < 1) throw new TodoomError(`${what} : un nombre entier au moins égal à 1 (ou rien), pas ${n}`);
     patch[key] = n;
   }
+  if (settings.collapsed === true) patch.collapsed = true;
   return patch;
 }
 
@@ -855,6 +858,7 @@ export class Store {
         sortChosen: !!c.sort,
         limit: c.limit ?? null,
         archiveAfter: c.archiveAfter ?? null,
+        collapsed: !!c.collapsed,
         cards: cards.filter((card) => card.columnId === c.id).length,
       })),
     };
@@ -874,14 +878,14 @@ export class Store {
 
   /**
    * Changes a column: its name, its place, its sort, its card limit, its automatic
-   * archiving (null removes the last two). Back to « by hand » from a sort, its
+   * archiving (null removes the last two), folded or open. Back to « by hand » from a sort, its
    * cards keep the place they had, as in the app: their order is rewritten to it.
    */
   editColumn(wanted: string, columnName: string, settings: ColumnSettings & { name?: string }) {
     const board = this.board(wanted);
     const column = this.column(board, columnName);
     const { name, ...rest } = settings;
-    if (name === undefined && Object.values(rest).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : nom, place, tri, limite ou archivage");
+    if (name === undefined && Object.values(rest).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : nom, place, tri, limite, archivage, repliée ou ouverte");
     const patch = columnPatch(rest);
     if (patch.sort === "manual" && columnSort(column) !== "manual") {
       const cards = this.cards(board).filter((c) => c.columnId === column.id && !c.archivedAt);
@@ -896,6 +900,7 @@ export class Store {
       const others = columns.filter((c) => c.id !== column.id);
       const next: Column = { ...current, ...patch, ...(name !== undefined ? { name: freeColumnName(others, name) } : {}) };
       for (const k of ["limit", "archiveAfter"] as const) if (rest[k] === null) delete next[k];
+      if (rest.collapsed === false) delete next.collapsed;
       const moved = rest.before !== undefined || rest.after !== undefined;
       return { ...raw, columns: moved ? placed(others, next, rest, (n) => this.column({ ...raw, columns: others }, n)) : columns.map((c) => (c.id === column.id ? next : c)) };
     });

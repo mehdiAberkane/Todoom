@@ -29,11 +29,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
   todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
   todoom column add <tableau> <nom> [--before <colonne> | --after <colonne>]
-                [--sort manual|priority|due|created|updated] [--limit <n>] [--archive-after <jours>]
+                [--sort manual|priority|due|created|updated] [--limit <n>] [--archive-after <jours>] [--collapse]
   todoom column rename <tableau> <colonne> <nouveau nom>
   todoom column move <tableau> <colonne> --before <colonne> | --after <colonne>
   todoom column set <tableau> <colonne> [--sort …] [--limit <n> | --no-limit]
-                [--archive-after <jours> | --no-archive]
+                [--archive-after <jours> | --no-archive] [--collapse | --expand]
   todoom column remove <tableau> <colonne>    ses cartes sont archivées, pas effacées
   todoom labels <tableau>                     étiquettes et niveaux de priorité, avec leurs couleurs
   todoom label add <tableau> <nom> [--color #rrggbb]
@@ -176,6 +176,8 @@ export async function main(argv: string[]): Promise<number> {
       "no-limit": { type: "boolean" },
       "archive-after": { type: "string" },
       "no-archive": { type: "boolean" },
+      collapse: { type: "boolean" },
+      expand: { type: "boolean" },
       key: { type: "string" },
       "no-repo": { type: "boolean" },
       "branch-format": { type: "string" },
@@ -279,10 +281,12 @@ export async function main(argv: string[]): Promise<number> {
         if (!Number.isInteger(n)) throw new TodoomError(`${what} : un nombre entier, pas ${v}`);
         return n;
       };
+      if (o.collapse && o.expand) throw new TodoomError("--collapse ou --expand, pas les deux");
       const settings = {
         sort: o.sort,
         limit: o["no-limit"] ? null : count(o.limit, "--limit"),
         archiveAfter: o["no-archive"] ? null : count(o["archive-after"], "--archive-after"),
+        collapsed: o.collapse ? true : o.expand ? false : undefined,
         before: o.before,
         after: o.after,
       };
