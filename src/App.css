@@ -360,8 +360,6 @@ textarea { resize: vertical; }
 /* The latest tag's build (TOD-78): one line above the PR/MR. */
 .release-line { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 8px; margin: 6px 0; font: inherit; font-size: 13px; text-align: left; color: var(--text); background: none; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .release-line .ci { font-weight: 700; }
-.release-line.release-failure { border-color: var(--danger-text); }
-.release-line.release-running { border-color: var(--accent-2); }
 .release-line { flex-wrap: wrap; }
 .release-line .muted { flex-basis: 100%; padding-left: 24px; font-size: 12px; }
 .reviews-empty { font-size: 13px; color: var(--muted); }
@@ -380,10 +378,19 @@ textarea { resize: vertical; }
 .reviews-checked { margin-top: auto; }
 .ci { width: 18px; text-align: center; font-weight: 800; flex-shrink: 0; }
 .ci-success { color: var(--ok); }
-.ci-failure { color: var(--danger-text); }
+.ci-failure { color: var(--blocked-text); }
 .ci-running { color: var(--accent-2); }
 .ci-none { color: var(--muted); }
 .ci-merged { color: var(--merged); }
+/* A line's state as a bar on its left (TOD-117), beside its icon and text, never instead of them. */
+.status-line { --status: transparent; box-shadow: inset 4px 0 0 var(--status); }
+.status-success { --status: var(--ok); }
+.status-failure { --status: var(--blocked-text); }
+.status-running { --status: var(--accent-2); }
+.status-merged { --status: var(--merged); }
+.reviews-demo { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-height: 100vh; background: var(--bg); color: var(--text); }
+.reviews-demo-tools { display: flex; gap: 8px; align-items: center; }
+.reviews-demo .reviews-panel { border: 1px solid var(--border); border-radius: 10px; }
 .reviews-sub { margin: 10px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .reviews-list.merged .review { opacity: 0.85; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }

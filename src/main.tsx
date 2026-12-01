@@ -4,6 +4,7 @@ import App from "./App";
 import { ZoomIndicator } from "./components/ZoomIndicator";
 import { CaptureWindow } from "./components/CaptureWindow";
 import { PrPopupWindow } from "./components/PrPopupWindow";
+import { ReviewsDemo } from "./components/ReviewsDemo";
 import type { PrNotice } from "./lib/reviewWatch";
 import { isTauri } from "./lib/backend";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -13,8 +14,10 @@ const label = isTauri ? getCurrentWindow().label : "";
 const capture = label === "capture";
 if (capture) document.documentElement.classList.add("capture-page");
 // Under `vite dev` in a browser, ?prpopup-demo shows the popup with sample notices.
-const demo = !isTauri && import.meta.env.DEV && new URLSearchParams(location.search).has("prpopup-demo");
+const demo = import.meta.env.DEV && !isTauri && new URLSearchParams(location.search).has("prpopup-demo");
 const prPopup = label === "prpopup" || demo;
+// ?reviews-demo shows the PR/MR panel's lines in every state (TOD-117).
+const reviewsDemo = import.meta.env.DEV && !isTauri && new URLSearchParams(location.search).has("reviews-demo");
 if (prPopup) document.documentElement.classList.add("prpopup-page");
 const DEMO: PrNotice[] = [
   { id: "1", kind: "opened", repo: "mehdiAberkane/Todoom", number: "#61", title: "Notifications PR/MR en popup", author: "mehdiAberkane", url: "https://github.com/mehdiAberkane/Todoom/pull/61", card: "TOD-60" },
@@ -29,7 +32,9 @@ const DEMO: PrNotice[] = [
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {prPopup ? (
+    {reviewsDemo ? (
+      <ReviewsDemo />
+    ) : prPopup ? (
       <PrPopupWindow demo={demo ? DEMO : undefined} />
     ) : capture ? (
       <CaptureWindow />

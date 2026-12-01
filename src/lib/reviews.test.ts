@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { cardOfReview, ciOfChecks, ciOfPipeline, githubReviews, gitlabReviews, parseRepo, parseReviews, recentlyMerged, repoKey, reviewError, shownRelease } from "./reviews";
+import { cardOfReview, ciOfChecks, ciOfPipeline, githubReviews, gitlabReviews, parseRepo, parseReviews, recentlyMerged, repoKey, reviewError, reviewLineState, shownRelease } from "./reviews";
 
 describe("the repository of a board", () => {
   it("is read from the address one copies, web or clone", () => {
@@ -232,6 +232,18 @@ describe("merged ones", () => {
     expect(parseReviews("github", out, now).merged.map((r) => r.number)).toEqual([31, 30]);
     expect(recentlyMerged(githubReviews(out).merged, now).map((r) => r.number)).toEqual([31, 30]);
     expect(githubReviews(JSON.stringify({ data: { repository: { open: { nodes: [{ number: 1, title: "o" }] }, merged: { nodes: [] } } } })).open[0].mergedAt).toBeUndefined();
+  });
+});
+
+describe("the colour of a line (TOD-117)", () => {
+  it("is the CI of an open one, none for a draft, merged for a merged one", () => {
+    expect(reviewLineState({ ci: "failure", draft: false })).toBe("failure");
+    expect(reviewLineState({ ci: "running", draft: false })).toBe("running");
+    expect(reviewLineState({ ci: "success", draft: false })).toBe("success");
+    expect(reviewLineState({ ci: "none", draft: false })).toBe("none");
+    // A draft isn't asking for anything yet: no colour, even with a red CI (its icon still says so).
+    expect(reviewLineState({ ci: "failure", draft: true })).toBe("none");
+    expect(reviewLineState({ ci: "success", draft: false, mergedAt: "2026-12-01T14:02:00Z" })).toBe("merged");
   });
 });
 
