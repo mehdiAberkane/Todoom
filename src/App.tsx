@@ -8,6 +8,7 @@ import { deriveKey, numbering } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
 import { notifyChanges } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
+import { useSettingsLayers } from "./lib/settingsLayers";
 import { getLang, setLang, systemLang, t } from "./lib/i18n";
 import { localGet, localSet, toISODate } from "./lib/utils";
 import { Sidebar } from "./components/Sidebar";
@@ -76,8 +77,11 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
+  // The shared settings, under those changed on this computer (TOD-121).
+  const layers = useSettingsLayers(backend, data.settings, actions.saveSettings);
+  const appSettings = layers.settings;
   // Before the settings are read, keep the language last used here rather than flicker.
-  const language = status === "loading" ? getLang() : (data.settings.language ?? systemLang());
+  const language = status === "loading" ? getLang() : (appSettings.language ?? systemLang());
   setLang(language);
   useEffect(() => {
     backend.setLanguage(language).catch(() => {});
@@ -159,7 +163,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     });
   }, [activeBoards, data.cards, data.history, incomplete, actions, hourTick]);
   // Quick capture: an idea becomes a card at the top of the first column of the chosen board.
-  const target = captureBoard(activeBoards, data.settings.captureBoard);
+  const target = captureBoard(activeBoards, appSettings.captureBoard);
   const captureTarget: CaptureTarget = { boards: activeBoards.filter((b) => b.columns.length).map((b) => ({ id: b.id, name: b.name })), boardId: target?.id ?? null };
   const capture = (boardId: string, title: string) => {
     const b = activeBoards.find((x) => x.id === boardId);
@@ -183,12 +187,12 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     return () => offs.forEach((off) => off.then((f) => f()));
   }, [incomplete]);
   // Plain text summaries for the phone, in the « lecture » folder.
-  const workColumns = useMemo(() => myWorkColumns(data.settings), [data.settings]);
-  useReadingCopy(data.settings.readingCopy !== false, !incomplete && !error, data.boards, data.cards, workColumns, hourTick);
+  const workColumns = useMemo(() => myWorkColumns(appSettings), [appSettings]);
+  useReadingCopy(appSettings.readingCopy !== false, !incomplete && !error, data.boards, data.cards, workColumns, hourTick);
   // Last week in review, once a week, beside them (TOD-71).
-  useWeeklyCopy(data.settings.readingCopy !== false && data.settings.weeklySummary !== false, !incomplete && !error, activeBoards, data.cards, data.history, hourTick);
+  useWeeklyCopy(appSettings.readingCopy !== false && appSettings.weeklySummary !== false, !incomplete && !error, activeBoards, data.cards, data.history, hourTick);
   // Ideas dropped from the phone into the inbox become cards.
-  const inboxIssues = useInbox(data.settings.inbox !== false, !incomplete && !error, activeBoards, data.cards, unsavedIds, data.settings, actions);
+  const inboxIssues = useInbox(appSettings.inbox !== false, !incomplete && !error, activeBoards, data.cards, unsavedIds, appSettings, actions);
   // PR/MR of the boards' repositories: what changed goes to the popup.
   // A card's PR/MR merged or closed (TOD-69): its state, and the move its board asks for,
   // written as « Todoom » in its history; a move can be undone (Ctrl + Z).
@@ -211,9 +215,9 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
       actions.saveCard({ ...card, columnId, order });
     },
   };
-  const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, data.settings, mergeHandlers);
+  const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
-  const snapshotKeep = data.settings.snapshotKeep;
+  const snapshotKeep = appSettings.snapshotKeep;
   useEffect(() => {
     if (incomplete || error) return;
     dailySnapshot(snapshotKeep ?? DEFAULT_KEEP).catch((e) => console.warn("snapshot", e));
@@ -271,8 +275,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     setBoardId(id);
     setPage(null);
   };
-  const { background, backgroundDim } = data.settings;
-  const theme = useAppearance(data.settings);
+  const { background, backgroundDim } = appSettings;
+  const theme = useAppearance(appSettings);
   const backgroundStyle = background ? { backgroundImage: `${veilOf(theme, backgroundDim)}, url("${background}")` } : undefined;
 
   useEffect(() => {
@@ -307,8 +311,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   ];
 
   const myWorkCount = useMemo(
-    () => myWork(activeBoards, data.cards, myWorkColumns(data.settings)).reduce((n, g) => n + g.columns.reduce((m, c) => m + c.cards.length, 0), 0),
-    [activeBoards, data.cards, data.settings],
+    () => myWork(activeBoards, data.cards, myWorkColumns(appSettings)).reduce((n, g) => n + g.columns.reduce((m, c) => m + c.cards.length, 0), 0),
+    [activeBoards, data.cards, appSettings],
   );
 
   // Read on each render: the hourly tick redraws the app, so the counts below
@@ -339,7 +343,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         counts={counts}
         onSelect={openBoard}
         onCreate={(name, template) => openBoard(actions.createBoard(name, data.boards, template).id)}
-        defaultTemplate={defaultTemplate(data.settings.boardTemplate, activeBoards)}
+        defaultTemplate={defaultTemplate(appSettings.boardTemplate, activeBoards)}
         onImport={(imported) => openBoard(actions.importBoard(imported, data.boards).id)}
         settingsOpen={showSettings}
         onOpenSettings={() => setPage("settings")}
@@ -395,8 +399,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
           <MyWork
             boards={activeBoards}
             cards={data.cards}
-            settings={data.settings}
-            onSaveSettings={actions.saveSettings}
+            settings={appSettings}
+            onSaveSettings={layers.save}
             index={cardIndex}
             comments={data.comments}
             reviews={openReviews}
@@ -405,8 +409,9 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
           />
         ) : showSettings ? (
           <SettingsPage
-            settings={data.settings}
-            onSave={actions.saveSettings}
+            settings={appSettings}
+            onSave={layers.save}
+            layers={layers}
             boards={activeBoards}
             onRestored={reload}
             captureBoardId={target?.id ?? null}
@@ -448,7 +453,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
             <div className="empty-skull">💀</div>
             <h2>{t("empty.title")}</h2>
             <p>{t("empty.tagline")}</p>
-            <button className="btn-primary big" onClick={() => setBoardId(actions.createBoard(t("empty.firstBoard"), data.boards, defaultTemplate(data.settings.boardTemplate, activeBoards)).id)}>
+            <button className="btn-primary big" onClick={() => setBoardId(actions.createBoard(t("empty.firstBoard"), data.boards, defaultTemplate(appSettings.boardTemplate, activeBoards)).id)}>
               {t("empty.create")}
             </button>
           </div>

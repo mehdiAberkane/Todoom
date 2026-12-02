@@ -23,6 +23,7 @@ mod data;
 mod export;
 mod folder;
 mod inbox;
+mod local_settings;
 mod reading;
 mod reviews;
 mod snapshots;
@@ -33,6 +34,7 @@ use data::*;
 use export::*;
 use folder::*;
 use inbox::*;
+use local_settings::*;
 use reading::*;
 use reviews::*;
 use snapshots::*;
@@ -213,6 +215,8 @@ pub fn run() {
             list_reviews,
             forge_hosts,
             set_forge_host,
+            local_settings,
+            save_local_settings,
             open_pr_popup,
             pr_popup_layout
         ])

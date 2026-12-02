@@ -72,9 +72,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               ou début unique du texte
   todoom search <texte> [--archived]          cartes de tous les tableaux qui contiennent le texte
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
-  todoom settings                             réglages partagés par tous les ordinateurs (settings.json)
-  todoom settings set <clé> <valeur>          change un réglage (on/off, nombre, liste « a, b », nom de tableau)
-  todoom settings reset <clé>...              remet un réglage à sa valeur par défaut
+  todoom settings                             réglages de ce PC, et d'où ils viennent (ce PC, partagés, par défaut)
+  todoom settings set <clé> <valeur>          change un réglage pour ce PC (on/off, nombre, liste « a, b », nom de tableau)
+                                              --shared : dans les réglages partagés par tous les ordinateurs
+  todoom settings reset <clé>...              ce PC suit de nouveau les réglages partagés pour ce réglage
+                                              --shared : remet le réglage partagé à sa valeur par défaut
   todoom activity [--period today|yesterday|week] [--board <tableau>] [--who <texte>]
                 [--kind created|moved|claim|comment|archive|other] [--limit <n>]
                                               qui a fait quoi (page « Activité »), et les prises oubliées
@@ -172,6 +174,7 @@ export async function main(argv: string[]): Promise<number> {
       board: { type: "string" },
       conversation: { type: "string" },
       force: { type: "boolean" },
+      shared: { type: "boolean" },
       due: { type: "string" },
       "no-due": { type: "boolean" },
       repeat: { type: "string" },
@@ -415,15 +418,17 @@ export async function main(argv: string[]): Promise<number> {
         out(store().settings());
         return 0;
       }
+      const shared = o.shared === true;
       if (action === "set" && key && value.length) {
-        out(store().setSettings({ [key]: value.join(" ") }));
+        out(store().setSettings({ [key]: value.join(" ") }, { shared }));
         return 0;
       }
       if (action === "reset" && key) {
-        out(store().setSettings(Object.fromEntries(rest.slice(1).map((k) => [k, null]))));
+        const keys = rest.slice(1);
+        out(shared ? store().setSettings(Object.fromEntries(keys.map((k) => [k, null])), { shared }) : store().setSettings({}, { reset: keys }));
         return 0;
       }
-      throw new TodoomError("Usage : todoom settings [set <clé> <valeur> | reset <clé>...]");
+      throw new TodoomError("Usage : todoom settings [set <clé> <valeur> | reset <clé>...] [--shared]");
     }
 
     case "activity":

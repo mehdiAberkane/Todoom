@@ -25,7 +25,7 @@ mémorisé par machine.
 Todoom/
   boards/<idTableau>/board.json         nom, clé, colonnes, étiquettes, contexte, dépôt
   boards/<idTableau>/cards/<idCarte>.json
-  settings.json                         paramètres partagés (fond d'écran, notifications…)
+  settings.json                         paramètres partagés, la base (chaque PC garde ceux changés chez lui hors de Drive)
   boards/<idTableau>/comments/<idCarte>/<id>.json      un fichier par commentaire
   boards/<idTableau>/history/<idCarte>/<auteur>.json   historique, un fichier par PC ou outil
   boards/<idTableau>/attachments/<idCarte>/…           pièces jointes

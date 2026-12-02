@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { DEFAULT_KEEP, parseName, type SnapshotInfo } from "../lib/snapshots";
 import { prune, restoreSnapshot, takeSnapshot } from "../lib/snapshotter";
 import { backend } from "../lib/backend";
@@ -7,7 +7,18 @@ import { t } from "../lib/i18n";
 import { DangerButton } from "./ui";
 
 /** The snapshots of the data folder kept on this computer: how many, made when, and putting one back. */
-export function SnapshotsSection({ keep, onKeep, onRestored }: { keep: number | undefined; onKeep: (n: number) => void; onRestored: () => void }) {
+export function SnapshotsSection({
+  keep,
+  onKeep,
+  onRestored,
+  keepMark,
+}: {
+  keep: number | undefined;
+  onKeep: (n: number) => void;
+  onRestored: () => void;
+  /** Shown next to the number kept when this computer holds it (TOD-121). */
+  keepMark?: ReactNode;
+}) {
   const kept = keep ?? DEFAULT_KEEP;
   const [list, setList] = useState<SnapshotInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,6 +73,7 @@ export function SnapshotsSection({ keep, onKeep, onRestored }: { keep: number | 
             onBlur={() => prune(kept).then(refresh)}
           />
         </label>
+        {keepMark}
         <button className="btn-ghost" disabled={busy} onClick={takeNow}>
           {t("snapshots.takeNow")}
         </button>

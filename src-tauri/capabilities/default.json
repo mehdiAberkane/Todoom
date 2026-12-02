@@ -51,6 +51,8 @@
     "allow-list-reviews",
     "allow-forge-hosts",
     "allow-set-forge-host",
+    "allow-local-settings",
+    "allow-save-local-settings",
     "allow-open-pr-popup"
   ]
 }
