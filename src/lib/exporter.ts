@@ -1,5 +1,7 @@
 // A board as a report: Markdown (to paste or read) or CSV (for a spreadsheet).
 // Cards on the board only, column by column; archived ones are left out.
+import type { BoardInfo } from "./boardInfo";
+import { sheetMarkdown } from "./sheetFields";
 import type { Board, Card } from "../types";
 import { prioritiesOf } from "./priority";
 import { refOf } from "./shortid";
@@ -19,7 +21,15 @@ function columnsWithCards(board: Board, cards: Card[]) {
 }
 
 /** A heading per column, a line per card with what it carries; descriptions and checklists below when asked. */
-export function boardMarkdown(board: Board, cards: Card[], opts: { details?: boolean; at?: Date } = {}): string {
+/**
+ * `info` and `boardName`: the board's project sheet (TOD-129) and how to name the
+ * boards it links to; the detailed export ends with it.
+ */
+export function boardMarkdown(
+  board: Board,
+  cards: Card[],
+  opts: { details?: boolean; at?: Date; info?: BoardInfo; boardName?: (id: string) => string } = {},
+): string {
   const at = opts.at ?? new Date();
   const columns = columnsWithCards(board, cards);
   const total = columns.reduce((n, c) => n + c.cards.length, 0);
@@ -45,6 +55,10 @@ export function boardMarkdown(board: Board, cards: Card[], opts: { details?: boo
       }
     }
     lines.push("");
+  }
+  if (opts.details) {
+    const sheet = sheetMarkdown(opts.info, opts.boardName ?? ((id) => id));
+    if (sheet) lines.push(sheet, "");
   }
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }

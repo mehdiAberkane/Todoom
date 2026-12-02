@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType, Presence } from "../types";
 import { nextUpdatedAt, now, reorder, uid, validDue } from "./utils";
-import { agentProblem, attachmentProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
+import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, isDoneName, withLink, withoutLink } from "./links";
@@ -15,6 +15,7 @@ import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_
 import { readAsBase64 } from "./fileData";
 import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
+import { emptyInfo, infoPath, writeSection, type BoardInfo, type InfoSection } from "./boardInfo";
 
 /** How many actions can be undone, one after the other. */
 const UNDO_DEPTH = 30;
@@ -39,12 +40,14 @@ export interface Data {
   agents: Record<string, AgentStatus[]>;
   /** Attached files by card id, oldest first. */
   attachments: Record<string, Attachment[]>;
+  /** Each board's project sheet (TOD-127), by board id; none for a board without one. */
+  info: Record<string, BoardInfo>;
 }
 
 export type SyncStatus = "loading" | "synced" | "saving" | "error";
 
 export const DEFAULT_SETTINGS: AppSettings = { background: null, backgroundDim: 0.45, language: null, updatedAt: "" };
-const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {} };
+const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {}, info: {} };
 const SETTINGS_PATH = "settings.json";
 // Safety net only: the folder watcher reports other machines' changes as they happen.
 const POLL_MS = 120_000;
@@ -106,7 +109,7 @@ function normalizeCard(raw: Partial<Card>, boardId: string): Card {
   };
 }
 
-type Kind = "board" | "card" | "settings" | "presence" | "comment" | "history" | "agent" | "attachment";
+type Kind = "board" | "card" | "settings" | "presence" | "comment" | "history" | "agent" | "attachment" | "info";
 
 /** Which kind of Todoom file a path is, or null for files Todoom doesn't own. */
 function kindOf(parts: string[]): Kind | null {
@@ -115,6 +118,8 @@ function kindOf(parts: string[]): Kind | null {
   if (parts.length === 1 && parts[0].startsWith("settings")) return "settings";
   if (parts[0] !== "boards") return null;
   if (parts.length === 3 && parts[2].startsWith("board")) return "board";
+  // The project sheet, and its Drive conflict copies (« info (1).json »).
+  if (parts.length === 3 && parts[2].startsWith("info")) return "info";
   if (parts.length === 4 && parts[2] === "cards") return "card";
   if (parts.length === 4 && parts[2] === "agents") return "agent";
   if (parts.length === 5 && parts[2] === "comments") return "comment";
@@ -144,6 +149,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
   const history: Data["history"] = Object.create(null);
   const agents: Data["agents"] = Object.create(null);
   const attachments = new Map<string, Attachment>();
+  const info: Data["info"] = Object.create(null);
 
   for (const file of files) {
     const parts = file.path.split("/");
@@ -174,7 +180,9 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
                 ? agentProblem(raw)
                 : kind === "attachment"
                   ? attachmentProblem(raw)
-                  : settingsProblem(raw);
+                  : kind === "info"
+                    ? (boardInfoProblem(raw) ?? (raw.boardId !== parts[1] ? { code: "bad_field" as const, field: "boardId" } : null))
+                    : settingsProblem(raw);
     if (why) {
       issues.push({ path: file.path, reason: why });
       continue;
@@ -186,6 +194,13 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     }
     if (kind === "attachment") {
       attachments.set(raw.id, raw as Attachment);
+      continue;
+    }
+    if (kind === "info") {
+      // A Drive conflict copy of the sheet: the one written last wins.
+      const sheet = raw as BoardInfo;
+      const prev = info[sheet.boardId];
+      if (!prev || (sheet.updatedAt ?? "") > (prev.updatedAt ?? "")) info[sheet.boardId] = sheet;
       continue;
     }
     if (kind === "agent") {
@@ -243,6 +258,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     history,
     agents,
     attachments: groupAttachments([...attachments.values()]),
+    info,
   };
 }
 
@@ -694,6 +710,26 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       enqueue(movePath(boardId, cardId, back), { kind: "move", boardId, cardId, back });
     };
 
+    /**
+     * Writes one section of a board's project sheet (TOD-127), signed by this
+     * computer and dated, as the todoom command does: the fields given replace
+     * those there, null removes one.
+     */
+    const saveBoardInfo = (boardId: string, section: InfoSection, fields: Record<string, unknown>) => {
+      if (!hostRef.current) return;
+      const before = dataRef.current.info[boardId] ?? emptyInfo(boardId);
+      const next: BoardInfo = {
+        ...writeSection(before, section, fields, { host: hostRef.current }, now()),
+        updatedAt: nextUpdatedAt(before.updatedAt),
+      };
+      if (boardInfoProblem(next)) return;
+      // At once in dataRef too: two sections written in a row both stay.
+      const add = (d: Data): Data => ({ ...d, info: { ...d.info, [boardId]: next } });
+      dataRef.current = add(dataRef.current);
+      setData(add);
+      writeJson(infoPath(boardId), next);
+    };
+
     const saveBoard = (board: Board) => {
       const before = dataRef.current.boards.find((b) => b.id === board.id);
       const saved = { ...board, updatedAt: nextUpdatedAt(board.updatedAt) };
@@ -706,6 +742,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       saveCard,
       deleteCard,
       saveBoard,
+      saveBoardInfo,
       /** A card as it is now: as last read, or as saved here since. */
       cardNow: (boardId: string, cardId: string) => currentCard(cardId, boardId),
 

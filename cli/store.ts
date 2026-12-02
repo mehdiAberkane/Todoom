@@ -2186,7 +2186,16 @@ export class Store {
     const board = this.board(wanted);
     setLang(this.language());
     const cards = this.cards(board);
-    return opts.format === "csv" ? boardCsv(board, cards) : boardMarkdown(board, cards, { details: opts.details });
+    if (opts.format === "csv") return boardCsv(board, cards);
+    // The project sheet ends the detailed export, as in the app; an unreadable one is left out.
+    let info: BoardInfo | undefined;
+    try {
+      info = opts.details ? this.readInfo(board) : undefined;
+    } catch {
+      info = undefined;
+    }
+    const names = new Map(this.allBoards(true).map((b) => [b.id, b.name]));
+    return boardMarkdown(board, cards, { details: opts.details, info, boardName: (id) => names.get(id) ?? id });
   }
 
   /**

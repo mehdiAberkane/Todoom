@@ -12,7 +12,18 @@ import { isDoneName } from "../lib/links";
  * The board's context page: repository, working rules, vocabulary, what each
  * column means. Agents read it before taking a ticket. Saved when closed.
  */
-export function BoardContext({ board, onSave, onClose }: { board: Board; onSave: (b: Board) => void; onClose: () => void }) {
+export function BoardContext({
+  board,
+  onSave,
+  onClose,
+  onOpenSheet,
+}: {
+  board: Board;
+  onSave: (b: Board) => void;
+  onClose: () => void;
+  /** Goes to the board's whole project sheet (TOD-129), once this page is saved. */
+  onOpenSheet?: () => void;
+}) {
   const [text, setText] = useState(board.description ?? "");
   const [preview, setPreview] = useState(false);
   const [format, setFormat] = useState(board.branchFormat ?? "");
@@ -132,6 +143,11 @@ export function BoardContext({ board, onSave, onClose }: { board: Board; onSave:
         <p className="hint">{t("context.branchFormatHint", { example })}</p>
       </div>
       <div className="modal-foot">
+        {onOpenSheet && (
+          <button className="btn-ghost" onClick={() => (close(), onOpenSheet())} title={t("sheet.buttonTitle")}>
+            {t("sheet.seeSheet")}
+          </button>
+        )}
         {text.trim() && (
           <button className="btn-ghost" onClick={() => setPreview((p) => !p)}>
             {preview ? t("md.edit") : t("md.preview")}

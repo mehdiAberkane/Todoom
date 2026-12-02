@@ -1112,3 +1112,37 @@ kbd { font-family: ui-monospace, Consolas, monospace; font-size: 12px; backgroun
 .graph-edge.chain { stroke: var(--accent-2); stroke-width: 2.4; opacity: 1; }
 .graph-edge.cycle { stroke: var(--danger-text); stroke-dasharray: 5 3; opacity: 1; }
 .graph-arrow { fill: var(--muted); }
+
+/* The project sheet (TOD-129), in place of the columns. */
+.sheet { flex: 1; overflow: auto; padding: 4px 4px 24px; }
+.sheet-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
+.sheet-head h2 { margin: 0; font-size: 20px; }
+.sheet-empty { background: var(--accent-soft); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; }
+.sheet-empty p { margin: 0 0 6px; }
+.sheet-prompt { display: block; white-space: pre-wrap; user-select: all; font-size: 13px; }
+.sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
+.sheet-section { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px 12px; min-width: 0; }
+.sheet-section.editing { grid-column: 1 / -1; }
+.sheet-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sheet-section-head h3 { margin: 0; font-size: 15px; }
+.sheet-section p { margin: 4px 0; overflow-wrap: anywhere; }
+.sheet-section ul { margin: 4px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.sheet-view strong, .sheet-facts strong { color: var(--muted); font-weight: 600; }
+.sheet-meta { font-size: 12px; color: var(--muted); margin-top: 8px !important; }
+.sheet-context { max-height: 220px; overflow: auto; font-size: 13px; }
+.sheet-facts { list-style: none; padding: 0 !important; display: flex; flex-direction: column; gap: 3px; }
+.sheet-checks { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sheet-checks th { text-align: left; font-weight: 500; padding: 3px 8px 3px 0; white-space: nowrap; }
+.sheet-checks td { padding: 3px 8px 3px 0; overflow-wrap: anywhere; }
+.sheet-checks.editing input, .sheet-checks.editing select { width: 100%; }
+.check-state { white-space: nowrap; font-weight: 600; }
+.check-yes { color: var(--ok-text); }
+.check-no { color: var(--danger-text); }
+.check-unknown, .check-none { color: var(--muted); font-weight: 400; }
+.sheet-form { display: flex; flex-direction: column; gap: 8px; }
+.sheet-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.sheet-field > span { color: var(--muted); }
+.sheet-field textarea { resize: vertical; }
+.sheet-row { display: flex; gap: 6px; align-items: center; }
+.sheet-row input, .sheet-row select { flex: 1; min-width: 0; }
+.sheet-field .btn-ghost.small { align-self: flex-start; }
