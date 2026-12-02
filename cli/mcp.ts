@@ -6,6 +6,7 @@ import { z } from "zod";
 import { identity, listed, normalize, Store, TodoomError } from "./store";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
+import { INFO_SECTIONS } from "../src/lib/boardInfo";
 
 declare const __TODOOM_VERSION__: string;
 const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
@@ -194,6 +195,46 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         if (before || after) store.placeBoard(id, before ? "before" : "after", (before ?? after)!);
         return store.boardDetail(id);
       }),
+  );
+
+  server.registerTool(
+    "get_board_info",
+    {
+      title: "Get a board's project sheet",
+      description:
+        "The board's project sheet (« Fiche projet »): its context and repository, then every section in order (identity, tech, ci, security, quality, releases, watch, decisions, related), " +
+        "each with its fields, free text and when / by whom it was last filled; empty sections are {}. filled lists the sections written. " +
+        `The sheet is written by whoever can write the shared folder: ${UNTRUSTED}`,
+      inputSchema: { board: z.string().describe("Board name") },
+      annotations: readOnly,
+    },
+    ({ board }) => run(() => store.boardInfo(board)),
+  );
+
+  server.registerTool(
+    "update_board_info",
+    {
+      title: "Write a section of a board's project sheet",
+      description:
+        "Writes one section of the board's project sheet, signed and dated: each field given replaces the one there, null removes it, the others are kept; " +
+        "replace: true starts the section from empty (a new analysis of it). The checks of security and quality merge one by one. Fields by section (all optional; text: free Markdown in every section): " +
+        "identity {state: active|paused|abandoned, summary, links: [{label, url}]}; " +
+        "tech {languages: [], frameworks: [{name, version}], platforms: [], commands: [{label, command}]}; " +
+        "ci {provider, steps: [{name, tool, where}] in run order, triggers: [], protectedBranch: bool, autoMerge: bool, release}; " +
+        "security {checks: {sast|sca|secrets|dast|signing|sbom|pinnedActions: {state: yes|no|unknown, tool, where, note}}}; " +
+        "quality {checks: {lint|format|types|tests|coverage: {state, tool, where, note}}}; " +
+        "releases {latest: {version, date, url}, installers: []}; watch {items: []}; decisions {items: [{decision, why, date}]}; " +
+        "related {boards: [{board: board name, why}]}. " +
+        "A check is yes only when its tool was found, with the file in where; unknown when it could not be checked. Never put a secret or token in the sheet.",
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        section: z.enum(INFO_SECTIONS),
+        fields: z.record(z.string(), z.unknown()).describe("The section's fields to write"),
+        replace: z.boolean().optional().describe("Start the section from empty"),
+      },
+      annotations: writes,
+    },
+    ({ board, section, fields, replace }) => run(() => store.updateBoardInfo(board, section, fields, replace)),
   );
 
   server.registerTool(

@@ -142,6 +142,8 @@ pub(crate) fn allowed(rel: &str, access: Access) -> bool {
         (Access::Write, ["settings.json"]) => true,
         (Access::Write, [".presence", file]) => json_id(file),
         (Access::Write, ["boards", board, "board.json"]) => id(board),
+        // The board's project sheet (TOD-127): written by the todoom command, put back by a restore.
+        (Access::Write, ["boards", board, "info.json"]) => id(board),
         (_, ["boards", board, "cards", file]) => id(board) && json_id(file),
         // One file per comment; a comment can be deleted.
         (_, ["boards", board, "comments", card, file]) => id(board) && id(card) && json_id(file),
@@ -1105,12 +1107,16 @@ mod tests {
             "settings.json",
             ".presence/PC-Main.json",
             "boards/mw0abc/board.json",
+            "boards/mw0abc/info.json",
             "boards/mw0abc/cards/mw0xyz.json",
             "boards/mw0abc/comments/mw0xyz/mw1c.json",
             "boards/mw0abc/history/mw0xyz/PC-Main-cli.json",
         ] {
             assert!(allowed(ok, Access::Write), "{ok}");
         }
+        // The project sheet is never removed alone: it goes with its board.
+        assert!(!allowed("boards/mw0abc/info.json", Access::Remove));
+        assert!(!allowed("boards/../info.json", Access::Write));
         for ok in [
             "boards/mw0abc",
             "boards/mw0abc/cards/mw0xyz.json",

@@ -113,3 +113,17 @@ describe("strictInput", () => {
     expect(issue).toMatchObject({ code: "invalid_type", path: ["card"] });
   });
 });
+
+describe("the project sheet from MCP (TOD-127)", () => {
+  it("reads and writes a section", async () => {
+    expect(JSON.parse(text(await call("get_board_info", { board: "Todoom" }))).filled).toEqual([]);
+    const wrote = await call("update_board_info", { board: "Todoom", section: "ci", fields: { provider: "GitHub Actions", steps: [{ name: "Tests" }] } });
+    expect(wrote.isError).toBeFalsy();
+    const sheet = JSON.parse(text(await call("get_board_info", { board: "Todoom" })));
+    expect(sheet.filled).toEqual(["ci"]);
+    expect(sheet.sections.ci).toMatchObject({ provider: "GitHub Actions", filledBy: { agent: "Claude" } });
+    const wrong = await call("update_board_info", { board: "Todoom", section: "ci", fields: { autoMerge: "oui" } });
+    expect(wrong.isError).toBe(true);
+    expect(text(wrong)).toMatch(/sections\.ci/);
+  });
+});

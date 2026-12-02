@@ -1,0 +1,907 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mehdiAberkane/Todoom/schema/info.schema.json",
+  "title": "Todoom project sheet",
+  "description": "A board's project sheet: boards/<id>/info.json. Missing file or fields: an empty sheet. Written through the todoom command or MCP server (update_board_info), one section at a time.",
+  "type": "object",
+  "required": [
+    "boardId",
+    "sections"
+  ],
+  "properties": {
+    "boardId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "The board's id, also its folder name."
+    },
+    "updatedAt": {
+      "type": "string",
+      "description": "Moves on at every write."
+    },
+    "sections": {
+      "type": "object",
+      "description": "In the order the sheet shows them. A section unknown to this version is kept as it is.",
+      "properties": {
+        "identity": {
+          "type": "object",
+          "description": "Name aside: what the project is, its state and its links.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "state": {
+              "enum": [
+                "active",
+                "paused",
+                "abandoned"
+              ]
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "links": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "url"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "Repository (GitHub, GitLab, Bitbucket) or local path, site, staging, docs, mock-ups."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tech": {
+          "type": "object",
+          "description": "Languages, frameworks, platforms, commands.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "languages": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "frameworks": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "platforms": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "commands": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "command"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "command": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ci": {
+          "type": "object",
+          "description": "The CI/CD pipeline.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "provider": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "steps": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "description": "In the order they run.",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "tool": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "where": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "triggers": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "protectedBranch": {
+              "type": "boolean"
+            },
+            "autoMerge": {
+              "type": "boolean"
+            },
+            "release": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "How a release is made."
+            }
+          }
+        },
+        "security": {
+          "type": "object",
+          "description": "Security controls found in the project.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "checks": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sast": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "sca": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "secrets": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "dast": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "signing": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "sbom": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "pinnedActions": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "quality": {
+          "type": "object",
+          "description": "Quality controls found in the project.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "checks": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "lint": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "format": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "types": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "tests": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "coverage": {
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                      ],
+                      "description": "yes: found (with where as proof); no: looked for and absent; unknown: not checked."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "where": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "description": "The file that proves it, e.g. .github/workflows/codeql.yml."
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "releases": {
+          "type": "object",
+          "description": "Releases.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "latest": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "version"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "date": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              }
+            },
+            "installers": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        },
+        "watch": {
+          "type": "object",
+          "description": "Points to watch: known debt, traps.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        },
+        "decisions": {
+          "type": "object",
+          "description": "Important choices and why.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "why": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "date": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "related": {
+          "type": "object",
+          "description": "Other boards sharing a base with this one.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Free text, in Markdown."
+            },
+            "filledAt": {
+              "type": "string",
+              "description": "When the section was last written (ISO 8601); set by every write."
+            },
+            "filledBy": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "conversation": {
+                  "type": "string"
+                }
+              },
+              "description": "Who last wrote the section; set by every write."
+            },
+            "boards": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "required": [
+                  "board"
+                ],
+                "properties": {
+                  "board": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "description": "The other board's id."
+                  },
+                  "why": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
