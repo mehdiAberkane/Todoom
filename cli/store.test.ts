@@ -1535,3 +1535,99 @@ describe("snapshots (TOD-109)", () => {
     expect(() => store.restoreSnapshot("2026-01-01")).toThrow(/Limité à un tableau/);
   });
 });
+
+describe("the archive kept apart (TOD-122)", () => {
+  let snaps: string;
+  beforeEach(() => {
+    snaps = mkdtempSync(join(tmpdir(), "todoom-snaps-"));
+    store.snapshotDir = join(snaps, "snapshots");
+  });
+  afterEach(() => rmSync(snaps, { recursive: true, force: true }));
+
+  const board = () => join(dir, "boards", "b1");
+  /** Files a card away as the app does (archive.rs): what follows it, then the card. */
+  const fileAway = (id: string) => {
+    const cold = join(board(), "archive", id);
+    for (const kind of ["comments", "history", "attachments"]) {
+      const from = join(board(), kind, id);
+      if (!existsSync(from)) continue;
+      mkdirSync(join(cold, kind), { recursive: true });
+      for (const f of readdirSync(from)) writeFileSync(join(cold, kind, f), readFileSync(join(from, f)));
+      rmSync(from, { recursive: true });
+    }
+    mkdirSync(cold, { recursive: true });
+    writeFileSync(join(cold, "card.json"), readFileSync(join(cardsDir(), `${id}.json`)));
+    rmSync(join(cardsDir(), `${id}.json`));
+  };
+  const archivedAway = (title: string) => {
+    const card = store.create("Todoom", title);
+    store.comment(card.id, `Note de ${title}`);
+    store.archive(card.id);
+    fileAway(card.id);
+    return card;
+  };
+
+  it("leaves a card filed away off the board, but lists, shows and finds it as archived", () => {
+    const old = archivedAway("Ancienne");
+    const b = store.board("Todoom");
+    expect(store.cards(b).map((c) => c.id)).not.toContain(old.id);
+    expect(store.archivedCards(b).map((c) => c.id)).toEqual([old.id]);
+    expect(() => store.card(old.ref!)).toThrow(/introuvable/);
+    const found = store.anyCard(old.ref!);
+    expect(found).toMatchObject({ cold: true, card: { id: old.id } });
+    expect(store.anyCard(old.id).cold).toBe(true);
+    const detail = store.detail(found.card, found.board, true);
+    expect(detail).toMatchObject({ filedAway: true, archived: true, comments: [{ text: "Note de Ancienne" }] });
+    expect(detail.history.length).toBeGreaterThan(0);
+    expect(store.search("ancienne", { archived: true }).map((c) => c.id)).toEqual([old.id]);
+    expect(store.search("ancienne")).toEqual([]);
+  });
+
+  it("counts a link to a card filed away as finished", () => {
+    const old = store.create("Todoom", "Prérequis");
+    const next = store.create("Todoom", "Suite");
+    store.link(next.id, "depends-on", old.id);
+    store.archive(old.id);
+    fileAway(old.id);
+    const detail = store.detail(store.card(next.id).card, store.board("Todoom"));
+    expect(detail.links[0]).toMatchObject({ ref: old.ref, finished: true, unblocked: true });
+    expect(store.next("Todoom")?.id).toBe(next.id);
+  });
+
+  it("restores a card filed away with its comments and history", () => {
+    const old = archivedAway("De retour");
+    const back = store.restore(old.ref!);
+    expect(back).toMatchObject({ id: old.id, archived: false, column: "À faire" });
+    expect(existsSync(join(board(), "archive", old.id))).toBe(false);
+    expect(store.comments(store.board("Todoom"), old.id).map((c) => c.text)).toEqual(["Note de De retour"]);
+    expect(store.card(old.id).card.archivedAt).toBeNull();
+  });
+
+  it("deletes for good a card filed away, with all that went with it", () => {
+    const old = archivedAway("À jeter");
+    expect(store.deleteCard(old.ref!)).toMatchObject({ deleted: old.id, title: "À jeter" });
+    expect(existsSync(join(board(), "archive", old.id))).toBe(false);
+    expect(() => store.anyCard(old.id)).toThrow(/introuvable/);
+  });
+
+  it("keeps the archive in a snapshot, writes it back, and never empties it", () => {
+    const kept = archivedAway("Gardée");
+    const { name } = store.takeSnapshot();
+    const later = archivedAway("Rangée après");
+    rmSync(join(board(), "archive", kept.id), { recursive: true });
+    store.restoreSnapshot(name);
+    expect(existsSync(join(board(), "archive", kept.id, "card.json"))).toBe(true);
+    expect(existsSync(join(board(), "archive", kept.id, "comments"))).toBe(true);
+    // Filed away after the snapshot: not removed.
+    expect(existsSync(join(board(), "archive", later.id, "card.json"))).toBe(true);
+  });
+
+  it("restores only Todoom's files of the archive", () => {
+    expect(isRestorable("boards/b1/archive/c1/card.json")).toBe(true);
+    expect(isRestorable("boards/b1/archive/c1/comments/m1.json")).toBe(true);
+    expect(isRestorable("boards/b1/archive/c1/history/PC.json")).toBe(true);
+    expect(isRestorable("boards/b1/archive/c1/other.json")).toBe(false);
+    expect(isRestorable("boards/b1/archive/../c1/card.json")).toBe(false);
+    expect(isRestorable("boards/b1/archive/c1/notes/m1.json")).toBe(false);
+  });
+});

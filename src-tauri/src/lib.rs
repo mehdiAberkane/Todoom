@@ -18,6 +18,7 @@ use notify_debouncer_mini::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod archive;
 mod attachments;
 mod data;
 mod export;
@@ -29,6 +30,7 @@ mod reviews;
 mod snapshots;
 mod windows;
 
+use archive::*;
 use attachments::*;
 use data::*;
 use export::*;
@@ -217,6 +219,8 @@ pub fn run() {
             set_forge_host,
             local_settings,
             save_local_settings,
+            read_archive,
+            archive_card_files,
             open_pr_popup,
             pr_popup_layout
         ])

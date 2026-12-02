@@ -33,6 +33,8 @@ import { DependencyGraph } from "./DependencyGraph";
 import { CardModal } from "./CardModal";
 import { LabelManager } from "./LabelManager";
 import { ArchiveModal } from "./ArchiveModal";
+import { backend } from "../lib/backend";
+import { parseCold } from "../lib/coldRead";
 import { BoardContext, contextSummary } from "./BoardContext";
 import { BulkBar } from "./BulkBar";
 import { LanesView } from "./LanesView";
@@ -101,6 +103,18 @@ export function BoardView({
     [allCards, today],
   );
   const archived = useMemo(() => allCards.filter((c) => c.archivedAt), [allCards]);
+  // The cards filed away (TOD-122), read when the « Archives » window opens; checked against the board as it was then.
+  const liveRef = useRef({ board, cards: allCards });
+  liveRef.current = { board, cards: allCards };
+  const boardId = board.id;
+  const loadCold = useMemo(
+    () => async () => {
+      const files = await backend.readArchive(boardId);
+      const { board: b, cards } = liveRef.current;
+      return parseCold(files, [b], { [b.id]: cards });
+    },
+    [boardId],
+  );
   // Cards finished per week, from the history: the last one is this week.
   const weekly = useMemo(() => finishedPerWeek(board, allCards, (id) => mergedHistory(history[id])), [board, allCards, history]);
   const [showArchive, setShowArchive] = useState(false);
@@ -807,6 +821,9 @@ export function BoardView({
           cards={archived}
           onRestore={(card) => actions.restoreCard(board, card, allCards)}
           onDelete={actions.deleteCard}
+          loadCold={loadCold}
+          onRestoreCold={(card, cold) => actions.restoreColdCard(board, card, cold, allCards)}
+          onDeleteCold={actions.deleteColdCard}
           onClose={() => setShowArchive(false)}
         />
       )}

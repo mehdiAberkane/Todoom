@@ -6,8 +6,14 @@ use super::*;
 
 #[derive(Serialize)]
 pub(crate) struct FileEntry {
-    path: String,
+    pub(crate) path: String,
     content: String,
+}
+
+impl FileEntry {
+    pub(crate) fn new(path: String, content: String) -> Self {
+        Self { path, content }
+    }
 }
 
 pub(crate) fn data_root(state: &AppState) -> Result<PathBuf, String> {
@@ -161,6 +167,21 @@ pub(crate) fn allowed(rel: &str, access: Access) -> bool {
             ],
         ) => id(board) && id(card),
         (Access::Remove, ["boards", board]) => id(board),
+        // The archive kept apart (TOD-122): written back by a snapshot restore,
+        // a card in it deleted for good with all that went with it.
+        (Access::Write, ["boards", board, "archive", card, "card.json"]) => id(board) && id(card),
+        (
+            Access::Write,
+            [
+                "boards",
+                board,
+                "archive",
+                card,
+                "comments" | "history" | "attachments",
+                file,
+            ],
+        ) => id(board) && id(card) && json_id(file),
+        (Access::Remove, ["boards", board, "archive", card]) => id(board) && id(card),
         _ => false,
     }
 }
@@ -183,6 +204,12 @@ pub(crate) struct Listed {
     pub(crate) rel: String,
     modified: SystemTime,
     len: u64,
+}
+
+impl Listed {
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
 }
 
 /// The biggest data file read or written (MAX_DATA_FILE_BYTES in validate.ts): one
@@ -267,7 +294,8 @@ pub(crate) const LOAD_DEADLINE: Duration = Duration::from_secs(15);
 const READERS: usize = 8;
 
 /// The JSON files under `dir`, from their metadata only: listing is fast even
-/// when Google Drive hasn't downloaded the files yet.
+/// when Google Drive hasn't downloaded the files yet. A board's archive is left
+/// out: it is read only when asked (see archive.rs).
 pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -280,7 +308,12 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
             continue;
         }
         if meta.is_dir() {
-            list(root, &path, out);
+            let rel = path
+                .strip_prefix(root)
+                .map(|r| r.to_string_lossy().replace('\\', "/"));
+            if !rel.is_ok_and(|r| is_archive_dir(&r)) {
+                list(root, &path, out);
+            }
             continue;
         }
         if !path.extension().is_some_and(|e| e == "json") {

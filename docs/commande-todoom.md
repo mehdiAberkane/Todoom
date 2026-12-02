@@ -88,7 +88,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom attachments <carte>` | pièces jointes : nom, type, taille, auteur et chemin du fichier sur ce PC |
 | `todoom attach <carte> <fichier> [--name <nom>]` | joint un fichier, comme l'application : 10 Mo au plus, copié sous un nom nettoyé dans le dossier de la carte |
 | `todoom detach <carte> <nom>` | retire une pièce jointe (nom, début unique du nom, ou identifiant) |
-| `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne |
+| `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne ; `restore` ramène aussi une carte rangée à part (archivée depuis plus de 30 jours) avec ses commentaires et son historique |
 | `todoom export <tableau> [--csv] [--details]` | le tableau en rapport, comme l'export de l'application, en texte sur la sortie standard : Markdown (un titre par colonne, une ligne par carte ; `--details` ajoute descriptions et checklists) ou CSV pour un tableur (`;` entre les cellules). Les cartes archivées n'y sont pas. Ex. : `todoom export Todoom --csv > todoom.csv` |
 | `todoom import <fichier> [--name <nom>]` | nouveau tableau depuis un export Trello (JSON) ou des tickets GitLab (CSV « Export as CSV », ou JSON de l'API), comme « Importer » de l'application : colonnes, étiquettes, cartes, checklists et commentaires. 20 Mo au plus ; refusé si une carte ne passe pas les vérifications (rien n'est écrit) ou si le nom est pris |
 | `todoom snapshots` | les instantanés que l'application garde **sur cet ordinateur**, hors du dossier Drive (`%LOCALAPPDATA%\fr.devsecopsforce.todoom\snapshots` sur Windows, `~/Library/Application Support/fr.devsecopsforce.todoom/snapshots` sur Mac ; `TODOOM_SNAPSHOT_DIR` pour un autre) : du jour, à la main, avant restauration |
@@ -101,6 +101,7 @@ noms possibles quand un nom n'est pas reconnu.
   `todoom move <carte> "en cours"`.
 - **Cartes** : par leur identifiant court (`SOL-42`, casse ignorée), leur identifiant, ou un début unique d'au moins 4 caractères de celui-ci. Les réponses donnent l'identifiant court dans `ref`.
 - **Liens** : une carte qui dépend d'une carte non terminée est marquée « Bloquée » sur le tableau. Une carte compte comme terminée quand elle est archivée ou dans une colonne nommée « Terminé », « Done », « Fait »…
+- **Archive à part** : 30 jours après son archivage, l'application range une carte dans `boards/<id>/archive/<carte>/`, avec ses commentaires, son historique et ses pièces jointes. Ce dossier n'est lu qu'à la demande : `cards --archived`, `search --archived`, `show`, `restore` et `delete` y trouvent encore la carte (`show` dit `filedAway: true`). Un lien vers elle compte comme terminé.
 - **Texte long** : `-` à la place du texte le lit sur l'entrée standard :
   `Get-Content rapport.md | todoom comment <carte> -`.
 

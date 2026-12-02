@@ -116,6 +116,8 @@ pub(crate) fn start_watcher(app: &AppHandle, state: &AppState) {
     let presence = root.join(".presence");
     // The phone summaries are written from the data, never read back: not a change to reload for.
     let reading = root.join(READING_DIR);
+    // The archive kept apart is read only when asked: a change there is no reason to load again.
+    let root_watched = root.clone();
 
     let debouncer = new_debouncer(
         Duration::from_millis(500),
@@ -132,6 +134,7 @@ pub(crate) fn start_watcher(app: &AppHandle, state: &AppState) {
                 !is_temp(&e.path)
                     && !e.path.starts_with(&presence)
                     && !e.path.starts_with(&reading)
+                    && !in_archive(&root_watched, &e.path)
                     && !ours(&e.path)
             });
             if external {

@@ -389,8 +389,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         const columnId = column ? store.column(board, column).id : undefined;
         const q = search ? normalize(search) : "";
         // In the board's order: column by column, each as the app shows it (store.cards).
-        return store
-          .cards(board)
+        return (archived ? store.archivedCards(board) : store.cards(board))
           .filter((c) => listed(c, { archived, waiting }))
           .filter((c) => !columnId || c.columnId === columnId)
           .filter((c) => !q || normalize(`${c.title}\n${c.description}`).includes(q))
@@ -421,8 +420,8 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     },
     ({ card }) =>
       run(() => {
-        const found = store.card(card);
-        return store.detail(found.card, found.board);
+        const found = store.anyCard(card);
+        return store.detail(found.card, found.board, found.cold);
       }),
   );
 

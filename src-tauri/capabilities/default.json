@@ -53,6 +53,8 @@
     "allow-set-forge-host",
     "allow-local-settings",
     "allow-save-local-settings",
+    "allow-read-archive",
+    "allow-archive-card-files",
     "allow-open-pr-popup"
   ]
 }

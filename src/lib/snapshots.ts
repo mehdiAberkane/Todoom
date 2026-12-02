@@ -4,6 +4,7 @@
 // made before each restore, and on demand.
 import type { FileEntry } from "../types";
 import { toISODate } from "./utils";
+import { isCold } from "./coldStorage";
 
 export const DEFAULT_KEEP = 14;
 /** Snapshots made by hand or before a restore: the last ones kept, apart from the daily ones. */
@@ -73,10 +74,14 @@ export function toPrune(names: string[], keep = DEFAULT_KEEP): string[] {
   return [...daily.slice(Math.max(1, keep)), ...others.slice(KEEP_OTHERS)];
 }
 
-/** What a restore does to the data files: written back, and those made since removed. */
+/**
+ * What a restore does to the data files: written back, and those made since removed.
+ * The archive kept apart (TOD-122) is written back, never emptied: an older snapshot
+ * doesn't hold the cards put away since, and they would be lost.
+ */
 export function restorePlan(snapshot: Pick<Snapshot, "files">, current: string[]): { write: [string, string][]; remove: string[] } {
   return {
     write: Object.entries(snapshot.files),
-    remove: current.filter((p) => isSnapshotData(p) && !(p in snapshot.files)),
+    remove: current.filter((p) => isSnapshotData(p) && !isCold(p) && !(p in snapshot.files)),
   };
 }

@@ -44,4 +44,10 @@ describe("snapshots", () => {
     expect(plan.write.map(([p]) => p)).toEqual(["settings.json", "boards/b/cards/old.json"]);
     expect(plan.remove).toEqual(["boards/b/cards/new.json"]);
   });
+
+  it("write the archive kept apart back, and never empty it (TOD-122)", () => {
+    const plan = restorePlan({ files: { "boards/b/archive/c1/card.json": "{}" } }, ["boards/b/archive/c2/card.json", "boards/b/archive/c2/comments/m.json"]);
+    expect(plan.write.map(([p]) => p)).toEqual(["boards/b/archive/c1/card.json"]);
+    expect(plan.remove).toEqual([]);
+  });
 });

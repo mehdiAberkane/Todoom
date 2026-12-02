@@ -33,7 +33,7 @@ croisent :
 | **Commentaires** | Un fichier par commentaire, daté et signé. C'est là que vont les comptes rendus, jamais dans la description. |
 | **Historique** | Chaque changement d'une carte, un fichier par carte et par écrivain. La commande et le serveur MCP l'écrivent tout seuls. |
 | **Liens** | Entre cartes, même de deux tableaux : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to` pour la commande ; `dependsOn`, `blocks`, `duplicateOf`, `duplicatedBy`, `relatesTo` pour le serveur MCP. Une carte qui dépend d'une carte non terminée est « Bloquée », sauf si le tableau de cette carte a le réglage « une dépendance compte comme faite dès A verifier » (`dependencyDoneAt: "review"`) et qu'elle y est ; `get_card` donne `unblocked` par lien. Un lien qui ferait s'attendre deux cartes l'une l'autre (cycle) est refusé. La vue « ⇢ Dépendances » d'un tableau les montre en graphe. |
-| **Archives et corbeille** | Une carte archivée quitte le tableau, sans être perdue. Un tableau supprimé reste 30 jours dans la corbeille. |
+| **Archives et corbeille** | Une carte archivée quitte le tableau, sans être perdue. Après 30 jours, l'application la range à part, avec ses commentaires, son historique et ses pièces jointes, dans `archive/` de son tableau : ce dossier n'est lu qu'à la demande (fenêtre « Archives », recherche, restauration). La commande et le serveur MCP la trouvent encore (`list_cards` avec `archived`, `get_card`, `restore_card`, `delete_card`, `search_cards` avec `archived`). Un lien vers une carte introuvable ne bloque rien. Un tableau supprimé reste 30 jours dans la corbeille. |
 
 ---
 
@@ -130,6 +130,7 @@ Todoom/
   boards/<idTableau>/comments/<idCarte>/<id>.json   un commentaire
   boards/<idTableau>/history/<idCarte>/<écrivain>.json   historique, un fichier par écrivain
   boards/<idTableau>/attachments/<idCarte>/…        pièces jointes et leurs descriptions
+  boards/<idTableau>/archive/<idCarte>/             carte archivée depuis plus de 30 jours, rangée à part : card.json, comments/, history/, attachments/ (lu seulement à la demande)
   boards/<idTableau>/agents/<ordinateur>-agent.json état de l'agent Python
   lecture/                                          résumés texte pour le téléphone (écrits par l'app), dont « Semaine AAAA-SS.md » (les 12 dernières semaines)
   boîte de réception/                               idées déposées depuis le téléphone (deviennent des cartes)

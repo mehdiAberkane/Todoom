@@ -14,6 +14,7 @@ import { nextNumber } from "./shortid";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { readAsBase64 } from "./fileData";
 import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
+import { archiveDir, followsCard, type ColdData } from "./coldStorage";
 
 /** How many actions can be undone, one after the other. */
 const UNDO_DEPTH = 30;
@@ -283,7 +284,14 @@ export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string,
 }
 
 /** A change not yet confirmed on disk: the latest content wanted for a path, or its removal. */
-export type PendingOp = { kind: "write"; content: string } | { kind: "remove" };
+export type PendingOp =
+  | { kind: "write"; content: string }
+  | { kind: "remove" }
+  /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
+  | { kind: "move"; boardId: string; cardId: string; back: boolean };
+
+/** The queue's key of a card's move: never a file's path, so it doesn't stand for the card's write. */
+const movePath = (boardId: string, cardId: string, back: boolean) => `${archiveDir(boardId, cardId)}/${back ? "back" : "away"}`;
 
 /** A queued change whose last attempt failed. */
 export interface WriteFailure {
@@ -314,8 +322,11 @@ export function overlay(files: FileEntry[], queue: ReadonlyMap<string, PendingOp
   for (const [path, op] of queue) {
     if (op.kind === "write") {
       out.set(path, op.content);
-    } else {
+    } else if (op.kind === "remove") {
       for (const p of [...out.keys()]) if (p === path || p.startsWith(path + "/")) out.delete(p);
+    } else if (!op.back) {
+      // Gone to the archive: no longer part of the folder read.
+      for (const p of [...out.keys()]) if (followsCard(p, op.boardId, op.cardId)) out.delete(p);
     }
   }
   return [...out].map(([path, content]) => ({ path, content }));
@@ -418,7 +429,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       for (const [path, op] of [...queue.current]) {
         try {
           if (op.kind === "write") await backend.write(path, op.content);
-          else await backend.remove(path);
+          else if (op.kind === "remove") await backend.remove(path);
+          else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
           // A newer change of the same path queued meanwhile stays for the next round.
           if (queue.current.get(path) === op) queue.current.delete(path);
         } catch (e) {
@@ -664,6 +676,22 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       removePath(commentsDir(from.id, card.id));
       removePath(historyDir(from.id, card.id));
       removePath(attachmentsDir(from.id, card.id));
+    };
+
+    /** Puts the card back at the bottom of its column, or of the first column if its own was deleted. */
+    const restoreCard = (board: Board, card: Card, cards: Card[]) => {
+      const columnId = board.columns.some((c) => c.id === card.columnId) ? card.columnId : board.columns[0]?.id;
+      if (!columnId) return;
+      const last = cards
+        .filter((c) => c.columnId === columnId && !c.archivedAt)
+        .reduce((m, c) => Math.max(m, c.order), -1);
+      saveCard({ ...card, columnId, order: last + 1, archivedAt: null });
+    };
+
+    /** Moves a card's files to or from the archive, after the changes queued before (TOD-122). */
+    const queueMove = (boardId: string, cardId: string, back: boolean) => {
+      queue.current.delete(movePath(boardId, cardId, !back));
+      enqueue(movePath(boardId, cardId, back), { kind: "move", boardId, cardId, back });
     };
 
     const saveBoard = (board: Board) => {
@@ -968,14 +996,49 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         saveCard({ ...card, archivedAt: now() });
       },
 
-      /** Puts the card back at the bottom of its column, or of the first column if its own was deleted. */
-      restoreCard(board: Board, card: Card, cards: Card[]) {
-        const columnId = board.columns.some((c) => c.id === card.columnId) ? card.columnId : board.columns[0]?.id;
-        if (!columnId) return;
-        const last = cards
-          .filter((c) => c.columnId === columnId && !c.archivedAt)
-          .reduce((m, c) => Math.max(m, c.order), -1);
-        saveCard({ ...card, columnId, order: last + 1, archivedAt: null });
+      restoreCard,
+
+      /**
+       * Archived cards leave the folder read (TOD-122): their files go to the
+       * board's archive, and they are no longer part of what the app holds.
+       */
+      putAway(cards: Card[]) {
+        if (!cards.length) return;
+        const gone = new Set(cards.map((c) => c.id));
+        for (const card of cards) {
+          lastSaved.current.delete(card.id);
+          queueMove(card.boardId, card.id, false);
+        }
+        const without = <T>(byCard: Record<string, T>) => Object.fromEntries(Object.entries(byCard).filter(([id]) => !gone.has(id)));
+        const drop = (d: Data): Data => ({
+          ...d,
+          cards: Object.fromEntries(Object.entries(d.cards).map(([b, list]) => [b, list.filter((c) => !gone.has(c.id))])),
+          comments: without(d.comments),
+          history: without(d.history),
+          attachments: without(d.attachments),
+        });
+        dataRef.current = drop(dataRef.current);
+        setData(drop);
+      },
+
+      /** Brings a card back from the archive, with its comments and history, then puts it back on its board. */
+      restoreColdCard(board: Board, card: Card, cold: ColdData, cards: Card[]) {
+        queueMove(card.boardId, card.id, true);
+        const add = (d: Data): Data => ({
+          ...d,
+          cards: { ...d.cards, [card.boardId]: [...(d.cards[card.boardId] ?? []).filter((c) => c.id !== card.id), card] },
+          comments: { ...d.comments, [card.id]: cold.comments[card.id] ?? [] },
+          history: { ...d.history, [card.id]: cold.history[card.id] ?? {} },
+          attachments: { ...d.attachments, [card.id]: cold.attachments[card.id] ?? [] },
+        });
+        dataRef.current = add(dataRef.current);
+        setData(add);
+        restoreCard(board, card, cards);
+      },
+
+      /** Deletes for good a card of the archive, with all that went with it. */
+      deleteColdCard(card: Card) {
+        removePath(archiveDir(card.boardId, card.id));
       },
 
       /** The column's cards are archived, not deleted, so they can still be restored. */
@@ -994,7 +1057,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** A card not written yet, for the editor to fill in before the first save. */
       draftCard: blankCard,
     };
-  }, [writeJson, removePath, backend]);
+  }, [writeJson, removePath, enqueue, backend]);
 
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);

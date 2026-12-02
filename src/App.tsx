@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card } from "./types";
 import "./App.css";
 import { backend, isTauri } from "./lib/backend";
@@ -36,6 +36,8 @@ import { DEFAULT_KEEP } from "./lib/snapshots";
 import { agenda, dueCards } from "./lib/calendar";
 import { isAsleep, nextOfRoutine, pendingRepeats } from "./lib/recurring";
 import { dueForArchive } from "./lib/autoArchive";
+import { dueForColdStorage } from "./lib/coldStorage";
+import { parseCold } from "./lib/coldRead";
 import { mergedHistory } from "./lib/activity";
 import { MyWork, myWork, myWorkColumns } from "./components/MyWork";
 import { GlobalSearch } from "./components/GlobalSearch";
@@ -162,6 +164,18 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         for (const card of dueForArchive(board, data.cards[board.id] ?? [], (id) => mergedHistory(data.history[id]))) actions.archiveCard(card);
     });
   }, [activeBoards, data.cards, data.history, incomplete, actions, hourTick]);
+  // Cards archived over a month ago leave the folder read at every change (TOD-122).
+  useEffect(() => {
+    if (incomplete) return;
+    for (const board of data.boards) actions.putAway(dueForColdStorage(board, data.cards[board.id] ?? []));
+  }, [data.boards, data.cards, incomplete, actions, hourTick]);
+  // The cards filed away, read for a search; checked against the boards as they are then.
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const loadCold = useCallback(async () => {
+    const files = await backend.readArchive();
+    return parseCold(files, dataRef.current.boards, dataRef.current.cards);
+  }, []);
   // Quick capture: an idea becomes a card at the top of the first column of the chosen board.
   const target = captureBoard(activeBoards, appSettings.captureBoard);
   const captureTarget: CaptureTarget = { boards: activeBoards.filter((b) => b.columns.length).map((b) => ({ id: b.id, name: b.name })), boardId: target?.id ?? null };
@@ -492,7 +506,18 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         </Modal>
       )}
       {showSearch && (
-        <GlobalSearch boards={data.boards} cards={data.cards} comments={data.comments} onOpen={openElsewhere} onClose={() => setShowSearch(false)} />
+        <GlobalSearch
+          boards={data.boards}
+          cards={data.cards}
+          comments={data.comments}
+          onOpen={openElsewhere}
+          loadCold={loadCold}
+          onRestoreCold={(b, card, cold) => {
+            actions.restoreColdCard(b, card, cold, data.cards[b.id] ?? []);
+            openElsewhere(b.id, card.id);
+          }}
+          onClose={() => setShowSearch(false)}
+        />
       )}
     </div>
   );
