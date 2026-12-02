@@ -1,4 +1,5 @@
 import { reviewNotifySettings } from "../lib/reviewWatch";
+import { Markdown } from "./Markdown";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
 import { notifySettings, plain } from "../lib/notify";
@@ -437,6 +438,11 @@ export function SettingsPage({
               </span>
             )}
           </div>
+          {update.kind === "available" && update.notes && (
+            <div className="update-notes">
+              <Markdown text={update.notes} />
+            </div>
+          )}
           <p className="hint">{t("settings.checkHint")}</p>
         </section>
       )}

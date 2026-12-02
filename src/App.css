@@ -267,6 +267,9 @@ textarea { resize: vertical; }
   animation: pulse 2s infinite;
 }
 .update-btn:hover { animation: none; filter: brightness(1.1); }
+/* A release's notes, read before installing it (TOD-125). */
+.update-notes { max-height: 50vh; overflow-y: auto; margin: 8px 0; font-size: 13px; }
+.update-notes-modal { max-width: 560px; }
 .update-progress { color: var(--accent-2); font-weight: 600; }
 .update-error { background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px; padding: 6px 10px; text-align: left; }
 

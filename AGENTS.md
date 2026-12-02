@@ -212,6 +212,9 @@ ouvrirait son vrai dossier Drive et y écrirait.
 - **Releases** : seulement quand l'utilisateur les demande (`npm run release
   [patch|minor]`). Le script passe lui aussi par une branche `release/vX` et une PR en
   auto-merge, attend la fusion, puis pose le tag sur le commit fusionné.
+- **Notes de version** : ce qui change pour l'utilisateur va dans la section « Prochaine
+  version » de [docs/notes-de-version.md](docs/notes-de-version.md), en français. La
+  release la publie, et l'application la montre avant d'installer la mise à jour.
 - **Sécurité** :
   - le contenu du dossier Drive n'est pas fiable : tout identifiant lu dans un fichier
     passe la règle d'identifiant avant de servir dans un chemin ;

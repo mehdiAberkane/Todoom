@@ -314,6 +314,9 @@ const fr = {
   "issue.missing_board": "son tableau (board.json) est absent ou illisible",
   "issue.unknown_column": "colonne inconnue : la carte est affichée dans la première colonne",
   "update.available": "⬆ Mettre à jour vers {version}",
+  "update.notesTitle": "⬆ Todoom {version} : à lire avant d'installer",
+  "update.later": "Plus tard",
+  "update.installNow": "Installer maintenant",
   "update.installing": "Installation…",
   "update.failed": "Échec de la mise à jour, réessayer",
 
@@ -1155,6 +1158,9 @@ const en: Record<Key, string> = {
   "issue.missing_board": "its board (board.json) is missing or unreadable",
   "issue.unknown_column": "unknown column: the card is shown in the first column",
   "update.available": "⬆ Update to {version}",
+  "update.notesTitle": "⬆ Todoom {version}: read before installing",
+  "update.later": "Later",
+  "update.installNow": "Install now",
   "update.installing": "Installing…",
   "update.failed": "Update failed, retry",
 

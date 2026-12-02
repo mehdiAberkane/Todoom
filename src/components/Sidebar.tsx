@@ -7,6 +7,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { Board, Card, Presence } from "../types";
 import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
 import { Modal } from "./ui";
+import { Markdown } from "./Markdown";
 import { TrashModal } from "./TrashModal";
 import type { UpdateState } from "../lib/updater";
 import { t, tn } from "../lib/i18n";
@@ -321,12 +322,43 @@ function FileIssues({ issues, dataDir }: { issues: FileIssue[]; dataDir: string 
 }
 
 function UpdateBanner({ state, onInstall }: { state: UpdateState; onInstall: () => void }) {
+  const [reading, setReading] = useState(false);
   switch (state.kind) {
     case "available":
       return (
-        <button className="update-btn" onClick={onInstall}>
-          {t("update.available", { version: state.version })}
-        </button>
+        <>
+          {/* A release with notes is read before it is installed (TOD-125). */}
+          <button className="update-btn" onClick={state.notes ? () => setReading(true) : onInstall}>
+            {t("update.available", { version: state.version })}
+          </button>
+          {reading && state.notes && (
+            <Modal onClose={() => setReading(false)} className="update-notes-modal">
+              <div className="modal-head">
+                <h3>{t("update.notesTitle", { version: state.version })}</h3>
+                <button className="icon-btn" onClick={() => setReading(false)} title={t("common.closeEsc")}>
+                  ✕
+                </button>
+              </div>
+              <div className="update-notes">
+                <Markdown text={state.notes} />
+              </div>
+              <div className="modal-foot">
+                <button className="btn-ghost" onClick={() => setReading(false)}>
+                  {t("update.later")}
+                </button>
+                <button
+                  className="btn-primary"
+                  onClick={() => {
+                    setReading(false);
+                    onInstall();
+                  }}
+                >
+                  {t("update.installNow")}
+                </button>
+              </div>
+            </Modal>
+          )}
+        </>
       );
     case "installing":
       return (
