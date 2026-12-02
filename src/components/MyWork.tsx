@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Spinner } from "./ui";
 import type { AppSettings, Board, Card, CardComment } from "../types";
 import { prioritiesOf } from "../lib/priority";
 import { openBlockers, type Located } from "../lib/links";
@@ -41,10 +42,10 @@ export function myWork(boards: Board[], cards: Record<string, Card[]>, chosen: s
     .filter((g) => g.columns.length > 0);
 }
 
-const RELEASE_ICON = { running: "◌", success: "✓", failure: "✕" } as const;
+const RELEASE_ICON = { running: <Spinner />, success: "✓", failure: "✕" } as const;
 
 /** « ✕ 2 », « ✓ v0.19.2 »: a count of PR/MR or the release, in its state's colour (TOD-119). */
-function StatePill({ state, icon, title, text }: { state: "running" | "success" | "failure"; icon: string; title: string; text: string | number }) {
+function StatePill({ state, icon, title, text }: { state: "running" | "success" | "failure"; icon: ReactNode; title: string; text: string | number }) {
   return (
     <span className={`state-pill status-${state}`} title={title}>
       <span className="ci">
@@ -154,7 +155,7 @@ export function MyWork({
                       <>
                         {tn("myWork.prs", p.prs.open)}
                         {p.prs.failing > 0 && <StatePill state="failure" icon="✕" title={t("reviews.ci.failure")} text={p.prs.failing} />}
-                        {p.prs.running > 0 && <StatePill state="running" icon="◌" title={t("reviews.ci.running")} text={p.prs.running} />}
+                        {p.prs.running > 0 && <StatePill state="running" icon={<Spinner />} title={t("reviews.ci.running")} text={p.prs.running} />}
                         {p.prs.passing > 0 && <StatePill state="success" icon="✓" title={t("reviews.ci.success")} text={p.prs.passing} />}
                       </>
                     ) : (

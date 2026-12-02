@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Spinner } from "./ui";
 import type { Board, Card } from "../types";
 import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
@@ -144,7 +145,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
   );
 }
 
-const CI_ICON = { running: "◌", success: "✓", failure: "✕", none: "·" } as const;
+const CI_ICON = { running: <Spinner />, success: "✓", failure: "✕", none: "·" } as const;
 
 /** « ◌ Release v0.16.1 in progress · since 18:09 »: the latest tag's build, under way or of the last day (TOD-78). */
 export function ReleaseLine({ release }: { release: Release | null }) {

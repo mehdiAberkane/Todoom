@@ -60,6 +60,11 @@ export function InlineEdit({
 }
 
 /** Two-step delete: first click arms it, second click within 3s confirms. */
+/** Something still going (TOD-123): a small ring turning, in the colour of the text around it. */
+export function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
+
 export function DangerButton({
   onConfirm,
   children,
