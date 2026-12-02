@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.21.0
 
 **Installe cette version sur tous tes ordinateurs (PC et Mac) avant le 20 décembre 2026.**
 
