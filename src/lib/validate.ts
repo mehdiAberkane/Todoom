@@ -95,6 +95,7 @@ const BOARD: Check[] = [
   ["branchFormat", optional(isString)],
   ["repo", optional(isString)],
   ["dependencyDoneAt", optional((v) => v === "review")],
+  ["archivedNumber", optional((v) => typeof v === "number" && Number.isInteger(v) && v >= 0)],
   ["onMerge", optional(shaped([["action", (v) => v === "none" || v === "propose" || v === "move"], ["columnId", optional(isString)]]))],
   ["columns", listOf(shaped([["id", isString], ["name", isString], ["collapsed", optional((v) => typeof v === "boolean")], ["limit", optional(isNumber)], ["archiveAfter", optional(isNumber)], ["sort", optional(isString)]]))],
   ["labels", listOf(shaped([["id", isString], ["name", isString], ["color", isColor]]))],

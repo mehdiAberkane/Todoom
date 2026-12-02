@@ -105,6 +105,8 @@ group("a card moved to another board (TOD-104)", () => {
     const now = { ...after, updatedAt: "5" };
     expect(returned(before, now, [card("b", { boardId: "home", number: 3 })])).toEqual({ ...before, updatedAt: "5" });
     expect(returned(before, now, [card("b", { boardId: "home", number: 4 }), card("c", { boardId: "home", number: 7 })]).number).toBe(8);
+    // Above the numbers gone to the archive (TOD-124).
+    expect(returned(before, now, [card("b", { boardId: "home", number: 4 }), card("c", { boardId: "home", number: 7 })], 20).number).toBe(21);
   });
 
   it("stays one move when the same action, or a number given by the app, changes it on its new board", () => {

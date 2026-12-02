@@ -327,7 +327,7 @@ export function BoardView({
 
   // Numbers count archived cards too, so an id is never given twice.
   const addCard = (columnId: string, title: string) =>
-    actions.newCard(board, columnId, title, nextOrder(columnId), nextNumber(allCards));
+    actions.newCard(board, columnId, title, nextOrder(columnId), nextNumber(allCards, board.archivedNumber));
 
   const [keyError, setKeyError] = useState(false);
   const saveKey = (input: string) => {
@@ -340,7 +340,7 @@ export function BoardView({
   // Opens the editor on a blank card in the first column; it is written on save.
   const startCard = () => {
     const first = board.columns[0];
-    if (first) setNewCard(actions.draftCard(board, first.id, "", nextOrder(first.id), nextNumber(allCards)));
+    if (first) setNewCard(actions.draftCard(board, first.id, "", nextOrder(first.id), nextNumber(allCards, board.archivedNumber)));
   };
   // Every card of a board, archived ones included (numbers count them).
   const cardsOf = (boardId: string) =>
@@ -353,7 +353,7 @@ export function BoardView({
    */
   const createNewCard = (card: Card, { files, comment }: NewCardExtras) => {
     const opened = newCard && card.boardId === newCard.boardId ? { columnId: newCard.columnId, order: newCard.order } : null;
-    const saved = placed(card, cardsOf(card.boardId), opened);
+    const saved = placed(card, cardsOf(card.boardId), opened, allBoards.find((b) => b.id === card.boardId)?.archivedNumber);
     actions.saveCard(saved);
     for (const other of linkedBack(saved, index)) actions.saveCard(other);
     if (comment.trim()) actions.addComment(saved, comment.trim());
@@ -371,7 +371,7 @@ export function BoardView({
     const first = target.columns[0];
     const list = cardsOf(target.id);
     const order = list.filter((c) => c.columnId === first?.id && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-    return actions.newCard(target, first?.id ?? "", text, order, nextNumber(list));
+    return actions.newCard(target, first?.id ?? "", text, order, nextNumber(list, target.archivedNumber));
   };
   const closeNewCard = () => {
     setNewCard(null);
@@ -789,7 +789,7 @@ export function BoardView({
             index,
             boards: allBoards.filter((b) => !b.archivedAt && b.columns.length > 0),
             onPickBoard: setNewCardBoardId,
-            number: nextNumber(cardsOf(newCardBoard.id)),
+            number: nextNumber(cardsOf(newCardBoard.id), newCardBoard.archivedNumber),
             onOpen: openLinked,
             claim: actions.claimHere,
             onItemToCard: itemCardOfNew,

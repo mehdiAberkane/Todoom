@@ -724,7 +724,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           for (const card of plan.recreate) recreateCard(card, group.deleted[card.id]);
           for (const { now: card, to } of plan.moveBack) {
             const from = boardOf(card.boardId)!;
-            const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? []);
+            const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? [], boardOf(to.boardId)?.archivedNumber);
             // Attachments are read and written asynchronously: a failure there leaves the card where it is.
             relocate(card, from, back).catch((e) => console.error("undo: moving the card back failed", e));
           }
@@ -890,7 +890,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       duplicateCard(card: Card): Card {
         const siblings = dataRef.current.cards[card.boardId] ?? [];
         const bottom = siblings.filter((c) => c.columnId === card.columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-        const copy = duplicateOf(card, t("transfer.copyTitle", { title: card.title }), bottom, nextNumber(siblings));
+        const floor = dataRef.current.boards.find((b) => b.id === card.boardId)?.archivedNumber;
+        const copy = duplicateOf(card, t("transfer.copyTitle", { title: card.title }), bottom, nextNumber(siblings, floor));
         saveCard(copy);
         return copy;
       },
@@ -914,7 +915,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           boardId: target.id,
           columnId,
           order,
-          number: nextNumber(targetCards),
+          number: nextNumber(targetCards, target.archivedNumber),
           updatedAt: nextUpdatedAt(before.updatedAt),
         };
         await relocate(before, source, moved);

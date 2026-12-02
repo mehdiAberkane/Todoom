@@ -44,16 +44,28 @@ export function cleanKey(input: string): string | null {
 
 const validNumber = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
 
-/** Number for a new card of a board: one more than the highest, archived cards included. */
-export function nextNumber(cards: Pick<Card, "number">[]): number {
-  return cards.reduce((max, c) => (validNumber(c.number) && c.number > max ? c.number : max), 0) + 1;
+/**
+ * The highest number the board's cards took to the archive (TOD-124), kept in board.json
+ * so it is never given again, even once archived cards are no longer read (TOD-122).
+ */
+export function archivedNumber(board: Pick<Board, "archivedNumber">, cards: Pick<Card, "number" | "archivedAt">[]): number {
+  const kept = validNumber(board.archivedNumber) ? board.archivedNumber : 0;
+  return cards.reduce((max, c) => (c.archivedAt && validNumber(c.number) && c.number > max ? c.number : max), kept);
+}
+
+/**
+ * Number for a new card of a board: one more than the highest, archived cards included,
+ * and above `floor`, the board's archivedNumber.
+ */
+export function nextNumber(cards: Pick<Card, "number">[], floor?: number): number {
+  return cards.reduce((max, c) => (validNumber(c.number) && c.number > max ? c.number : max), validNumber(floor) ? floor : 0) + 1;
 }
 
 /**
  * Cards that need a (new) number: those without one, and the newer of two
  * cards sharing one. Oldest first, so the result is the same on every computer.
  */
-export function numbering(cards: Card[]): { card: Card; number: number }[] {
+export function numbering(cards: Card[], floor?: number): { card: Card; number: number }[] {
   const ordered = [...cards].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const kept = new Set<number>();
   const missing: Card[] = [];
@@ -61,7 +73,7 @@ export function numbering(cards: Card[]): { card: Card; number: number }[] {
     if (validNumber(c.number) && !kept.has(c.number)) kept.add(c.number);
     else missing.push(c);
   }
-  let next = Math.max(0, ...kept) + 1;
+  let next = Math.max(validNumber(floor) ? floor : 0, ...kept) + 1;
   return missing.map((card) => ({ card, number: next++ }));
 }
 

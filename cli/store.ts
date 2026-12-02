@@ -20,7 +20,7 @@ import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
-import { cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
+import { archivedNumber, cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
 import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
@@ -1299,7 +1299,7 @@ export class Store {
     const onBoard = this.cards(board);
     const card: Card = {
       id: uid(),
-      number: nextNumber(onBoard),
+      number: nextNumber(onBoard, board.archivedNumber),
       boardId: board.id,
       columnId: column.id,
       order: this.position(board, column.id, "bottom", undefined, onBoard),
@@ -1377,7 +1377,7 @@ export class Store {
       boardId: target.id,
       columnId: column.id,
       order: this.position(target, column.id, "bottom", undefined, onTarget),
-      number: nextNumber(onTarget),
+      number: nextNumber(onTarget, target.archivedNumber),
     };
     const saved = { ...moved, updatedAt: nextUpdatedAt(card.updatedAt) };
     const problem = cardProblem(saved);
@@ -1432,7 +1432,11 @@ export class Store {
   archive(cardId: string): CardView {
     const { card, board } = this.card(cardId);
     if (card.archivedAt) return this.view(card, board);
-    return this.view(this.save(board, { ...card, archivedAt: new Date().toISOString() }, card), board);
+    const saved = this.save(board, { ...card, archivedAt: new Date().toISOString() }, card);
+    // Its number is never given again, even once archived cards are no longer read (TOD-124).
+    const archived = archivedNumber(board, [saved]);
+    if (archived > (board.archivedNumber ?? 0)) this.writeBoard(board, (raw) => ({ ...raw, archivedNumber: Math.max(archived, Number(raw.archivedNumber) || 0) }));
+    return this.view(saved, board);
   }
 
   /** Back on the board, at the bottom of its column (the first one if its column is gone). */
@@ -1880,7 +1884,7 @@ export class Store {
       { ...card, ...(target.id !== source.id ? mapByName(card, source, target) : {}), boardId: target.id, columnId: column.id },
       t("transfer.copyTitle", { title: card.title }),
       this.position(target, column.id, "bottom", undefined, onTarget),
-      nextNumber(onTarget),
+      nextNumber(onTarget, target.archivedNumber),
     );
     copy.checklist = copy.checklist.map((i) => ({ ...i, done: false }));
     // A routine's next card still waiting: its copy is on the board now.

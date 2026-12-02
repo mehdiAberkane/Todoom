@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { cleanKey, deriveKey, nextNumber, numbering, parseRef, refOf, refsIn } from "./shortid";
+import { archivedNumber, cleanKey, deriveKey, nextNumber, numbering, parseRef, refOf, refsIn } from "./shortid";
 import { boardProblem, cardProblem } from "./validate";
 
 const card = (id: string, createdAt: string, number?: number) => ({ id, createdAt, number }) as Card;
@@ -24,6 +24,34 @@ describe("board keys", () => {
     expect(cleanKey("a-b")).toBe("AB");
     expect(cleanKey("1AB")).toBeNull();
     expect(cleanKey("TOOLONGKEY")).toBeNull();
+  });
+});
+
+describe("numbers gone to the archive (TOD-124)", () => {
+  it("are never given again, even once the archived cards are no longer read", () => {
+    const live = [{ number: 3 }, { number: 5 }];
+    expect(nextNumber(live, 12)).toBe(13);
+    expect(nextNumber([{ number: 20 }], 12)).toBe(21);
+    expect(nextNumber([], undefined)).toBe(1);
+    const fixes = numbering([{ id: "a", number: undefined, createdAt: "2026-01-01" } as unknown as Card], 12);
+    expect(fixes[0].number).toBe(13);
+  });
+
+  it("keep the highest archived number, and never go down", () => {
+    const cards = [
+      { number: 4, archivedAt: "2026-12-01T00:00:00.000Z" },
+      { number: 9, archivedAt: null },
+      { number: 7, archivedAt: "2026-12-01T00:00:00.000Z" },
+    ];
+    expect(archivedNumber({}, cards)).toBe(7);
+    expect(archivedNumber({ archivedNumber: 30 }, cards)).toBe(30);
+    expect(archivedNumber({ archivedNumber: 30 }, [])).toBe(30);
+  });
+
+  it("are a whole number in board.json", () => {
+    const board = { id: "b", name: "B", columns: [], labels: [], createdAt: "x", updatedAt: "x" };
+    expect(boardProblem({ ...board, archivedNumber: 12 })).toBeNull();
+    expect(boardProblem({ ...board, archivedNumber: 1.5 })).toMatchObject({ field: "archivedNumber" });
   });
 });
 
