@@ -30,6 +30,7 @@ import type { Claim } from "../src/types";
 import type { MergeRequest, MergeRequestState } from "../src/types";
 import { duplicateOf, mapByName } from "../src/lib/transfer";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "../src/lib/attachments";
+import { archiveDir, isCold } from "../src/lib/coldStorage";
 import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
@@ -573,6 +574,95 @@ export class Store {
     const problem = cardProblem(raw) ?? ((raw as Card).id !== id ? { code: "bad_field", field: "id" } : null);
     if (problem) throw new TodoomError(`Fichier de la carte ${id} invalide (${problem.code}${problem.field ? ` : ${problem.field}` : ""})`);
     return withDefaults(raw as Card, board);
+  }
+
+  /** A card of the board's archive kept apart (TOD-122), or null: absent, unreadable, or not archived. */
+  private readCold(board: Board, id: string): Card | null {
+    if (!isId(id)) return null;
+    const path = join(this.dir, archiveDir(board.id, id), "card.json");
+    if (!existsSync(path)) return null;
+    try {
+      const raw = readJson(this.dir, path);
+      if (cardProblem(raw) || (raw as Card).id !== id || !(raw as Card).archivedAt) return null;
+      return withDefaults(raw as Card, board);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The cards of a board filed away in its archive (TOD-122): archived over a month
+   * ago, they are read only when asked. A card also on the board is left out: that copy wins.
+   */
+  coldCards(board: Board, live = this.cards(board)): Card[] {
+    const dir = join(this.boardDir(board.id), "archive");
+    if (!existsSync(dir)) return [];
+    refuseLinks(this.dir, dir);
+    const onBoard = new Set(live.map((c) => c.id));
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !onBoard.has(e.name))
+      .flatMap((e) => this.readCold(board, e.name) ?? [])
+      .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""));
+  }
+
+  /** The archived cards of a board: those still on it, in its order, then those filed away. */
+  archivedCards(board: Board): Card[] {
+    const live = this.cards(board);
+    return [...live.filter((c) => c.archivedAt), ...this.coldCards(board, live)];
+  }
+
+  /**
+   * A card on a board, or else filed away in a board's archive (TOD-122): `cold`
+   * says which. Only for reading it, restoring it, or deleting it for good.
+   */
+  anyCard(wanted: string, boards?: Board[]): { card: Card; board: Board; cold: boolean } {
+    try {
+      return { ...this.card(wanted, boards), cold: false };
+    } catch (e) {
+      if (!(e instanceof TodoomError)) throw e;
+      const ref = parseRef(wanted);
+      for (const board of boards ?? this.boards(true)) {
+        if (ref && board.key?.toUpperCase() !== ref.key) continue;
+        const card = ref ? this.coldCards(board).find((c) => c.number === ref.number) : this.readCold(board, wanted.trim());
+        if (card) return { card, board, cold: true };
+      }
+      throw e;
+    }
+  }
+
+  /** Where a card's comments, history or attachments are: on the board, or in its archive. */
+  private followers(board: Board, kind: "comments" | "history" | "attachments", cardId: string, cold = false): string {
+    return cold ? join(this.dir, archiveDir(board.id, cardId), kind) : join(this.boardDir(board.id), kind, cardId);
+  }
+
+  /**
+   * Brings a card back from its board's archive with what went with it, as the app
+   * does (archive.rs): what follows it first, the card last; a copy of the card
+   * already on the board wins. Done again, it finishes an interrupted move.
+   */
+  private bringBack(board: Board, cardId: string) {
+    const cold = join(this.dir, archiveDir(board.id, cardId));
+    refuseLinks(this.dir, cold);
+    for (const kind of ["comments", "history", "attachments"] as const) {
+      const from = join(cold, kind);
+      if (!existsSync(from)) continue;
+      const to = this.followers(board, kind, cardId);
+      refuseLinks(this.dir, to);
+      for (const e of readdirSync(from, { withFileTypes: true })) {
+        if (!e.isFile()) continue;
+        mkdirUnder(this.dir, to);
+        renameSync(join(from, e.name), join(to, e.name));
+      }
+      rmSync(from, { recursive: true, force: true });
+    }
+    const card = join(cold, "card.json");
+    const live = join(this.boardDir(board.id), "cards", `${cardId}.json`);
+    refuseLinks(this.dir, live);
+    if (existsSync(card)) {
+      if (existsSync(live)) rmSync(card, { force: true });
+      else renameSync(card, live);
+    }
+    rmSync(cold, { recursive: true, force: true });
   }
 
 /** A board with everything an agent needs before taking one of its tickets. */
@@ -1255,16 +1345,16 @@ export class Store {
   }
 
   /** Comments of a card, oldest first. */
-  comments(board: Board, cardId: string): CardComment[] {
-    return this.jsonFiles(join(this.boardDir(board.id), "comments", cardId))
+  comments(board: Board, cardId: string, cold = false): CardComment[] {
+    return this.jsonFiles(this.followers(board, "comments", cardId, cold))
       .filter((raw) => !commentProblem(raw))
       .map((raw) => raw as CardComment)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   /** History of a card from every computer and tool, oldest first. */
-  history(board: Board, cardId: string): HistoryEvent[] {
-    return this.jsonFiles(join(this.boardDir(board.id), "history", cardId))
+  history(board: Board, cardId: string, cold = false): HistoryEvent[] {
+    return this.jsonFiles(this.followers(board, "history", cardId, cold))
       .filter((raw) => !historyProblem(raw))
       .flatMap((raw) => (raw as { events: HistoryEvent[] }).events)
       .sort((a, b) => a.at.localeCompare(b.at));
@@ -1441,7 +1531,10 @@ export class Store {
 
   /** Back on the board, at the bottom of its column (the first one if its column is gone). */
   restore(cardId: string): CardView {
-    const { card, board } = this.card(cardId);
+    const found = this.anyCard(cardId);
+    // Filed away (TOD-122): brought back first, then put back on the board like any archived card.
+    if (found.cold) this.bringBack(found.board, found.card.id);
+    const { card, board } = found.cold ? { card: this.readCard(found.board, found.card.id), board: found.board } : found;
     if (!card.archivedAt) return this.view(card, board);
     const columnId = board.columns.some((c) => c.id === card.columnId) ? card.columnId : board.columns[0]?.id;
     if (!columnId) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
@@ -1454,12 +1547,13 @@ export class Store {
    * whether it is finished, and whether it still blocks (unblocked: finished, or
    * in « A verifier » on a board that says so, TOD-102).
    */
-  detail(card: Card, board: Board) {
+  detail(card: Card, board: Board, cold = false) {
     // The boards read once for every link, not once per link (TOD-95).
     const boards = card.links.length ? this.boards(true) : [];
     const links = card.links.map((l) => {
       try {
-        const other = this.card(l.cardId, boards);
+        // A card filed away is archived, so finished (TOD-122).
+        const other = this.anyCard(l.cardId, boards);
         return {
           type: l.type,
           cardId: l.cardId,
@@ -1474,8 +1568,15 @@ export class Store {
         return { type: l.type, cardId: l.cardId, missing: true };
       }
     });
-    const attachments = this.attachmentsOf(board, card).map((a) => ({ id: a.id, name: a.name, type: a.type, size: a.size }));
-    return { ...this.view(card, board), links, comments: this.comments(board, card.id), attachments, history: this.history(board, card.id) };
+    const attachments = this.attachmentsOf(board, card, cold).map((a) => ({ id: a.id, name: a.name, type: a.type, size: a.size }));
+    return {
+      ...this.view(card, board),
+      ...(cold ? { filedAway: true } : {}),
+      links,
+      comments: this.comments(board, card.id, cold),
+      attachments,
+      history: this.history(board, card.id, cold),
+    };
   }
 
   /** Links two cards, on any boards; the link is written on both, each in its own direction. */
@@ -1601,7 +1702,7 @@ export class Store {
     const q = normalize(text);
     if (!q) throw new TodoomError("Recherche vide");
     return this.boards().flatMap((board) =>
-      this.cards(board)
+      (opts.archived ? this.archivedCards(board) : this.cards(board))
         .filter((c) => listed(c, { archived: opts.archived }) || (!opts.archived && listed(c, { waiting: true })))
         .filter((c) => normalize(`${c.title}\n${c.description}`).includes(q))
         .map((c) => this.summary(c, board)),
@@ -1898,7 +1999,15 @@ export class Store {
    * Links other cards have to it stay, as in the app, and lead nowhere.
    */
   deleteCard(cardId: string) {
-    const { card, board } = this.card(cardId);
+    const found = this.anyCard(cardId);
+    if (found.cold) {
+      // Filed away (TOD-122): its folder in the archive holds all that goes with it.
+      const dir = join(this.dir, archiveDir(found.board.id, found.card.id));
+      refuseLinks(this.dir, dir);
+      rmSync(dir, { recursive: true, force: true });
+      return { deleted: found.card.id, ref: refOf(found.board, found.card), title: found.card.title };
+    }
+    const { card, board } = found;
     if (!card.archivedAt) throw new TodoomError(`${refOf(board, card) ?? card.id} n'est pas archivée : archive-la d'abord (todoom archive / archive_card), puis supprime-la.`);
     const path = join(this.boardDir(board.id), "cards", `${card.id}.json`);
     const folders = ["comments", "history", "attachments"].map((kind) => join(this.boardDir(board.id), kind, card.id));
@@ -1925,8 +2034,8 @@ export class Store {
     }));
   }
 
-  private attachmentsOf(board: Board, card: Card): Attachment[] {
-    return this.jsonFiles(join(this.dir, attachmentsDir(board.id, card.id)))
+  private attachmentsOf(board: Board, card: Card, cold = false): Attachment[] {
+    return this.jsonFiles(cold ? this.followers(board, "attachments", card.id, true) : join(this.dir, attachmentsDir(board.id, card.id)))
       .filter((raw) => !attachmentProblem(raw) && (raw as Attachment).cardId === card.id && isAttachmentFile((raw as Attachment).file))
       .map((raw) => raw as Attachment)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -2196,7 +2305,8 @@ export class Store {
     const before = this.takeSnapshot("before-restore").name;
     let removed = 0;
     for (const rel of dataFiles(this.dir)) {
-      if (!isRestorable(rel) || Object.hasOwn(files, rel)) continue;
+      // The archive kept apart is written back, never emptied (TOD-122), as in the app.
+      if (!isRestorable(rel) || isCold(rel) || Object.hasOwn(files, rel)) continue;
       const target = join(this.dir, ...rel.split("/"));
       refuseLinks(this.dir, target);
       rmSync(target, { force: true });
@@ -2244,7 +2354,9 @@ export function isRestorable(rel: string): boolean {
   if (p[0] !== "boards" || !isId(p[1])) return false;
   if (p.length === 3) return p[2] === "board.json";
   if (p.length === 4) return p[2] === "cards" && jsonId(p[3]);
-  if (p.length === 5) return ["comments", "history", "attachments"].includes(p[2]) && isId(p[3]) && jsonId(p[4]);
+  if (p.length === 5) return (["comments", "history", "attachments"].includes(p[2]) && isId(p[3]) && jsonId(p[4])) || (p[2] === "archive" && isId(p[3]) && p[4] === "card.json");
+  // The archive kept apart (TOD-122): boards/<b>/archive/<card>/<comments|history|attachments>/<id>.json.
+  if (p.length === 6) return p[2] === "archive" && isId(p[3]) && ["comments", "history", "attachments"].includes(p[4]) && jsonId(p[5]);
   return false;
 }
 

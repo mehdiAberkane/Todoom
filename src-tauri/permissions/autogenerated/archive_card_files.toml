@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-archive-card-files"
+description = "Enables the archive_card_files command without any pre-configured scope."
+commands.allow = ["archive_card_files"]
+
+[[permission]]
+identifier = "deny-archive-card-files"
+description = "Denies the archive_card_files command without any pre-configured scope."
+commands.deny = ["archive_card_files"]

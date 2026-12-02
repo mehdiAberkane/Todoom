@@ -30,6 +30,8 @@ const COMMANDS: &[&str] = &[
     "set_forge_host",
     "local_settings",
     "save_local_settings",
+    "read_archive",
+    "archive_card_files",
     "open_pr_popup",
     "pr_popup_layout",
 ];

@@ -375,8 +375,7 @@ export async function main(argv: string[]): Promise<number> {
       const board = s.board(rest[0]);
       const columnId = o.column ? s.column(board, o.column).id : undefined;
       const q = o.search ? normalize(o.search) : "";
-      const cards = s
-        .cards(board)
+      const cards = (o.archived ? s.archivedCards(board) : s.cards(board))
         .filter((c) => listed(c, { archived: o.archived, waiting: o.waiting }))
         .filter((c) => !columnId || c.columnId === columnId)
         .filter((c) => !q || normalize(`${c.title}\n${c.description}`).includes(q));
@@ -456,8 +455,8 @@ export async function main(argv: string[]): Promise<number> {
     case "show": {
       need(1, "show <carte>");
       const s = store();
-      const { card, board } = s.card(rest[0]);
-      out(s.detail(card, board));
+      const { card, board, cold } = s.anyCard(rest[0]);
+      out(s.detail(card, board, cold));
       return 0;
     }
 

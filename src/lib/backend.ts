@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
 import { restorePlan, type SnapshotInfo } from "./snapshots";
+import { isCold, moveInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
 
 import type { FileEntry } from "../types";
@@ -65,6 +66,10 @@ export interface Backend {
   deleteSnapshot(name: string): Promise<void>;
   /** Puts the data files back as in the snapshot; the data files made since are removed. */
   restoreSnapshot(name: string): Promise<{ written: number; removed: number }>;
+  /** The JSON files of the archive kept apart (see coldStorage.ts), of one board or of all. */
+  readArchive(boardId?: string): Promise<FileEntry[]>;
+  /** Moves an archived card and what follows it to its board's archive, or back (`back`). */
+  archiveCardFiles(boardId: string, cardId: string, back: boolean): Promise<void>;
 }
 
 const tauriBackend: Backend = {
@@ -100,6 +105,8 @@ const tauriBackend: Backend = {
   saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
   restoreSnapshot: (name) => invoke<{ written: number; removed: number }>("restore_snapshot", { name }),
+  readArchive: (boardId) => invoke<FileEntry[]>("read_archive", { board: boardId ?? null }),
+  archiveCardFiles: (boardId, cardId, back) => invoke("archive_card_files", { board: boardId, card: cardId, back }),
 };
 
 // Lets the UI run in a plain browser (vite dev) with the same file layout kept in localStorage.
@@ -177,7 +184,13 @@ const browserBackend: Backend = {
   suggestDataDir: async () => null,
   pickFolder: async () => null,
   hostname: async () => "navigateur",
-  loadAll: async () => ({ files: Object.entries(readFs()).map(([path, content]) => ({ path, content })), pending: [] }),
+  // The archive kept apart is not part of a load (TOD-122).
+  loadAll: async () => ({
+    files: Object.entries(readFs())
+      .filter(([path]) => !isCold(path))
+      .map(([path, content]) => ({ path, content })),
+    pending: [],
+  }),
   write: async (path, content) => {
     const fs = readFs();
     // Same rule as the desktop backend: never overwrite a file that isn't valid JSON.
@@ -284,6 +297,20 @@ const browserBackend: Backend = {
     for (const [path, content] of plan.write) files[path] = content;
     writeFs(files);
     return { written: plan.write.length, removed: plan.remove.length };
+  },
+  readArchive: async (boardId) =>
+    Object.entries(readFs())
+      .filter(([path]) => isCold(path) && (!boardId || path.startsWith(`boards/${boardId}/archive/`)))
+      .map(([path, content]) => ({ path, content })),
+  archiveCardFiles: async (boardId, cardId, back) => {
+    const fs = readFs();
+    const card = fs[`boards/${boardId}/cards/${cardId}.json`];
+    if (!back && card !== undefined && !JSON.parse(card).archivedAt) throw new Error(`${cardId} n'est pas archivée`);
+    moveInMap(fs, boardId, cardId, back);
+    writeFs(fs);
+    const files = readAttachments();
+    moveInMap(files, boardId, cardId, back);
+    localStorage.setItem(ATTACH_KEY, JSON.stringify(files));
   },
 };
 

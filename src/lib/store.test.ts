@@ -215,6 +215,19 @@ describe("changes the disk hasn't accepted yet", () => {
     expect(shown["boards/b2/cards/c9.json"]).toBe("c9");
   });
 
+  it("hide a card going to the archive kept apart, with what follows it (TOD-122)", () => {
+    const shown = Object.fromEntries(
+      overlay(
+        [...disk, { path: "boards/b1/comments/c1/m1.json", content: "m" }, { path: "boards/b1/history/c1/PC.json", content: "h" }],
+        new Map<string, PendingOp>([
+          ["boards/b1/archive/c1/away", { kind: "move", boardId: "b1", cardId: "c1", back: false }],
+          ["boards/b2/archive/c9/back", { kind: "move", boardId: "b2", cardId: "c9", back: true }],
+        ]),
+      ).map((f) => [f.path, f.content]),
+    );
+    expect(Object.keys(shown).sort()).toEqual(["boards/b1/board.json", "boards/b2/board.json", "boards/b2/cards/c9.json"]);
+  });
+
   it("hide a card or a whole board whose removal is still pending", () => {
     const shown = view([
       ["boards/b1/cards/c1.json", { kind: "remove" }],

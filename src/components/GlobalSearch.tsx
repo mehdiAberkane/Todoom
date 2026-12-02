@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Board, Card, CardComment } from "../types";
+import type { ColdData } from "../lib/coldStorage";
 import { searchCards } from "../lib/search";
 import { refOf } from "../lib/shortid";
 import { t } from "../lib/i18n";
@@ -11,22 +12,49 @@ export function GlobalSearch({
   cards,
   comments,
   onOpen,
+  loadCold,
+  onRestoreCold,
   onClose,
 }: {
   boards: Board[];
   cards: Record<string, Card[]>;
   comments: Record<string, CardComment[]>;
   onOpen: (boardId: string, cardId: string) => void;
+  /** Reads the cards filed away (TOD-122), once, when the search opens. */
+  loadCold: () => Promise<ColdData>;
+  /** Puts a card filed away back on its board, then opens it. */
+  onRestoreCold: (board: Board, card: Card, cold: ColdData) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
-  const results = useMemo(() => searchCards(query, boards, cards, comments), [query, boards, cards, comments]);
+  const [cold, setCold] = useState<ColdData | null>(null);
+  useEffect(() => {
+    let current = true;
+    // Unreadable, the search goes on with the cards on the boards.
+    loadCold().then((c) => current && setCold(c), () => {});
+    return () => {
+      current = false;
+    };
+  }, [loadCold]);
+  const apart = useMemo(() => new Set((cold?.cards ?? []).map((c) => c.id)), [cold]);
+  const all = useMemo(() => {
+    if (!cold?.cards.length) return { cards, comments };
+    const byBoard: Record<string, Card[]> = { ...cards };
+    for (const c of cold.cards) byBoard[c.boardId] = [...(byBoard[c.boardId] ?? []), c];
+    return { cards: byBoard, comments: { ...cold.comments, ...comments } };
+  }, [cards, comments, cold]);
+  const results = useMemo(() => searchCards(query, boards, all.cards, all.comments), [query, boards, all]);
 
   const open = (i: number) => {
     const r = results[i];
     // A trashed board is hidden: its cards can be found but not opened until it is restored.
     if (!r || r.board.archivedAt) return;
+    if (apart.has(r.card.id)) {
+      if (cold) onRestoreCold(r.board, r.card, cold);
+      onClose();
+      return;
+    }
     onOpen(r.board.id, r.card.id);
     onClose();
   };
@@ -73,6 +101,12 @@ export function GlobalSearch({
                   <span className="search-where muted">
                     {r.board.name}
                     {where && ` · ${where}`}
+                    {apart.has(r.card.id) && !r.board.archivedAt && (
+                      <span className="search-restore" title={t("search.restoreTitle")}>
+                        {" "}
+                        · ↩ {t("search.restore")}
+                      </span>
+                    )}
                   </span>
                   {r.field !== "title" && r.field !== "ref" && (
                     <span className="search-snippet muted">

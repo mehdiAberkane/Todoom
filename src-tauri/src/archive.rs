@@ -1,0 +1,477 @@
+use super::*;
+
+// ---- The archive kept apart (TOD-122) --------------------------------------
+// A card archived for a while leaves the folder read at every change: it goes,
+// with its comments, history and attachments, to boards/<board>/archive/<card>/
+// (card.json, comments/, history/, attachments/). The load and the watcher skip
+// that folder; it is read only when asked (the « Archives » window, a search, a
+// restore). Moves go file by file, the card itself last on the way out and
+// last on the way back, so an interrupted move is finished by doing it again.
+
+/// The folders that follow a card, live under boards/<board>/<kind>/<card>/.
+const FOLLOWERS: [&str; 3] = ["comments", "history", "attachments"];
+
+/// boards/<id>/archive: never part of a load, nor watched.
+pub(crate) fn is_archive_dir(rel: &str) -> bool {
+    matches!(rel.split('/').collect::<Vec<_>>().as_slice(), ["boards", board, "archive"] if is_id(board))
+}
+
+/// Whether a path of the data folder lies in a board's archive.
+pub(crate) fn in_archive(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).is_ok_and(|rel| {
+        let parts: Vec<_> = rel.components().collect();
+        parts.len() >= 3 && parts[0].as_os_str() == "boards" && parts[2].as_os_str() == "archive"
+    })
+}
+
+fn invalid(what: &str) -> String {
+    tr(
+        format!("Identifiant invalide : {what}"),
+        format!("Invalid id: {what}"),
+    )
+}
+
+/// Moves one file, never through a link; a file already at `to` is replaced.
+fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    if is_link(from) || is_link(to) {
+        return Err(link_refused(&from.to_string_lossy()));
+    }
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    // Some virtual drives refuse renames over a file, or across folders: copy, then remove.
+    let _ = fs::remove_file(to);
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to).map_err(|e| e.to_string())?;
+    fs::remove_file(from).map_err(|e| e.to_string())
+}
+
+/// Moves the files of one folder into another (made if needed), then removes it once empty.
+fn move_files(from: &Path, to: &Path) -> Result<(), String> {
+    let Ok(meta) = fs::symlink_metadata(from) else {
+        return Ok(()); // nothing to move
+    };
+    if meta.file_type().is_symlink() {
+        return Err(link_refused(&from.to_string_lossy()));
+    }
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let entries: Vec<_> = fs::read_dir(from)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .collect();
+    if !entries.is_empty() {
+        fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    }
+    for entry in entries {
+        // Only plain files follow a card; a link or a folder found there stays where it is.
+        if entry.file_type().is_ok_and(|t| t.is_file()) {
+            move_file(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    }
+    let _ = fs::remove_dir(from);
+    Ok(())
+}
+
+/// Whether a card file says the card is archived (a date in archivedAt), for the right id.
+fn is_archived_card(path: &Path, card: &str) -> Result<bool, String> {
+    if fs::metadata(path).is_ok_and(|m| m.len() > MAX_DATA_FILE_BYTES) {
+        return Ok(false);
+    }
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    Ok(value.get("id").and_then(|v| v.as_str()) == Some(card)
+        && value
+            .get("archivedAt")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty()))
+}
+
+/// The paths a move touches: the live card file, its followers, and its archive folder.
+pub(crate) struct CardPlaces {
+    pub(crate) live: PathBuf,
+    pub(crate) followers: Vec<(PathBuf, PathBuf)>,
+    pub(crate) cold: PathBuf,
+}
+
+pub(crate) fn card_places(root: &Path, board: &str, card: &str) -> Result<CardPlaces, String> {
+    if !is_id(board) {
+        return Err(invalid(board));
+    }
+    if !is_id(card) {
+        return Err(invalid(card));
+    }
+    let cold = resolve(root, &format!("boards/{board}/archive/{card}"))?;
+    let mut followers = Vec::new();
+    for kind in FOLLOWERS {
+        let live = resolve(root, &format!("boards/{board}/{kind}/{card}"))?;
+        let away = resolve(root, &format!("boards/{board}/archive/{card}/{kind}"))?;
+        followers.push((live, away));
+    }
+    Ok(CardPlaces {
+        live: resolve(root, &format!("boards/{board}/cards/{card}.json"))?,
+        followers,
+        cold,
+    })
+}
+
+/// Puts an archived card in its board's archive, or brings it back (`back`).
+/// Done again, it finishes what an interruption left; done twice, it changes nothing.
+pub(crate) fn move_card(root: &Path, board: &str, card: &str, back: bool) -> Result<(), String> {
+    let p = card_places(root, board, card)?;
+    let cold_card = p.cold.join("card.json");
+    if back {
+        for (live, away) in &p.followers {
+            move_files(away, live)?;
+        }
+        if cold_card.exists() {
+            if p.live.exists() {
+                // The card is on the board already (written back meanwhile): that copy wins.
+                fs::remove_file(&cold_card).map_err(|e| e.to_string())?;
+            } else {
+                fs::create_dir_all(p.live.parent().unwrap()).map_err(|e| e.to_string())?;
+                move_file(&cold_card, &p.live)?;
+            }
+        }
+        let _ = fs::remove_dir(&p.cold);
+        return Ok(());
+    }
+    if !p.live.exists() {
+        // Already in the archive: nothing left to do.
+        return if cold_card.exists() {
+            Ok(())
+        } else {
+            Err(tr(
+                format!("Carte {card} introuvable"),
+                format!("Card {card} not found"),
+            ))
+        };
+    }
+    if !is_archived_card(&p.live, card)? {
+        return Err(tr(
+            format!("La carte {card} n'est pas archivée : elle reste sur le tableau."),
+            format!("Card {card} is not archived: it stays on the board."),
+        ));
+    }
+    for (live, away) in &p.followers {
+        move_files(live, away)?;
+    }
+    fs::create_dir_all(&p.cold).map_err(|e| e.to_string())?;
+    move_file(&p.live, &cold_card)
+}
+
+/// The JSON files of the archive, of one board or of all: cards, comments, history, attachment descriptions.
+pub(crate) fn read_archive_files(
+    root: &Path,
+    board: Option<&str>,
+) -> Result<Vec<FileEntry>, String> {
+    let boards: Vec<String> = match board {
+        Some(b) if is_id(b) => vec![b.to_string()],
+        Some(b) => return Err(invalid(b)),
+        None => fs::read_dir(root.join("boards"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                    .filter(|n| is_id(n))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let mut listed = Vec::new();
+    for b in boards {
+        let Ok(dir) = resolve(root, &format!("boards/{b}/archive")) else {
+            continue; // through a link: not read
+        };
+        if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            list(root, &dir, &mut listed);
+        }
+    }
+    Ok(listed
+        .into_iter()
+        .filter(|l| l.len() <= MAX_DATA_FILE_BYTES)
+        .filter_map(|l| {
+            read_file(&l.path)
+                .ok()
+                .map(|content| FileEntry::new(l.rel, content))
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub(crate) async fn read_archive(
+    app: AppHandle,
+    board: Option<String>,
+) -> Result<Vec<FileEntry>, String> {
+    blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        read_archive_files(&data_root(&state)?, board.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn archive_card_files(
+    app: AppHandle,
+    board: String,
+    card: String,
+    back: bool,
+) -> Result<(), String> {
+    let what = format!(
+        "{} de la carte {card}",
+        if back { "retour" } else { "rangement" }
+    );
+    let result = blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        let root = data_root(&state)?;
+        let p = card_places(&root, &board, &card)?;
+        // Our own moves: the watcher shouldn't take them for another computer's.
+        remember(&state, &root, &p.live, false);
+        remember(&state, &root, &p.cold, true);
+        for (live, _) in &p.followers {
+            remember(&state, &root, live, true);
+        }
+        let moved = move_card(&root, &board, &card, back);
+        forget_cached(&state.files, &p.live);
+        for (live, _) in &p.followers {
+            forget_cached(&state.files, live);
+        }
+        moved
+    })
+    .await;
+    logged(what, result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("todoom-archive-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    const ARCHIVED: &str = r#"{"id":"c1","archivedAt":"2026-01-01T00:00:00.000Z"}"#;
+
+    fn seed(root: &Path) {
+        put(root, "boards/b/board.json", "{}");
+        put(root, "boards/b/cards/c1.json", ARCHIVED);
+        put(root, "boards/b/comments/c1/m1.json", r#"{"id":"m1"}"#);
+        put(root, "boards/b/history/c1/PC.json", r#"{"events":[]}"#);
+        put(root, "boards/b/attachments/c1/a1.json", r#"{"id":"a1"}"#);
+        put(root, "boards/b/attachments/c1/a1-photo.png", "png");
+        put(
+            root,
+            "boards/b/cards/c2.json",
+            r#"{"id":"c2","archivedAt":null}"#,
+        );
+    }
+
+    fn files(root: &Path) -> Vec<String> {
+        fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+            for e in fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(root, &p, out);
+                } else {
+                    out.push(
+                        p.strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn an_archived_card_goes_to_the_archive_with_what_follows_it_and_comes_back() {
+        let root = temp("move");
+        seed(&root);
+        let before = files(&root);
+        move_card(&root, "b", "c1", false).unwrap();
+        assert_eq!(
+            files(&root),
+            vec![
+                "boards/b/archive/c1/attachments/a1-photo.png",
+                "boards/b/archive/c1/attachments/a1.json",
+                "boards/b/archive/c1/card.json",
+                "boards/b/archive/c1/comments/m1.json",
+                "boards/b/archive/c1/history/PC.json",
+                "boards/b/board.json",
+                "boards/b/cards/c2.json",
+            ]
+        );
+        // The load no longer sees it.
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        assert!(listed.iter().all(|l| !l.rel.contains("archive")));
+        // Done twice: nothing changes.
+        move_card(&root, "b", "c1", false).unwrap();
+        move_card(&root, "b", "c1", true).unwrap();
+        assert_eq!(files(&root), before);
+        move_card(&root, "b", "c1", true).unwrap();
+        assert_eq!(files(&root), before);
+        assert!(!root.join("boards/b/archive/c1").exists());
+    }
+
+    #[test]
+    fn a_card_on_the_board_stays_there() {
+        let root = temp("live");
+        seed(&root);
+        assert!(move_card(&root, "b", "c2", false).is_err());
+        assert!(move_card(&root, "b", "c3", false).is_err());
+        assert!(root.join("boards/b/cards/c2.json").exists());
+    }
+
+    #[test]
+    fn an_interrupted_move_is_finished_by_doing_it_again() {
+        let root = temp("half");
+        seed(&root);
+        // Its comments went, the card didn't.
+        put(
+            &root,
+            "boards/b/archive/c1/comments/m0.json",
+            r#"{"id":"m0"}"#,
+        );
+        fs::remove_file(root.join("boards/b/comments/c1/m1.json")).unwrap();
+        put(
+            &root,
+            "boards/b/archive/c1/comments/m1.json",
+            r#"{"id":"m1"}"#,
+        );
+        move_card(&root, "b", "c1", false).unwrap();
+        assert!(root.join("boards/b/archive/c1/card.json").exists());
+        assert!(root.join("boards/b/archive/c1/comments/m0.json").exists());
+        assert!(!root.join("boards/b/comments/c1").exists());
+    }
+
+    #[test]
+    fn coming_back_the_copy_on_the_board_wins() {
+        let root = temp("wins");
+        seed(&root);
+        move_card(&root, "b", "c1", false).unwrap();
+        put(
+            &root,
+            "boards/b/cards/c1.json",
+            r#"{"id":"c1","archivedAt":null}"#,
+        );
+        move_card(&root, "b", "c1", true).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("boards/b/cards/c1.json")).unwrap(),
+            r#"{"id":"c1","archivedAt":null}"#
+        );
+        assert!(root.join("boards/b/comments/c1/m1.json").exists());
+        assert!(!root.join("boards/b/archive/c1").exists());
+    }
+
+    #[test]
+    fn ids_are_checked_before_any_path_is_made() {
+        let root = temp("ids");
+        for (board, card) in [("..", "c1"), ("b", "../x"), ("b", ""), ("b/c", "c1")] {
+            assert!(
+                move_card(&root, board, card, false).is_err(),
+                "{board} {card}"
+            );
+            assert!(
+                move_card(&root, board, card, true).is_err(),
+                "{board} {card}"
+            );
+        }
+        assert!(read_archive_files(&root, Some("../b")).is_err());
+    }
+
+    #[test]
+    fn the_archive_is_read_only_when_asked() {
+        let root = temp("read");
+        seed(&root);
+        move_card(&root, "b", "c1", false).unwrap();
+        put(&root, "boards/other/cards/x.json", "{}");
+        let mut rels: Vec<String> = read_archive_files(&root, None)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        rels.sort();
+        assert_eq!(
+            rels,
+            vec![
+                "boards/b/archive/c1/attachments/a1.json",
+                "boards/b/archive/c1/card.json",
+                "boards/b/archive/c1/comments/m1.json",
+                "boards/b/archive/c1/history/PC.json",
+            ]
+        );
+        assert_eq!(read_archive_files(&root, Some("other")).unwrap().len(), 0);
+        assert_eq!(read_archive_files(&root, Some("b")).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn the_archive_files_can_be_written_back_and_a_card_in_it_deleted() {
+        for rel in [
+            "boards/b/archive/c1/card.json",
+            "boards/b/archive/c1/comments/m1.json",
+            "boards/b/archive/c1/history/PC.json",
+            "boards/b/archive/c1/attachments/a1.json",
+        ] {
+            assert!(allowed(rel, Access::Write), "{rel}");
+        }
+        assert!(allowed("boards/b/archive/c1", Access::Remove));
+        for rel in [
+            "boards/b/archive/c1/other.json",
+            "boards/b/archive/c1/attachments/a1-photo.png",
+            "boards/b/archive/../c1/card.json",
+            "boards/b/archive/c1/comments/x/m1.json",
+        ] {
+            assert!(!allowed(rel, Access::Write), "{rel}");
+        }
+        assert!(!allowed("boards/b/archive", Access::Remove));
+        assert!(!allowed("boards/b/archive/c1/card.json", Access::Remove));
+    }
+
+    #[test]
+    fn a_snapshot_restore_writes_the_archive_back_and_never_empties_it() {
+        let root = temp("snapshot");
+        seed(&root);
+        move_card(&root, "b", "c1", false).unwrap();
+        let snapshot: SnapshotFile = serde_json::from_str(
+            r#"{"files":{"boards/b/board.json":"{}","boards/b/archive/c9/card.json":"{\"id\":\"c9\"}"}}"#,
+        )
+        .unwrap();
+        restore_into(&root, &snapshot).unwrap();
+        assert!(root.join("boards/b/archive/c1/card.json").exists());
+        assert!(root.join("boards/b/archive/c9/card.json").exists());
+        assert!(!root.join("boards/b/cards/c2.json").exists());
+    }
+
+    #[test]
+    fn archive_paths_are_told_apart() {
+        assert!(is_archive_dir("boards/b/archive"));
+        assert!(!is_archive_dir("boards/b/archive/c1"));
+        assert!(!is_archive_dir("boards/b/cards"));
+        let root = Path::new("/data");
+        assert!(in_archive(
+            root,
+            Path::new("/data/boards/b/archive/c1/card.json")
+        ));
+        assert!(in_archive(root, Path::new("/data/boards/b/archive")));
+        assert!(!in_archive(root, Path::new("/data/boards/b/cards/c1.json")));
+    }
+}
