@@ -2,7 +2,8 @@
 // branch, opens a pull request that merges itself once the checks pass (main is
 // protected: nothing is pushed to it directly), waits for it, then tags the
 // merged commit. The tag triggers .github/workflows/release.yml, which builds and
-// publishes the update that the app offers to install.
+// publishes the update that the app offers to install, with the version's
+// section of docs/notes-de-version.md (« Prochaine version », renamed here).
 //
 //   npm run release            -> 0.2.0 becomes 0.2.1
 //   npm run release minor      -> 0.2.0 becomes 0.3.0
@@ -11,6 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { nameNext, NOTES_FILE } from "./releaseNotes.mjs";
 
 // git with its arguments as a list: nothing goes through a shell.
 const git = (...args) => execFileSync("git", args, { stdio: "inherit" });
@@ -54,10 +56,15 @@ edit("package-lock.json", /("name": "todoom",\s*"version": )"[^"]+"/g, `$1"${nex
 edit("src-tauri/Cargo.toml", /^version = "[^"]+"/m, `version = "${next}"`);
 edit("src-tauri/Cargo.lock", /(name = "todoom"\r?\nversion = )"[^"]+"/, `$1"${next}"`);
 
+// The notes written for this version take its number: the release publishes them (release.yml).
+const notes = nameNext(readFileSync(NOTES_FILE, "utf8"), next);
+if (notes) writeFileSync(NOTES_FILE, notes);
+else console.log(`Pas de notes pour cette version (section « Prochaine version » de ${NOTES_FILE}) : la release gardera la phrase habituelle.`);
+
 console.log(`${conf.version} -> ${next}`);
 const branch = `release/v${next}`;
 git("switch", "-q", "-c", branch);
-git("add", "src-tauri/tauri.conf.json", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock");
+git("add", "src-tauri/tauri.conf.json", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", NOTES_FILE);
 git("commit", "-q", "-m", `Release v${next}`);
 git("push", "-q", "-u", "origin", branch);
 gh("pr", "create", "--base", "main", "--head", branch, "--title", `Release v${next}`, "--body", `Version ${next} : le tag v${next} sera posé sur le commit fusionné.`);

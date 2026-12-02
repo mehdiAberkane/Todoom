@@ -3,13 +3,15 @@ import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { isTauri } from "./backend";
+import { updateNotes } from "./updateNotes";
 
 const FIRST_CHECK_MS = 5_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
 
 export type UpdateState =
   | { kind: "idle" }
-  | { kind: "available"; version: string }
+  /** notes: what the release says to read before installing it (TOD-125). */
+  | { kind: "available"; version: string; notes: string | null }
   | { kind: "installing"; progress: number | null }
   | { kind: "error"; message: string };
 
@@ -27,7 +29,7 @@ export function useUpdater() {
     const found = await check();
     if (found) {
       setUpdate(found);
-      setState((s) => (s.kind === "installing" ? s : { kind: "available", version: found.version }));
+      setState((s) => (s.kind === "installing" ? s : { kind: "available", version: found.version, notes: updateNotes(found.body) }));
     }
     return found;
   }, []);

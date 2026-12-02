@@ -1,0 +1,16 @@
+# Notes de version
+
+Ce qui change pour l'utilisateur, version par version. La section « Prochaine
+version » se remplit au fil des tickets ; `npm run release` lui donne le numéro
+de la version, et la release GitHub la publie. L'application la montre avant
+d'installer la mise à jour. Une version sans section garde la phrase habituelle.
+
+## Prochaine version
+
+**Installe cette version sur tous tes ordinateurs (PC et Mac) avant le 20 décembre 2026.**
+
+- **Archive à part.** Une carte archivée depuis plus de 30 jours est rangée à part, avec ses commentaires, son historique et ses pièces jointes. Le dossier lu en continu reste petit. Tu la retrouves dans la fenêtre « Archives » de son tableau, ou par la recherche, qui sait la restaurer.
+- **Pourquoi tous les ordinateurs.** Une ancienne version ne connaît pas l'archive à part : elle croira supprimées les cartes rangées. Rien n'est perdu, mais elles n'y apparaîtront plus. La première carte sera rangée le 20 décembre.
+- **Réglages de ce PC.** Chaque ordinateur garde ses propres réglages par-dessus une base partagée.
+- **Étiquette « Audit »** dans les modèles de tableau.
+- **Petit rond orange** pour ce qui est encore en cours (CI, release), dans le panneau PR/MR et « Mon travail ».

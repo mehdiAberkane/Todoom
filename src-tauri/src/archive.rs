@@ -461,6 +461,72 @@ mod tests {
         assert!(!root.join("boards/b/cards/c2.json").exists());
     }
 
+    /// Run by hand on a copy of a real data folder (TOD-125), never on the folder itself:
+    /// TODOOM_COPY=<copy> cargo test real_folder -- --ignored --nocapture
+    /// Every archived card goes to the archive and comes back, every file as it was.
+    #[test]
+    #[ignore]
+    fn real_folder_copy_files_away_and_back_unchanged() {
+        let root = PathBuf::from(std::env::var("TODOOM_COPY").expect("TODOOM_COPY"));
+        assert!(
+            !root.ends_with("Todoom"),
+            "a copy, not the data folder itself"
+        );
+        let bytes = |root: &Path| -> Vec<(String, Vec<u8>)> {
+            files(root)
+                .into_iter()
+                .map(|r| {
+                    let content = fs::read(root.join(&r)).unwrap();
+                    (r, content)
+                })
+                .collect()
+        };
+        let before = bytes(&root);
+        let mut moved = 0;
+        for board in fs::read_dir(root.join("boards")).unwrap().flatten() {
+            let board = board.file_name().to_string_lossy().to_string();
+            let Ok(cards) = fs::read_dir(root.join("boards").join(&board).join("cards")) else {
+                continue;
+            };
+            for card in cards.flatten() {
+                let name = card.file_name().to_string_lossy().to_string();
+                let Some(id) = name.strip_suffix(".json") else {
+                    continue;
+                };
+                if !is_id(id) || !is_archived_card(&card.path(), id).unwrap_or(false) {
+                    continue;
+                }
+                move_card(&root, &board, id, false).unwrap();
+                assert!(!card.path().exists(), "{board}/{id} left on the board");
+                let mut listed = Vec::new();
+                list(&root, &root, &mut listed);
+                assert!(
+                    listed.iter().all(|l| {
+                        l.rel != format!("boards/{board}/cards/{id}.json")
+                            && FOLLOWERS
+                                .iter()
+                                .all(|k| !l.rel.starts_with(&format!("boards/{board}/{k}/{id}/")))
+                    }),
+                    "{board}/{id} still loaded"
+                );
+                moved += 1;
+            }
+        }
+        let cold = read_archive_files(&root, None).unwrap().len();
+        println!("{moved} cartes rangées, {cold} fichiers JSON lus dans l'archive");
+        for board in fs::read_dir(root.join("boards")).unwrap().flatten() {
+            let board = board.file_name().to_string_lossy().to_string();
+            let Ok(cards) = fs::read_dir(root.join("boards").join(&board).join("archive")) else {
+                continue;
+            };
+            for card in cards.flatten() {
+                move_card(&root, &board, &card.file_name().to_string_lossy(), true).unwrap();
+            }
+            let _ = fs::remove_dir(root.join("boards").join(&board).join("archive"));
+        }
+        assert_eq!(bytes(&root), before, "every file back as it was");
+    }
+
     #[test]
     fn archive_paths_are_told_apart() {
         assert!(is_archive_dir("boards/b/archive"));

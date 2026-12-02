@@ -117,6 +117,21 @@ jobs:
           rm -f "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/probe.txt.sig"
           echo "Clé et mot de passe de signature valides."
 
+      # The version's section of docs/notes-de-version.md (TOD-125), shown by the
+      # app before it installs the update; the usual sentence when there is none.
+      # Plain shell, no secret here.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          body=$(awk -v h="## $GITHUB_REF_NAME" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
+          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis le bouton de Todoom."
+          {
+            echo "body<<TODOOM_NOTES_END"
+            echo "$body"
+            echo "TODOOM_NOTES_END"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -125,7 +140,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Todoom ${{ github.ref_name }}
-          releaseBody: Mise à jour installable depuis le bouton de Todoom.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           # Already built: no beforeBuildCommand (src-tauri/tauri.sign.conf.json).
