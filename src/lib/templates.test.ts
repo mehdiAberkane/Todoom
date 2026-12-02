@@ -33,6 +33,9 @@ describe("board templates", () => {
       ["Backlog", true],
     ]);
     expect(dev.labels.map((l) => l.name)).toContain("Bug");
+    // Audit, the same pink as on every existing board (TOD-120).
+    expect(dev.labels.find((l) => l.name === "Audit")?.color).toBe("#ff5fa2");
+    expect(boardSetup("simple", []).labels.find((l) => l.name === "Audit")?.color).toBe("#ff5fa2");
     expect(dev.description).toContain("« A verifier »");
   });
 

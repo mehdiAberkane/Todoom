@@ -364,6 +364,7 @@ describe("a new board", () => {
     expect(made).toMatchObject({ name: "Ongaku", key: "ONG", repo: "https://github.com/me/ongaku", description: "## Dépôt\nongaku" });
     expect(made.columns).toEqual(["À faire", "En cours", "A verifier", "Terminé", "Backlog"]);
     expect(made.labels).toContain("Bug");
+    expect(made.labels).toContain("Audit");
     expect(readdirSync(join(dir, "boards", made.id))).toEqual(["board.json", "cards"]);
     // Its cards get the key at once.
     expect(store.create("Ongaku", "Premier ticket").ref).toBe("ONG-1");
