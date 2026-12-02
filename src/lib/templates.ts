@@ -44,6 +44,8 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
         { name: t("tpl.security"), color: LABEL_COLORS[6] },
         { name: t("tpl.quality"), color: LABEL_COLORS[4] },
         { name: t("tpl.performance"), color: LABEL_COLORS[1] },
+        // The same pink on every board (TOD-120).
+        { name: t("tpl.audit"), color: LABEL_COLORS[7] },
       ],
       description: t("tpl.devContext"),
     };
@@ -56,6 +58,7 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
       { name: t("default.bug"), color: LABEL_COLORS[1] },
       { name: t("default.idea"), color: LABEL_COLORS[6] },
       { name: t("default.personal"), color: LABEL_COLORS[3] },
+      { name: t("tpl.audit"), color: LABEL_COLORS[7] },
     ],
   };
 }
