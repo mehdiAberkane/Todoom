@@ -660,12 +660,22 @@ export class Store {
    * them: {} when it has none. An unreadable one is reported, and only written over by `reset`.
    */
   private rawLocal(): { local: LocalSettings; problem: string | null } {
-    const path = this.localSettingsPath;
-    if (!existsSync(path)) return { local: {}, problem: null };
-    const size = lstatSync(path).size;
-    if (size > MAX_DATA_FILE_BYTES) return { local: {}, problem: `trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, au plus 5 Mo)` };
-    const { local, problem } = parseLocal(readFileSync(path, "utf8"));
-    return { local, problem: problem && `${problem.code}${problem.field ? ` : ${problem.field}` : ""}` };
+    let fd: number;
+    try {
+      fd = openSync(this.localSettingsPath, "r");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { local: {}, problem: null };
+      throw e;
+    }
+    // Opened once: the size checked is the size of the file read, even if it is replaced meanwhile.
+    try {
+      const size = fstatSync(fd).size;
+      if (size > MAX_DATA_FILE_BYTES) return { local: {}, problem: `trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, au plus 5 Mo)` };
+      const { local, problem } = parseLocal(readFileSync(fd, "utf8"));
+      return { local, problem: problem && `${problem.code}${problem.field ? ` : ${problem.field}` : ""}` };
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private writeLocal(local: LocalSettings) {

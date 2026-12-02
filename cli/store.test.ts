@@ -1277,6 +1277,10 @@ describe("this computer's settings from the command (TOD-121)", () => {
     expect(() => store.setSettings({ compact: true })).toThrow(/illisibles/);
     expect(() => store.setSettings({}, { reset: ["theme"] })).toThrow(/illisibles/);
     expect(readFileSync(localFile, "utf8")).toBe('{"theme": "da');
+    // Too big: ignored too.
+    writeFileSync(localFile, " ".repeat(5 * 1024 * 1024 + 1));
+    expect(store.settings().computerFileProblem).toMatch(/trop gros/);
+    writeFileSync(localFile, '{"theme": "da');
     // The shared settings can still be changed.
     store.setSettings({ inbox: false });
     store.setSettings({ compact: true }, { shared: true });
