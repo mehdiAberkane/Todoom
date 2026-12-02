@@ -188,6 +188,7 @@ pub fn run() {
                 set_taskbar_icon(&window);
                 keep_main_window_in_view(&window);
             }
+            std::thread::spawn(repair_pinned_icons);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

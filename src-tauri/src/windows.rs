@@ -177,6 +177,102 @@ pub(crate) fn set_taskbar_icon(window: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 pub(crate) fn set_taskbar_icon(_window: &tauri::WebviewWindow) {}
 
+// ---- Pinned shortcuts (Windows) ----------------------------------------------
+// A pin is a copy of the Start menu shortcut, made by the installer: its icon is
+// C:\Windows\Installer\{ProductCode}\ProductIcon. Each version is a new product,
+// and the update removes the old product's folder: the pin goes blank (TOD-126).
+// At start, the pins of this exe take their icon from the exe itself, which stays.
+
+/// Where Explorer keeps the user's taskbar pins, under %APPDATA%.
+#[cfg(windows)]
+const TASKBAR_PINS: &str = r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar";
+
+/// Whether a shortcut to `target` with its icon in `icon` should take the icon of
+/// `exe`: it opens this app, and its icon comes from another file. An empty icon is
+/// already the target's own.
+#[cfg(any(windows, test))]
+fn pin_needs_exe_icon(target: &str, icon: &str, exe: &str) -> bool {
+    let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    !exe.trim().is_empty() && same(target, exe) && !icon.trim().is_empty() && !same(icon, exe)
+}
+
+/// Gives this app's taskbar pins the exe's icon (see TASKBAR_PINS). Runs on its own
+/// thread: it reads a few small files, and nothing waits on it.
+#[cfg(windows)]
+pub(crate) fn repair_pinned_icons() {
+    use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use ::windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+    let (Ok(exe), Some(appdata)) = (std::env::current_exe(), std::env::var_os("APPDATA")) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(PathBuf::from(appdata).join(TASKBAR_PINS)) else {
+        return;
+    };
+    // SAFETY: COM is started for this thread only, and stopped on the same thread.
+    if unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_err() {
+        return;
+    }
+    let mut repaired = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            continue;
+        }
+        match repair_pin(&path, &exe) {
+            Ok(true) => {
+                repaired += 1;
+                log::info!("icône de l'épingle {} réparée", path.display());
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!("épingle {} illisible : {e}", path.display()),
+        }
+    }
+    // SAFETY: plain Win32 calls; the icon cache is told to draw the shortcuts again.
+    unsafe {
+        if repaired > 0 {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
+        CoUninitialize();
+    }
+}
+
+/// Gives one shortcut the exe's icon if it opens the exe with another file's icon.
+#[cfg(windows)]
+fn repair_pin(path: &Path, exe: &Path) -> ::windows::core::Result<bool> {
+    use ::windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READWRITE,
+    };
+    use ::windows::Win32::UI::Shell::{IShellLinkW, SLGP_RAWPATH, ShellLink};
+    use ::windows::core::{HSTRING, Interface, PCWSTR};
+    let text = |buf: &[u16]| {
+        String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())])
+    };
+    // SAFETY: COM calls on objects made here, with buffers that outlive them.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file: IPersistFile = link.cast()?;
+        file.Load(&HSTRING::from(path.as_os_str()), STGM_READWRITE)?;
+        let mut target = [0u16; 32768];
+        link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
+        let mut icon = [0u16; 32768];
+        let mut index = 0;
+        link.GetIconLocation(&mut icon, &mut index)?;
+        let exe_text = exe.to_string_lossy();
+        if !pin_needs_exe_icon(&text(&target), &text(&icon), &exe_text) {
+            return Ok(false);
+        }
+        link.SetIconLocation(&HSTRING::from(exe.as_os_str()), 0)?;
+        file.Save(PCWSTR::null(), true)?;
+    }
+    Ok(true)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn repair_pinned_icons() {}
+
 #[cfg(any(windows, test))]
 const WS_EX_TOOLWINDOW: isize = 0x80;
 #[cfg(any(windows, test))]
@@ -377,6 +473,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_pin_of_the_app_takes_the_exe_icon_when_its_own_is_elsewhere() {
+        let exe = r"C:\Program Files\Todoom\todoom.exe";
+        let installer = r"C:\WINDOWS\Installer\{54BA4090-B1A5-40A6-A10B-6572EFFDB560}\ProductIcon";
+        // As found on the PC (TOD-126): the old product's icon, gone with the update.
+        assert!(pin_needs_exe_icon(exe, installer, exe));
+        // Paths on Windows ignore case.
+        assert!(pin_needs_exe_icon(&exe.to_uppercase(), installer, exe));
+        // Already the exe's icon, or none (the target's own): left alone.
+        assert!(!pin_needs_exe_icon(exe, exe, exe));
+        assert!(!pin_needs_exe_icon(exe, &exe.to_lowercase(), exe));
+        assert!(!pin_needs_exe_icon(exe, "", exe));
+        // Another app's pin is never touched.
+        assert!(!pin_needs_exe_icon(
+            r"C:\Program Files\Kanade\kanade.exe",
+            installer,
+            exe
+        ));
+        assert!(!pin_needs_exe_icon("", installer, ""));
+    }
+
+    #[test]
     fn the_pr_popup_is_a_tool_window_never_an_app_window() {
         // As read on the running popup: WS_EX_APPWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST…
         let shown_by_tao = 0x4_0000 | 0x800_0000 | 0x8 | 0x100;
@@ -427,5 +544,70 @@ mod tests {
         assert!(!title_bar_on_a_screen(100, 1070, 1360, &main));
         // No screen at all.
         assert!(!title_bar_on_a_screen(100, 100, 1360, &[]));
+    }
+}
+
+/// The COM side, on a shortcut made in a temporary folder: never the user's pins.
+#[cfg(all(windows, test))]
+mod pin_tests {
+    use super::*;
+    use ::windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        IPersistFile,
+    };
+    use ::windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use ::windows::core::{HSTRING, Interface};
+
+    fn icon_of(link: &IShellLinkW) -> String {
+        let mut icon = [0u16; 1024];
+        let mut index = 0;
+        // SAFETY: a COM object made in this test, with a buffer that outlives the call.
+        unsafe { link.GetIconLocation(&mut icon, &mut index) }.unwrap();
+        let end = icon.iter().position(|&c| c == 0).unwrap_or(icon.len());
+        format!("{},{index}", String::from_utf16_lossy(&icon[..end]))
+    }
+
+    #[test]
+    fn a_pin_whose_icon_is_gone_gets_the_exe_icon_on_disk() {
+        let dir = std::env::temp_dir().join(format!("todoom-pin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let pin = dir.join("Todoom.lnk");
+        let other = dir.join("Autre.lnk");
+        // SAFETY: COM for this test's thread, on objects made here.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            for (path, target) in [(&pin, exe.clone()), (&other, dir.join("autre.exe"))] {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                link.SetPath(&HSTRING::from(target.as_os_str())).unwrap();
+                link.SetIconLocation(
+                    &HSTRING::from(r"C:\WINDOWS\Installer\{gone}\ProductIcon"),
+                    0,
+                )
+                .unwrap();
+                let file: IPersistFile = link.cast().unwrap();
+                file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
+            }
+        }
+        assert!(repair_pin(&pin, &exe).unwrap());
+        assert!(!repair_pin(&other, &exe).unwrap());
+        // Done again: nothing left to do.
+        assert!(!repair_pin(&pin, &exe).unwrap());
+        // SAFETY: as above.
+        let read = |path: &Path| unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            let file: IPersistFile = link.cast().unwrap();
+            file.Load(
+                &HSTRING::from(path.as_os_str()),
+                ::windows::Win32::System::Com::STGM_READ,
+            )
+            .unwrap();
+            icon_of(&link)
+        };
+        assert_eq!(read(&pin), format!("{},0", exe.display()));
+        assert!(read(&other).contains("ProductIcon"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
