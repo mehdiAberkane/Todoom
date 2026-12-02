@@ -550,9 +550,9 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   server.registerTool(
     "get_settings",
     {
-      title: "Shared settings",
+      title: "Settings",
       description:
-        "The settings shared by every computer (the app's Settings page, settings.json): language, theme, compact cards, background dimming, « Mon travail » columns, notifications, PR/MR popups, new board template, snapshots kept, capture board, phone summaries, weekly summary, inbox. Each with its value, the default one when none was chosen (`chosen` lists those set).",
+        "The settings as they apply on this computer (the app's Settings page): language, theme, compact cards, background dimming, « Mon travail » columns, notifications, PR/MR popups, new board template, snapshots kept, capture board, phone summaries, weekly summary, inbox. Each with its value, the default one when none was chosen (`chosen` lists those set), and its `origin`: `computer` (set on this computer only, in its own file outside Drive), `shared` (settings.json in the data folder, which every computer follows for what it didn't set itself) or `default`. `sharedOnly` lists those that always hold for every computer.",
       inputSchema: {},
       annotations: readOnly,
     },
@@ -562,10 +562,12 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   server.registerTool(
     "update_settings",
     {
-      title: "Change shared settings",
+      title: "Change settings",
       description:
-        "Changes settings shared by every computer, only when the user asks. Give only the keys to change; null puts one back to its default. Keys inside an object are written « a.b ». All or nothing: one bad value and nothing is written. The background image is chosen in the app.",
+        "Changes settings, only when the user asks. By default for this computer only (its own file); with `shared: true` in settings.json, which the other computers follow for what they didn't set themselves. readingCopy, weeklySummary and inbox always hold for every computer. Give only the keys to change; null puts one back to its default. Keys inside an object are written « a.b ». `reset` lists settings this computer follows the shared ones for again. All or nothing: one bad value and nothing is written. The background image is chosen in the app.",
       inputSchema: {
+        shared: z.boolean().optional().describe("Change the settings shared by every computer (settings.json) instead of this computer's"),
+        reset: z.array(z.string()).optional().describe("Settings this computer follows the shared ones for again (« notifications » for all of its keys)"),
         language: z.enum(["fr", "en", "system"]).nullable().optional(),
         theme: z.enum(["dark", "light", "system"]).nullable().optional(),
         compact: z.boolean().nullable().optional(),
@@ -589,7 +591,8 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
       },
       annotations: writes,
     },
-    (changes) => run(() => store.setSettings(Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)))),
+    ({ shared, reset, ...changes }) =>
+      run(() => store.setSettings(Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)), { shared, reset })),
   );
 
   server.registerTool(

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +9,9 @@ import { z } from "zod";
 
 // The lock files of these tests stay in a temporary folder, not in Todoom's settings.
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
+// So is this computer's own settings file: never the real one.
+const localFile = join(mkdtempSync(join(tmpdir(), "todoom-local-")), "settings.json");
+process.env.TODOOM_LOCAL_SETTINGS = localFile;
 
 let dir: string;
 let client: Client;
@@ -84,6 +87,21 @@ describe("unknown parameters (TOD-118)", () => {
       expect(text(r), tool.name).toContain(`"zzUnknown"`);
     }
     expect(text(await call("take_snapshot", { kind: "manual" }))).toMatch(/take_snapshot takes no parameter/);
+  });
+});
+
+describe("settings (TOD-121)", () => {
+  it("change this computer by default, the shared ones with shared, and come back with reset", async () => {
+    rmSync(localFile, { force: true });
+    const set = JSON.parse(text(await call("update_settings", { theme: "light" })));
+    expect(set.origin.theme).toBe("computer");
+    expect(JSON.parse(readFileSync(localFile, "utf8"))).toEqual({ theme: "light" });
+    const shared = JSON.parse(text(await call("update_settings", { compact: true, shared: true })));
+    expect(shared.origin.compact).toBe("shared");
+    const back = JSON.parse(text(await call("update_settings", { reset: ["theme"] })));
+    expect(back.settings.theme).toBe("dark");
+    expect(back.origin.theme).toBe("default");
+    expect(JSON.parse(text(await call("get_settings", {}))).settings).toMatchObject({ theme: "dark", compact: true });
   });
 });
 

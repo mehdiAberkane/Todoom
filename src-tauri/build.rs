@@ -28,6 +28,8 @@ const COMMANDS: &[&str] = &[
     "list_reviews",
     "forge_hosts",
     "set_forge_host",
+    "local_settings",
+    "save_local_settings",
     "open_pr_popup",
     "pr_popup_layout",
 ];

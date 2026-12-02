@@ -14,6 +14,8 @@ import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPr
 import { boardCsv, boardMarkdown } from "../src/lib/exporter";
 import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
 import { captureBoard } from "../src/lib/capture";
+import { applyPatch, isSharedOnly, mergeSettings, parseLocal, settingOrigin, splitSave, type LocalSettings, type SettingOrigin } from "../src/lib/localSettings";
+import type { AppSettings } from "../src/types";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
@@ -263,7 +265,7 @@ const asList = (key: string) => (v: unknown) => {
 };
 const boolSetting = (key: string): SettingDef => ({ key, fallback: true, parse: asBool(key) });
 
-/** The settings of the app's Settings page kept in settings.json, so shared by every computer. */
+/** The settings of the app's Settings page: in settings.json, shared by every computer, or in a computer's own file (TOD-121). */
 const SETTINGS: SettingDef[] = [
   {
     key: "language",
@@ -654,52 +656,144 @@ export class Store {
   }
 
   /**
-   * The settings shared by every computer (settings.json), as the app's Settings
-   * page shows them (TOD-100): each known key with its value, the default one when
-   * none was chosen (`chosen` lists those set). The background image is only said
-   * to be there or not: it is chosen in the app.
+   * This computer's own settings (TOD-121), outside the synced folder, as the app keeps
+   * them: {} when it has none. An unreadable one is reported, and only written over by `reset`.
    */
-  settings() {
-    const raw = this.rawSettings();
-    const boards = this.boards();
-    const values: Record<string, unknown> = {};
-    const chosen: string[] = [];
-    for (const s of SETTINGS) {
-      const v = getPath(raw, s.key);
-      if (v !== undefined && v !== null) chosen.push(s.key);
-      values[s.key] = s.show ? s.show(v, boards) : (v ?? s.fallback);
+  private rawLocal(): { local: LocalSettings; problem: string | null } {
+    let fd: number;
+    try {
+      fd = openSync(this.localSettingsPath, "r");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { local: {}, problem: null };
+      throw e;
     }
-    return { settings: { ...values, background: raw.background ? "image" : null }, chosen, updatedAt: (raw.updatedAt as string | undefined) ?? null };
+    // Opened once: the size checked is the size of the file read, even if it is replaced meanwhile.
+    try {
+      const size = fstatSync(fd).size;
+      if (size > MAX_DATA_FILE_BYTES) return { local: {}, problem: `trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, au plus 5 Mo)` };
+      const { local, problem } = parseLocal(readFileSync(fd, "utf8"));
+      return { local, problem: problem && `${problem.code}${problem.field ? ` : ${problem.field}` : ""}` };
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  private writeLocal(local: LocalSettings) {
+    const path = this.localSettingsPath;
+    const text = JSON.stringify(local, null, 2) + "\n";
+    if (Buffer.byteLength(text) > MAX_DATA_FILE_BYTES) throw new TodoomError(`Refusé : le fichier dépasserait 5 Mo (${path}).`);
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`;
+    rmSync(tmp, { force: true, recursive: true });
+    writeFileSync(tmp, text, { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, path);
   }
 
   /**
-   * Changes shared settings (TOD-100): only the known keys, each value checked as
-   * the app would write it; null puts a key back to its default. Text is accepted
-   * too (on / off, « a, b » for a list), for the command line. All or nothing.
+   * The settings as they apply on this computer, as the app's Settings page shows them
+   * (TOD-100, TOD-121): each known key with its value, the default one when none was
+   * chosen (`chosen` lists those set), and where it comes from (`origin`): this computer's
+   * own file, the settings shared by every computer (settings.json), or the default. The
+   * background image is only said to be there or not: it is chosen in the app.
    */
-  setSettings(changes: Record<string, unknown>) {
-    const keys = Object.keys(changes);
-    if (!keys.length) throw new TodoomError(`Rien à modifier. Réglages : ${SETTINGS.map((s) => s.key).join(", ")}`);
+  settings() {
     const raw = this.rawSettings();
-    let next: Record<string, unknown> = { background: null, backgroundDim: 0.45, language: null, ...raw };
-    for (const key of keys) {
-      const s = SETTINGS.find((x) => x.key === key);
-      if (!s) throw new TodoomError(key === "background" ? "Le fond d'écran se choisit dans l'application." : `Réglage inconnu : ${key}. Réglages : ${SETTINGS.map((x) => x.key).join(", ")}`);
-      const value = changes[key];
-      next = setPath(next, key, value === null ? undefined : s.parse(value, (name) => this.board(name)));
+    const { local, problem } = this.rawLocal();
+    const merged = mergeSettings(raw as unknown as AppSettings, local) as unknown as Record<string, unknown>;
+    const boards = this.boards();
+    // A key inside an object (« a.b ») comes from where its object comes from.
+    const whence = (key: string): SettingOrigin => {
+      const top = key.split(".")[0];
+      if (settingOrigin(raw as unknown as AppSettings, local, top) === "computer") return "computer";
+      const v = getPath(raw, key);
+      return v !== undefined && v !== null ? "shared" : "default";
+    };
+    const values: Record<string, unknown> = {};
+    const chosen: string[] = [];
+    const origin: Record<string, SettingOrigin> = {};
+    for (const s of SETTINGS) {
+      const v = getPath(merged, s.key);
+      origin[s.key] = whence(s.key);
+      if (origin[s.key] !== "default" && v !== undefined && v !== null) chosen.push(s.key);
+      values[s.key] = s.show ? s.show(v, boards) : (v ?? s.fallback);
     }
-    next.updatedAt = nextUpdatedAt(raw.updatedAt as string | undefined);
-    const problem = settingsProblem(next);
-    if (problem) throw new TodoomError(refusal("Paramètres", problem));
-    writeAtomic(this.dir, join(this.dir, "settings.json"), next);
+    origin.background = whence("background");
+    return {
+      settings: { ...values, background: merged.background ? "image" : null },
+      chosen,
+      origin,
+      sharedOnly: SETTINGS.map((s) => s.key).filter(isSharedOnly),
+      computerFile: this.localSettingsPath,
+      ...(problem ? { computerFileProblem: `${problem} : ce fichier est ignoré, ce PC suit les réglages partagés` } : {}),
+      updatedAt: (raw.updatedAt as string | undefined) ?? null,
+    };
+  }
+
+  /**
+   * Changes settings (TOD-100, TOD-121): only the known keys, each value checked as the app
+   * would write it; null puts a key back to its default. Text is accepted too (on / off,
+   * « a, b » for a list), for the command line. All or nothing. By default the change holds
+   * for this computer only (its own file); `shared` writes settings.json, which the other
+   * computers follow for what they didn't set themselves. readingCopy, weeklySummary and
+   * inbox hold for the whole folder: always in settings.json. `reset` lists settings this
+   * computer follows the shared ones for again.
+   */
+  setSettings(changes: Record<string, unknown>, opts: { shared?: boolean; reset?: string[] } = {}) {
+    const keys = Object.keys(changes);
+    const reset = opts.reset ?? [];
+    const known = SETTINGS.map((x) => x.key).join(", ");
+    if (!keys.length && !reset.length) throw new TodoomError(`Rien à modifier. Réglages : ${known}`);
+    const raw = this.rawSettings();
+    const parsed: [string, unknown][] = keys.map((key) => {
+      const s = SETTINGS.find((x) => x.key === key);
+      if (!s) throw new TodoomError(key === "background" ? "Le fond d'écran se choisit dans l'application." : `Réglage inconnu : ${key}. Réglages : ${known}`);
+      const value = changes[key];
+      return [key, value === null ? undefined : s.parse(value, (name) => this.board(name))];
+    });
+    const tops = reset.map((key) => {
+      const top = key.split(".")[0];
+      if (!SETTINGS.some((x) => x.key.split(".")[0] === top) && top !== "background") throw new TodoomError(`Réglage inconnu : ${key}. Réglages : ${known}`);
+      if (isSharedOnly(top)) throw new TodoomError(`${key} vaut pour tous les ordinateurs : il n'est jamais propre à ce PC.`);
+      return top;
+    });
+    if (opts.shared && tops.length) throw new TodoomError("reset revient aux réglages partagés pour ce PC : sans shared.");
+
+    const writeShared = (next: Record<string, unknown>) => {
+      next.updatedAt = nextUpdatedAt(raw.updatedAt as string | undefined);
+      const problem = settingsProblem(next);
+      if (problem) throw new TodoomError(refusal("Paramètres", problem));
+      writeAtomic(this.dir, join(this.dir, "settings.json"), next);
+    };
+
+    if (opts.shared) {
+      let next: Record<string, unknown> = { background: null, backgroundDim: 0.45, language: null, ...raw };
+      for (const [key, value] of parsed) next = setPath(next, key, value);
+      writeShared(next);
+      return this.settings();
+    }
+
+    // This computer's file: each change made on the settings as they apply here.
+    const { local, problem } = this.rawLocal();
+    if (problem && (tops.length || parsed.some(([k]) => !isSharedOnly(k.split(".")[0]))))
+      throw new TodoomError(`Les réglages de ce PC (${this.localSettingsPath}) sont illisibles (${problem}) : ils ne sont pas écrasés. Répare ou supprime ce fichier, ou utilise « Tout remettre comme la base » dans l'application.`);
+    const base = raw as unknown as AppSettings;
+    let next = mergeSettings(base, local) as unknown as Record<string, unknown>;
+    for (const [key, value] of parsed) next = setPath(next, key, value);
+    const split = splitSave(base, local, next as unknown as AppSettings);
+    const after = applyPatch(local, { set: split.patch.set, remove: [...split.patch.remove, ...tops] });
+    const problemNext = settingsProblem({ ...mergeSettings(base, after), updatedAt: "" });
+    if (problemNext) throw new TodoomError(refusal("Paramètres", problemNext));
+    if (split.base) writeShared({ ...split.base } as unknown as Record<string, unknown>);
+    if (!problem && (Object.keys(split.patch.set).length || split.patch.remove.length || tops.length)) this.writeLocal(after);
     return this.settings();
   }
 
-  /** The interface language set in Todoom (shared settings), French when none. */
+  /** The interface language set in Todoom (this computer's, else the shared one), French when none. */
   private language(): "fr" | "en" {
     try {
-      const raw = readJson(this.dir, join(this.dir, "settings.json")) as { language?: unknown };
-      return raw.language === "en" ? "en" : "fr";
+      const path = join(this.dir, "settings.json");
+      const raw = (existsSync(path) ? readJson(this.dir, path) : {}) as AppSettings;
+      return mergeSettings(raw, this.rawLocal().local).language === "en" ? "en" : "fr";
     } catch {
       return "fr";
     }
@@ -2001,6 +2095,9 @@ export class Store {
    * folder, so each computer only sees its own. TODOOM_SNAPSHOT_DIR changes it.
    */
   snapshotDir = process.env.TODOOM_SNAPSHOT_DIR || defaultSnapshotDir();
+
+  /** This computer's own settings (TOD-121), next to its snapshots, as the app keeps them. TODOOM_LOCAL_SETTINGS changes it. */
+  localSettingsPath = process.env.TODOOM_LOCAL_SETTINGS || join(dirname(defaultSnapshotDir()), "settings.json");
 
   /** Snapshots are of the whole folder: not for a Store restricted to one board. */
   private refuseScopedSnapshot() {

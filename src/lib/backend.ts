@@ -55,6 +55,10 @@ export interface Backend {
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
   forgeHosts(): Promise<Record<string, boolean>>;
   setForgeHost(host: string, allowed: boolean): Promise<void>;
+  /** The settings changed on this computer only, as its own file holds them (see localSettings.ts); null when it has none. */
+  localSettings(): Promise<string | null>;
+  /** Writes that file whole: a JSON object. */
+  saveLocalSettings(content: string): Promise<void>;
   /** Snapshots of the data folder, kept on this computer (see snapshots.ts), newest first. */
   listSnapshots(): Promise<SnapshotInfo[]>;
   saveSnapshot(name: string, content: string): Promise<void>;
@@ -90,6 +94,8 @@ const tauriBackend: Backend = {
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
+  localSettings: () => invoke<string | null>("local_settings"),
+  saveLocalSettings: (content) => invoke("save_local_settings", { content }),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
   saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
@@ -117,6 +123,9 @@ const readForgeHosts = (): Record<string, boolean> => {
     return {};
   }
 };
+
+// This computer's own settings file, as it is: a test may put an unreadable one there.
+const LOCAL_SETTINGS_KEY = "todoom-local-settings";
 
 // The inbox, by file name: a test puts ideas there as the phone would.
 const INBOX_KEY = "todoom-inbox";
@@ -250,6 +259,12 @@ const browserBackend: Backend = {
   },
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
+  localSettings: async () => localStorage.getItem(LOCAL_SETTINGS_KEY),
+  saveLocalSettings: async (content) => {
+    const parsed = JSON.parse(content);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not a JSON object");
+    localStorage.setItem(LOCAL_SETTINGS_KEY, content);
+  },
   listSnapshots: async () =>
     Object.entries(readSnapshots())
       .map(([name, content]) => ({ name, size: content.length }))

@@ -1,5 +1,5 @@
 import { reviewNotifySettings } from "../lib/reviewWatch";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
 import { notifySettings, plain } from "../lib/notify";
 import { ensurePermission, notifyPermission, show } from "../lib/notifier";
@@ -10,10 +10,16 @@ import { THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
 import { SnapshotsSection } from "./SnapshotsSection";
 import type { InboxIssue } from "../lib/inboxWatcher";
 import type { CheckState, UpdateState } from "../lib/updater";
+import type { SettingsLayers } from "../lib/settingsLayers";
+import { LOCAL_KEYS } from "../lib/localSettings";
+import { DangerButton } from "./ui";
+import { issueText } from "./Sidebar";
 
 interface Props {
   settings: AppSettings;
   onSave: (settings: AppSettings) => void;
+  /** The settings held by this computer, over the shared ones (TOD-121). */
+  layers: Pick<SettingsLayers, "local" | "problem" | "error" | "reset" | "resetAll" | "makeShared">;
   /** Boards in use, for the names of their columns. */
   boards: Board[];
   /** After a snapshot is restored: read the folder again. */
@@ -37,6 +43,7 @@ const SAVE_DELAY_MS = 300;
 export function SettingsPage({
   settings,
   onSave,
+  layers,
   boards,
   onRestored,
   captureBoardId,
@@ -87,6 +94,22 @@ export function SettingsPage({
   };
   const template = defaultTemplate(settings.boardTemplate, boards);
 
+  // The settings this computer holds for itself, in the page's order.
+  const held = LOCAL_KEYS.filter((k) => layers.local[k] !== undefined);
+  /** « ce PC », and the way back to the shared value, next to a setting this computer holds. */
+  const mark = (...keys: string[]): ReactNode => {
+    const mine = keys.filter((k) => held.includes(k));
+    if (!mine.length) return null;
+    return (
+      <span className="local-mark" title={t("local.markTitle")}>
+        {t("local.mark")}
+        <button className="link" onClick={() => mine.forEach(layers.reset)}>
+          {t("local.reset")}
+        </button>
+      </span>
+    );
+  };
+
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
@@ -110,8 +133,45 @@ export function SettingsPage({
         <h1>{t("sidebar.settings")}</h1>
       </header>
 
+      <section className="settings-section local-settings">
+        <h2>{t("local.title")}</h2>
+        <p className="muted">{t("local.intro")}</p>
+        {layers.problem && <div className="check-failed">{t("local.unreadable", { reason: issueText(layers.problem) })}</div>}
+        {layers.error && <div className="check-failed">{layers.error}</div>}
+        {held.length > 0 ? (
+          <div className="settings-row">
+            <span className="muted">{t("local.held")}</span>
+            {held.map((k) => (
+              <span key={k} className="local-chip">
+                {t(`local.key.${k}` as "local.key.theme")}
+                <button className="link" title={t("local.reset")} aria-label={t("local.reset")} onClick={() => layers.reset(k)}>
+                  ↺
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : (
+          !layers.problem && <p className="hint">{t("local.none")}</p>
+        )}
+        {(held.length > 0 || layers.problem) && (
+          <div className="settings-row">
+            <DangerButton className="btn-ghost" onConfirm={layers.resetAll} confirmLabel={t("local.resetAllQ")}>
+              {t("local.resetAll")}
+            </DangerButton>
+            {held.length > 0 && (
+              <DangerButton className="btn-ghost" onConfirm={layers.makeShared} confirmLabel={t("local.makeSharedQ")}>
+                {t("local.makeShared")}
+              </DangerButton>
+            )}
+          </div>
+        )}
+        {held.length > 0 && <p className="hint">{t("local.makeSharedHint")}</p>}
+      </section>
+
       <section className="settings-section">
-        <h2>{t("settings.language")}</h2>
+        <h2>
+          {t("settings.language")} {mark("language")}
+        </h2>
         <select
           className="settings-select"
           value={settings.language ?? "auto"}
@@ -138,16 +198,20 @@ export function SettingsPage({
               </option>
             ))}
           </select>
+          {mark("theme")}
         </div>
         <label className="settings-check">
           <input type="checkbox" checked={!!settings.compact} onChange={(e) => onSave({ ...settings, backgroundDim: dim, compact: e.target.checked })} />
           {t("settings.compact")}
+          {mark("compact")}
         </label>
         <p className="hint">{t("settings.appearanceHint")}</p>
       </section>
 
       <section className="settings-section">
-        <h2>{t("settings.boardTemplate")}</h2>
+        <h2>
+          {t("settings.boardTemplate")} {mark("boardTemplate")}
+        </h2>
         <select
           className="settings-select"
           value={template}
@@ -171,6 +235,7 @@ export function SettingsPage({
         <label className="settings-check">
           <input type="checkbox" checked={notify.enabled} onChange={(e) => saveNotify({ enabled: e.target.checked })} />
           {t("settings.notifyEnabled")}
+          {mark("notifications")}
         </label>
         <div className={`notify-options ${notify.enabled ? "" : "off"}`}>
           <div className="settings-row">
@@ -206,6 +271,7 @@ export function SettingsPage({
         <label className="settings-check">
           <input type="checkbox" checked={prNotify.enabled} onChange={(e) => savePrNotify({ enabled: e.target.checked })} />
           {t("settings.prNotifyEnabled")}
+          {mark("reviewNotifications")}
         </label>
         <div className={`notify-options ${prNotify.enabled ? "" : "off"}`}>
           {(["opened", "ciFailed", "merged", "releaseStarted", "releaseFinished"] as const).map((kind) => (
@@ -218,7 +284,9 @@ export function SettingsPage({
       </section>
 
       <section className="settings-section">
-        <h2>{t("settings.background")}</h2>
+        <h2>
+          {t("settings.background")} {mark("background", "backgroundDim")}
+        </h2>
         <p className="muted">{t("settings.backgroundShared")}</p>
 
         <div className="bg-editor">
@@ -269,6 +337,7 @@ export function SettingsPage({
         <p className="muted">{t("capture.intro")}</p>
         <div className="settings-row">
           <span className="muted">{t("capture.board")}</span>
+          {mark("captureBoard")}
           <select
             className="settings-select"
             value={captureBoardId ?? ""}
@@ -286,6 +355,7 @@ export function SettingsPage({
       <section className="settings-section">
         <h2>{t("reading.title")}</h2>
         <p className="muted">{t("reading.intro")}</p>
+        <p className="hint">{t("local.allComputers")}</p>
         <label className="settings-check">
           <input
             type="checkbox"
@@ -325,6 +395,7 @@ export function SettingsPage({
       <SnapshotsSection
         keep={settings.snapshotKeep}
         onKeep={(n) => onSave({ ...settings, backgroundDim: dim, snapshotKeep: n })}
+        keepMark={mark("snapshotKeep")}
         onRestored={onRestored}
       />
 

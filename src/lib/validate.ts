@@ -209,6 +209,18 @@ export const KNOWN_FIELDS = {
 export const cardProblem = (raw: unknown) => problem(raw, CARD, true, CARD_LIMITS);
 export const boardProblem = (raw: unknown) => problem(raw, BOARD, true, BOARD_LIMITS);
 export const settingsProblem = (raw: unknown) => problem(raw, SETTINGS, false);
+
+/**
+ * Settings that hold for the whole data folder (TOD-121): only the shared settings.json has them.
+ * Turned back on by one computer, two of them would turn the same phone idea into two cards.
+ */
+export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox"];
+/** The settings a computer may hold for itself, over the shared ones; null there means the default value. */
+export const LOCAL_SETTINGS = SETTINGS.filter(([f]) => f !== "updatedAt" && !SHARED_ONLY_SETTINGS.includes(f)).map(
+  ([f, ok]): Check => [f, (v) => v === null || ok(v)],
+);
+/** Why this computer's own settings file can't be used, or null. Other keys in it are ignored. */
+export const localSettingsProblem = (raw: unknown) => problem(raw, LOCAL_SETTINGS, false);
 export const commentProblem = (raw: unknown) => problem(raw, COMMENT, true, [["text", LIMITS.text, len]]);
 export const historyProblem = (raw: unknown) => problem(raw, HISTORY, false);
 export const agentProblem = (raw: unknown) => problem(raw, AGENT, false);

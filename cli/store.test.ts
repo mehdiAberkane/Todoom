@@ -9,6 +9,9 @@ import { acquireLock, LockBusy, lockPath } from "./lock";
 
 // The lock files of these tests stay in a temporary folder, not in Todoom's settings.
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
+// So is this computer's own settings file (TOD-121): never the real one.
+const localFile = join(mkdtempSync(join(tmpdir(), "todoom-local-")), "settings.json");
+process.env.TODOOM_LOCAL_SETTINGS = localFile;
 
 let dir: string;
 let store: Store;
@@ -17,6 +20,7 @@ const onDisk = (id: string) => JSON.parse(readFileSync(join(cardsDir(), `${id}.j
 const onDiskIn = (boardId: string, id: string) => JSON.parse(readFileSync(join(dir, "boards", boardId, "cards", `${id}.json`), "utf8"));
 
 beforeEach(() => {
+  rmSync(localFile, { force: true });
   dir = mkdtempSync(join(tmpdir(), "todoom-cli-"));
   mkdirSync(join(dir, "boards", "b1", "cards"), { recursive: true });
   writeFileSync(
@@ -1183,14 +1187,14 @@ describe("the shared settings from the command (TOD-100)", () => {
 
   it("changes settings as the app writes them, keeps the others, and null puts one back to its default", () => {
     writeFileSync(join(dir, "settings.json"), JSON.stringify({ background: null, backgroundDim: 0.3, language: "en", notifications: { columns: ["Echec"] }, updatedAt: "2026-01-01T00:00:00.000Z" }));
-    store.setSettings({ weeklySummary: "off", "notifications.due": false, myWorkColumns: "En cours, A verifier", snapshotKeep: "30", captureBoard: "todoom", boardTemplate: "Todoom" });
+    store.setSettings({ weeklySummary: "off", "notifications.due": false, myWorkColumns: "En cours, A verifier", snapshotKeep: "30", captureBoard: "todoom", boardTemplate: "Todoom" }, { shared: true });
     const file = settingsFile();
     expect(file).toMatchObject({ backgroundDim: 0.3, language: "en", weeklySummary: false, notifications: { columns: ["Echec"], due: false }, myWorkColumns: ["En cours", "A verifier"], snapshotKeep: 30, captureBoard: "b1", boardTemplate: "copy:b1" });
     expect(file.updatedAt > "2026-01-01T00:00:00.000Z").toBe(true);
     const s = store.settings();
     expect(s.settings).toMatchObject({ captureBoard: "Todoom", boardTemplate: "copy:Todoom", weeklySummary: false });
     expect(s.chosen).toContain("notifications.due");
-    store.setSettings({ "notifications.due": null, "notifications.columns": null, language: "system" });
+    store.setSettings({ "notifications.due": null, "notifications.columns": null, language: "system" }, { shared: true });
     expect(settingsFile().notifications).toBeUndefined();
     expect(settingsFile().language).toBeNull();
   });
@@ -1212,6 +1216,82 @@ describe("the shared settings from the command (TOD-100)", () => {
     expect(() => store.settings()).toThrow(/illisible/);
     expect(() => store.setSettings({ inbox: false })).toThrow(/illisible/);
     expect(readFileSync(join(dir, "settings.json"), "utf8")).toBe('{"language": "fr", "backgr');
+  });
+});
+
+describe("this computer's settings from the command (TOD-121)", () => {
+  const shared = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+  const mine = () => JSON.parse(readFileSync(localFile, "utf8"));
+  const sharedFile = (content: object) => writeFileSync(join(dir, "settings.json"), JSON.stringify({ background: null, backgroundDim: 0.45, language: null, updatedAt: "2026-01-01T00:00:00.000Z", ...content }));
+
+  it("changes this computer only by default, with only what changed, the shared settings untouched", () => {
+    sharedFile({ theme: "dark", compact: true });
+    const s = store.setSettings({ theme: "light", "notifications.due": false });
+    expect(mine()).toEqual({ theme: "light", notifications: { due: false } });
+    expect(shared()).toMatchObject({ theme: "dark", compact: true, updatedAt: "2026-01-01T00:00:00.000Z" });
+    expect(s.settings).toMatchObject({ theme: "light", compact: true, "notifications.due": false });
+    expect(s.origin).toMatchObject({ theme: "computer", "notifications.due": "computer", compact: "shared", language: "default" });
+    expect(s.computerFile).toBe(localFile);
+  });
+
+  it("follows the shared settings for the rest, even once they change", () => {
+    sharedFile({ theme: "dark" });
+    store.setSettings({ compact: true });
+    store.setSettings({ theme: "system" }, { shared: true });
+    expect(store.settings().settings).toMatchObject({ theme: "system", compact: true });
+    expect(mine()).toEqual({ compact: true });
+  });
+
+  it("puts a setting back to the shared one with reset, and to its default on this computer with null", () => {
+    sharedFile({ theme: "light", myWorkColumns: ["Echec"] });
+    store.setSettings({ theme: "dark", myWorkColumns: null });
+    expect(mine()).toEqual({ theme: "dark", myWorkColumns: null });
+    expect(store.settings().settings).toMatchObject({ theme: "dark", myWorkColumns: ["En cours", "A verifier", "In progress", "To review"] });
+    const s = store.setSettings({}, { reset: ["theme", "myWorkColumns"] });
+    expect(mine()).toEqual({});
+    expect(s.settings).toMatchObject({ theme: "light", myWorkColumns: ["Echec"] });
+    expect(s.origin.theme).toBe("shared");
+    // Back to the shared value: not kept as this computer's own.
+    store.setSettings({ theme: "dark" });
+    store.setSettings({ theme: "light" });
+    expect(mine()).toEqual({});
+  });
+
+  it("writes the settings of the whole folder to the shared file, always", () => {
+    sharedFile({});
+    const s = store.setSettings({ inbox: false, weeklySummary: "off" });
+    expect(shared()).toMatchObject({ inbox: false, weeklySummary: false });
+    expect(existsSync(localFile)).toBe(false);
+    expect(s.sharedOnly).toEqual(["readingCopy", "weeklySummary", "inbox"]);
+    expect(() => store.setSettings({}, { reset: ["inbox"] })).toThrow(/tous les ordinateurs/);
+    expect(() => store.setSettings({}, { reset: ["colour"] })).toThrow(/Réglage inconnu/);
+    expect(() => store.setSettings({}, { reset: ["theme"], shared: true })).toThrow(/sans shared/);
+  });
+
+  it("ignores this computer's file it can't read, says so, and never writes over it", () => {
+    sharedFile({ theme: "light" });
+    writeFileSync(localFile, '{"theme": "da');
+    const s = store.settings();
+    expect(s.settings).toMatchObject({ theme: "light" });
+    expect(s.computerFileProblem).toMatch(/invalid_json/);
+    expect(() => store.setSettings({ compact: true })).toThrow(/illisibles/);
+    expect(() => store.setSettings({}, { reset: ["theme"] })).toThrow(/illisibles/);
+    expect(readFileSync(localFile, "utf8")).toBe('{"theme": "da');
+    // Too big: ignored too.
+    writeFileSync(localFile, " ".repeat(5 * 1024 * 1024 + 1));
+    expect(store.settings().computerFileProblem).toMatch(/trop gros/);
+    writeFileSync(localFile, '{"theme": "da');
+    // The shared settings can still be changed.
+    store.setSettings({ inbox: false });
+    store.setSettings({ compact: true }, { shared: true });
+    expect(shared()).toMatchObject({ inbox: false, compact: true });
+  });
+
+  it("reads the language and the snapshots kept of this computer", () => {
+    sharedFile({ language: "en", snapshotKeep: 30 });
+    store.setSettings({ language: "fr", snapshotKeep: 5 });
+    expect(store.settings().settings).toMatchObject({ language: "fr", snapshotKeep: 5 });
+    expect(() => store.card("TOD-999")).toThrow(/introuvable|not found/);
   });
 });
 
@@ -1375,9 +1455,10 @@ describe("snapshots (TOD-109)", () => {
 
   it("restores one: files written back, those made since removed, the current state kept first", () => {
     const kept = store.create("Todoom", "Gardée");
-    store.setSettings({ snapshotKeep: 10 });
+    // In the shared settings: this computer's own aren't in a snapshot.
+    store.setSettings({ snapshotKeep: 10 }, { shared: true });
     const { name } = store.takeSnapshot();
-    store.setSettings({ snapshotKeep: 20 });
+    store.setSettings({ snapshotKeep: 20 }, { shared: true });
     store.update(kept.id, { title: "Changée" });
     const added = store.create("Todoom", "Ajoutée");
     store.comment(kept.id, "Après coup");
