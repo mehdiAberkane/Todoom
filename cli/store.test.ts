@@ -1631,3 +1631,56 @@ describe("the archive kept apart (TOD-122)", () => {
     expect(isRestorable("boards/b1/archive/c1/notes/m1.json")).toBe(false);
   });
 });
+
+describe("a board's project sheet (TOD-127)", () => {
+  const sheetPath = () => join(dir, "boards", "b1", "info.json");
+
+  it("is empty without a file, with the board's context and repository", () => {
+    const sheet = store.boardInfo("todoom");
+    expect(sheet).toMatchObject({ board: "Todoom", boardId: "b1", context: "", repo: null, filled: [], updatedAt: null });
+    expect(Object.keys(sheet.sections)).toEqual(["identity", "tech", "ci", "security", "quality", "releases", "watch", "decisions", "related"]);
+    expect(sheet.sections.tech).toEqual({});
+    expect(existsSync(sheetPath())).toBe(false);
+  });
+
+  it("writes one section at a time, signed, dated, the rest kept", () => {
+    const agent = new Store(dir, { author: { host: "PC", agent: "Claude" }, tool: "mcp" } as never);
+    agent.updateBoardInfo("todoom", "security", { checks: { sast: { state: "yes", tool: "CodeQL", where: ".github/workflows/codeql.yml" } } });
+    const sheet = agent.updateBoardInfo("todoom", "tech", { languages: ["TypeScript", "Rust"] });
+    expect(sheet.filled).toEqual(["tech", "security"]);
+    expect(sheet.sections.security).toMatchObject({ checks: { sast: { state: "yes", tool: "CodeQL" } }, filledBy: { host: "PC", agent: "Claude" } });
+    const disk = JSON.parse(readFileSync(sheetPath(), "utf8"));
+    expect(disk.boardId).toBe("b1");
+    expect(disk.updatedAt).toBeTruthy();
+    // The board itself is untouched.
+    expect(JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8")).updatedAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("takes related boards by name, keeps their ids, shows their names", () => {
+    store.createBoard("Kanade");
+    const sheet = store.updateBoardInfo("todoom", "related", { boards: [{ board: "kanade", why: "même base Tauri" }] });
+    const [related] = sheet.sections.related.boards as { board: string; name: string; why: string }[];
+    expect(related).toMatchObject({ name: "Kanade", why: "même base Tauri" });
+    expect(related.board).toBe(store.board("Kanade").id);
+    expect(() => store.updateBoardInfo("todoom", "related", { boards: [{ board: "todoom" }] })).toThrow(/lui-même/);
+    expect(() => store.updateBoardInfo("todoom", "related", { boards: [{ board: "Absent" }] })).toThrow(TodoomError);
+  });
+
+  it("refuses what isn't a sheet, and never writes over an unreadable one", () => {
+    expect(() => store.updateBoardInfo("todoom", "costs", {})).toThrow(/Section inconnue/);
+    expect(() => store.updateBoardInfo("todoom", "security", { checks: { sast: { state: "peut-être" } } })).toThrow(/Fiche refusée.*sections\.security/);
+    expect(existsSync(sheetPath())).toBe(false);
+    writeFileSync(sheetPath(), "{ abîmé");
+    expect(() => store.boardInfo("todoom")).toThrow(/illisible/);
+    expect(() => store.updateBoardInfo("todoom", "tech", { languages: ["Rust"] })).toThrow(/illisible/);
+    expect(readFileSync(sheetPath(), "utf8")).toBe("{ abîmé");
+    // Another board's sheet copied here is not this board's.
+    writeFileSync(sheetPath(), JSON.stringify({ boardId: "b2", sections: {} }));
+    expect(() => store.boardInfo("todoom")).toThrow(/boardId/);
+  });
+
+  it("is put back by a snapshot restore", () => {
+    expect(isRestorable("boards/b1/info.json")).toBe(true);
+    expect(isRestorable("boards/../info.json")).toBe(false);
+  });
+});

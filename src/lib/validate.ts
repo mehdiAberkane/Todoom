@@ -176,6 +176,58 @@ const AGENT: Check[] = [
   ["pollSeconds", optional(isNumber)],
 ];
 
+// The project sheet (TOD-127, boardInfo.ts): every field optional, of the right type.
+const isText = (v: unknown) => isString(v) && (v as string).length <= LIMITS.text;
+const isShort = (v: unknown) => isString(v) && (v as string).length <= LIMITS.itemText;
+const listMax = (ok: (v: unknown) => boolean) => (v: unknown) => listOf(ok)(v) && len(v) <= LIMITS.items;
+const isCheck = shaped([
+  ["state", (v) => v === "yes" || v === "no" || v === "unknown"],
+  ["tool", optional(isShort)],
+  ["where", optional(isShort)],
+  ["note", optional(isShort)],
+]);
+const checksOf = (names: readonly string[]) => (v: unknown) =>
+  v === undefined || (isObject(v) && Object.entries(v).every(([k, c]) => names.includes(k) && isCheck(c)));
+const section = (checks: Check[]) =>
+  optional(shaped([["text", optional(isText)], ["filledAt", optional(isString)], ["filledBy", optional(AUTHOR)], ...checks]));
+
+const INFO_SECTIONS_CHECKS: Check[] = [
+  ["identity", section([
+    ["state", optional((v) => v === "active" || v === "paused" || v === "abandoned")],
+    ["summary", optional(isShort)],
+    ["links", listMax(shaped([["label", isShort], ["url", isShort]]))],
+  ])],
+  ["tech", section([
+    ["languages", listMax(isShort)],
+    ["frameworks", listMax(shaped([["name", isShort], ["version", optional(isShort)]]))],
+    ["platforms", listMax(isShort)],
+    ["commands", listMax(shaped([["label", isShort], ["command", isShort]]))],
+  ])],
+  ["ci", section([
+    ["provider", optional(isShort)],
+    ["steps", listMax(shaped([["name", isShort], ["tool", optional(isShort)], ["where", optional(isShort)]]))],
+    ["triggers", listMax(isShort)],
+    ["protectedBranch", optional(isBoolean)],
+    ["autoMerge", optional(isBoolean)],
+    ["release", optional(isShort)],
+  ])],
+  ["security", section([["checks", checksOf(["sast", "sca", "secrets", "dast", "signing", "sbom", "pinnedActions"])]])],
+  ["quality", section([["checks", checksOf(["lint", "format", "types", "tests", "coverage"])]])],
+  ["releases", section([
+    ["latest", nullable(shaped([["version", isShort], ["date", optional(isShort)], ["url", optional(isShort)]]))],
+    ["installers", listMax(isShort)],
+  ])],
+  ["watch", section([["items", listMax(isShort)]])],
+  ["decisions", section([["items", listMax(shaped([["decision", isShort], ["why", optional(isShort)], ["date", optional(isShort)]]))]])],
+  ["related", section([["boards", listMax(shaped([["board", isId], ["why", optional(isShort)]]))]])],
+];
+
+const INFO: Check[] = [
+  ["boardId", isId],
+  ["sections", isObject],
+  ["updatedAt", optional(isString)],
+];
+
 /** Why a data file can't be used; the interface turns the code into a sentence. */
 export interface IssueReason {
   code: "invalid_json" | "not_object" | "missing_id" | "bad_field" | "too_long" | "too_big" | "missing_board" | "unknown_column";
@@ -204,6 +256,7 @@ export const KNOWN_FIELDS = {
   comment: COMMENT.map(([f]) => f),
   attachment: ATTACHMENT.map(([f]) => f),
   history: HISTORY.map(([f]) => f),
+  info: INFO.map(([f]) => f),
 };
 
 /** Why a card file can't be used, or null when it is fine. */
@@ -226,3 +279,11 @@ export const commentProblem = (raw: unknown) => problem(raw, COMMENT, true, [["t
 export const historyProblem = (raw: unknown) => problem(raw, HISTORY, false);
 export const agentProblem = (raw: unknown) => problem(raw, AGENT, false);
 export const attachmentProblem = (raw: unknown) => problem(raw, ATTACHMENT, true);
+/** Why a board's project sheet (info.json) can't be used; a section it doesn't know is kept, unchecked. */
+export const boardInfoProblem = (raw: unknown) => {
+  const why = problem(raw, INFO, false);
+  if (why || !isObject(raw)) return why;
+  const sections = raw.sections as Record<string, unknown>;
+  const bad = INFO_SECTIONS_CHECKS.find(([f, ok]) => !ok(sections[f]));
+  return bad ? { code: "bad_field" as const, field: `sections.${bad[0]}` } : null;
+};

@@ -25,6 +25,14 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               --color-by-priority : une carte prend la couleur
                                               de sa priorité ; --before/--after : sa place
                                               dans la liste)
+  todoom info <tableau>                       sa fiche projet : contexte, dépôt, puis chaque section
+                                              (identity, tech, ci, security, quality, releases,
+                                              watch, decisions, related)
+  todoom info <tableau> --section <section> --set <JSON> [--replace]
+                                              écrit une section, signée et datée : les champs
+                                              donnés remplacent les autres, null en retire un ;
+                                              --replace repart d'une section vide ; --set - lit
+                                              le JSON sur l'entrée standard
   todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
   todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
@@ -212,6 +220,9 @@ export async function main(argv: string[]): Promise<number> {
       details: { type: "boolean" },
       template: { type: "string" },
       repo: { type: "string" },
+      section: { type: "string" },
+      set: { type: "string" },
+      replace: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -245,6 +256,25 @@ export async function main(argv: string[]): Promise<number> {
           })),
       );
       return 0;
+
+    case "info": {
+      need(1, "info <tableau> [--section <section> --set <JSON> [--replace]]");
+      const s = store();
+      const name = rest.join(" ");
+      if (o.set === undefined && !o.section) {
+        out(s.boardInfo(name));
+        return 0;
+      }
+      if (!o.section || o.set === undefined) throw new TodoomError("--section et --set vont ensemble");
+      let fields: unknown;
+      try {
+        fields = JSON.parse(text(o.set)!);
+      } catch {
+        throw new TodoomError("--set : un objet JSON, par exemple '{\"languages\": [\"TypeScript\"]}'");
+      }
+      out(s.updateBoardInfo(name, o.section, fields as Record<string, unknown>, !!o.replace));
+      return 0;
+    }
 
     case "board": {
       need(1, "board <tableau> [--description <texte>] [--name <nom>] [--key <clé>]…");

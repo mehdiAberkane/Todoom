@@ -31,6 +31,8 @@ import type { MergeRequest, MergeRequestState } from "../src/types";
 import { duplicateOf, mapByName } from "../src/lib/transfer";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "../src/lib/attachments";
 import { archiveDir, isCold } from "../src/lib/coldStorage";
+import { emptyInfo, INFO_SECTIONS, infoPath, isInfoSection, writeSection, type BoardInfo } from "../src/lib/boardInfo";
+import { boardInfoProblem } from "../src/lib/validate";
 import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
@@ -193,8 +195,9 @@ export function listed(card: Card, wanted: { archived?: boolean; waiting?: boole
 
 /** Why a card or board is refused, in a sentence. */
 function refusal(what: string, problem: IssueReason): string {
-  if (problem.code === "too_long") return `${what} refusé${what === "Carte" ? "e" : ""} : le champ « ${problem.field} » est trop long (au plus ${problem.max?.toLocaleString("fr-FR")})`;
-  return `${what} refusé${what === "Carte" ? "e" : ""} (${problem.code}${problem.field ? ` : ${problem.field}` : ""})`;
+  const e = what === "Carte" || what === "Fiche" ? "e" : "";
+  if (problem.code === "too_long") return `${what} refusé${e} : le champ « ${problem.field} » est trop long (au plus ${problem.max?.toLocaleString("fr-FR")})`;
+  return `${what} refusé${e} (${problem.code}${problem.field ? ` : ${problem.field}` : ""})`;
 }
 
 /** A card with names instead of ids, for people and agents. */
@@ -894,6 +897,84 @@ export class Store {
     const board = this.board(wanted);
     this.writeBoard(board, (raw) => ({ ...raw, description: text.replace(/\s+$/, "") }));
     return this.boardDetail(board.id);
+  }
+
+  /** The board's project sheet as it is on disk: the empty one when there is none; an unreadable one is refused, never written over. */
+  private readInfo(board: Board): BoardInfo {
+    const path = join(this.dir, infoPath(board.id));
+    if (!existsSync(path)) return emptyInfo(board.id);
+    let raw: unknown;
+    try {
+      raw = readJson(this.dir, path);
+    } catch (e) {
+      if (e instanceof TodoomError) throw e;
+      throw new TodoomError(`La fiche du tableau « ${board.name} » (info.json) est illisible : elle n'est pas écrasée`);
+    }
+    const problem = boardInfoProblem(raw);
+    if (problem || (raw as BoardInfo).boardId !== board.id) throw new TodoomError(`${refusal("Fiche", problem ?? { code: "bad_field", field: "boardId" })} : info.json n'est pas écrasé`);
+    return raw as BoardInfo;
+  }
+
+  /**
+   * A board's project sheet (TOD-127): its context and repository from board.json,
+   * then every section in the sheet's order, empty when not filled yet; the related
+   * boards with their names.
+   */
+  boardInfo(wanted: string) {
+    const board = this.board(wanted);
+    const info = this.readInfo(board);
+    const names = new Map(this.allBoards(true).map((b) => [b.id, b.name]));
+    const sections = Object.fromEntries(
+      INFO_SECTIONS.map((name) => {
+        const section = { ...(info.sections[name] ?? {}) } as Record<string, unknown>;
+        if (name === "related" && Array.isArray(section.boards)) {
+          section.boards = (section.boards as { board: string; why?: string }[]).map((r) => ({ ...r, name: names.get(r.board) ?? null }));
+        }
+        return [name, section];
+      }),
+    );
+    return {
+      board: board.name,
+      boardId: board.id,
+      context: board.description ?? "",
+      repo: board.repo ?? null,
+      filled: INFO_SECTIONS.filter((name) => info.sections[name]?.filledAt),
+      updatedAt: info.updatedAt ?? null,
+      sections,
+    };
+  }
+
+  /**
+   * Writes one section of a board's project sheet: the fields given replace those
+   * there, null removes one, the others are kept (`replace`: the section starts
+   * empty). The section is signed and dated. Related boards are given by name.
+   */
+  updateBoardInfo(wanted: string, section: string, fields: Record<string, unknown>, replace = false) {
+    const board = this.board(wanted);
+    if (!isInfoSection(section)) throw new TodoomError(`Section inconnue : ${section}. Choix : ${INFO_SECTIONS.join(", ")}`);
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new TodoomError("Les champs de la section : un objet JSON");
+    let given = fields;
+    if (section === "related" && Array.isArray(fields.boards)) {
+      given = {
+        ...fields,
+        boards: fields.boards.map((r: unknown) => {
+          const item = (r && typeof r === "object" ? r : {}) as { board?: unknown; why?: unknown };
+          if (typeof item.board !== "string") throw new TodoomError("related.boards : chaque élément a un « board » (nom du tableau)");
+          const other = this.board(item.board);
+          if (other.id === board.id) throw new TodoomError("Un tableau n'est pas lié à lui-même");
+          return { board: other.id, ...(item.why !== undefined ? { why: item.why } : {}) };
+        }),
+      };
+    }
+    const before = this.readInfo(board);
+    const next: BoardInfo = {
+      ...writeSection(before, section, given, this.who.author, new Date().toISOString(), replace),
+      updatedAt: nextUpdatedAt(before.updatedAt),
+    };
+    const problem = boardInfoProblem(next);
+    if (problem) throw new TodoomError(refusal("Fiche", problem));
+    writeAtomic(this.dir, join(this.dir, infoPath(board.id)), next);
+    return this.boardInfo(board.id);
   }
 
   /**
@@ -2352,7 +2433,7 @@ export function isRestorable(rel: string): boolean {
   const p = rel.split("/");
   if (p.length === 1) return p[0] === "settings.json";
   if (p[0] !== "boards" || !isId(p[1])) return false;
-  if (p.length === 3) return p[2] === "board.json";
+  if (p.length === 3) return p[2] === "board.json" || p[2] === "info.json";
   if (p.length === 4) return p[2] === "cards" && jsonId(p[3]);
   if (p.length === 5) return (["comments", "history", "attachments"].includes(p[2]) && isId(p[3]) && jsonId(p[4])) || (p[2] === "archive" && isId(p[3]) && p[4] === "card.json");
   // The archive kept apart (TOD-122): boards/<b>/archive/<card>/<comments|history|attachments>/<id>.json.

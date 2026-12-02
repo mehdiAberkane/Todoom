@@ -25,6 +25,7 @@ croisent :
 | Notion | Ce que c'est |
 |---|---|
 | **Tableau** | Un projet. A un nom, une **clé** (`TOD`), des colonnes, des étiquettes, des niveaux de priorité (P1, P2, P3 par défaut). |
+| **Fiche projet** | Tout ce qu'il faut savoir de l'application du tableau, par sections : identité et liens, technique, CI/CD, sécurité (SAST, SCA, secrets… trouvés ou non), qualité, releases, points d'attention, décisions, projets liés. Dans `info.json` du tableau ; pas de fichier, fiche vide. Lue avec `get_board_info`, écrite section par section avec `update_board_info` : signée et datée, un contrôle n'est « yes » que si son outil a été trouvé, avec le fichier en preuve, jamais de secret dedans. |
 | **Contexte du tableau** | Sa page « 📖 Contexte » (`description` de `board.json`) : dépôt, règles de travail, vocabulaire, sens des colonnes. **Un agent la lit avant de prendre un ticket et la suit** (`get_board`). |
 | **Dépôt du tableau** | `repo` de `board.json` : adresse GitHub ou GitLab. Ses PR/MR ouvertes s'affichent dans le panneau « ⑂ PR/MR », dans « Mon travail », et déclenchent des popups (lues avec `gh`/`glab`). Un hôte autre que github.com ou gitlab.com n’est interrogé qu’une fois autorisé sur l’ordinateur (question dans le panneau), et sans les jetons des variables d’environnement. Quand la PR/MR d'une carte est fusionnée, l'application passe son état à `merged` et, selon `onMerge` de `board.json`, propose de déplacer la carte ou la déplace vers « A verifier » (jamais vers « Terminé », jamais une carte prise par un autre). Fermée sans fusion : `closed`. |
 | **Carte (ticket)** | Un fichier par carte. Identifiant court **`TOD-12`** (clé + numéro), utilisé partout pour la désigner. Champs : titre, description (Markdown), colonne, étiquettes, priorité, échéance, checklist, liens, branche git, merge request, couleur, répétition. Une carte qui se répète (routine), une fois terminée, fait venir la suivante : elle attend hors du tableau (`wakeOn`, absente de `list_cards`) jusqu'à peu avant son échéance. |
@@ -52,6 +53,7 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 [docs/commande-todoom.md](docs/commande-todoom.md).
 
 **Outils MCP** :
+- `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ;
 - `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;
 - `trash_board`, `restore_board`, `purge_board` (suppression définitive d'un tableau de la corbeille) ;
 - `list_columns`, `create_column`, `update_column` (aussi `collapsed` : replier ou ouvrir), `delete_column` (ses cartes sont archivées, pas effacées) ;
@@ -126,6 +128,7 @@ Todoom/
   settings.json                                     paramètres partagés (la base ; chaque ordinateur garde les siens hors de Drive)
   .presence/<ordinateur>.json                       « aussi ouvert sur… »
   boards/<idTableau>/board.json                     nom, clé, colonnes, étiquettes, contexte, dépôt
+  boards/<idTableau>/info.json                      fiche projet (absente : fiche vide)
   boards/<idTableau>/cards/<idCarte>.json           une carte
   boards/<idTableau>/comments/<idCarte>/<id>.json   un commentaire
   boards/<idTableau>/history/<idCarte>/<écrivain>.json   historique, un fichier par écrivain

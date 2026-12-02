@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Card, HistoryField } from "../src/types";
-import { KNOWN_FIELDS } from "../src/lib/validate";
+import { boardInfoProblem, KNOWN_FIELDS } from "../src/lib/validate";
 
 interface Schema {
   type?: string | string[];
@@ -30,6 +30,28 @@ describe("schemas follow the code (TOD-94)", () => {
   it.each(Object.entries(KNOWN_FIELDS))("%s.schema.json describes every field validate.ts checks", (name, fields) => {
     const described = Object.keys(schema(name).properties ?? {});
     expect(fields.filter((f) => !described.includes(f))).toEqual([]);
+  });
+
+  it("describes a project sheet with every section and field (TOD-127)", () => {
+    const check = { state: "yes", tool: "t", where: "w", note: "n" };
+    const filled = { text: "t", filledAt: "a", filledBy: { host: "PC", agent: "Claude", conversation: "c" } };
+    const info = {
+      boardId: "b1",
+      updatedAt: "1",
+      sections: {
+        identity: { ...filled, state: "active", summary: "s", links: [{ label: "l", url: "u" }] },
+        tech: { ...filled, languages: ["Rust"], frameworks: [{ name: "Tauri", version: "2" }], platforms: ["Windows"], commands: [{ label: "l", command: "c" }] },
+        ci: { ...filled, provider: "p", steps: [{ name: "n", tool: "t", where: "w" }], triggers: ["push"], protectedBranch: true, autoMerge: true, release: "r" },
+        security: { ...filled, checks: { sast: check, sca: check, secrets: check, dast: check, signing: check, sbom: check, pinnedActions: check } },
+        quality: { ...filled, checks: { lint: check, format: check, types: check, tests: check, coverage: check } },
+        releases: { ...filled, latest: { version: "v1", date: "d", url: "u" }, installers: ["msi"] },
+        watch: { ...filled, items: ["i"] },
+        decisions: { ...filled, items: [{ decision: "d", why: "w", date: "d" }] },
+        related: { ...filled, boards: [{ board: "b2", why: "w" }] },
+      },
+    };
+    expect(boardInfoProblem(info)).toBeNull();
+    expect(undescribed(info, schema("info"))).toEqual([]);
   });
 
   it("describes a card with every field, nested ones included", () => {
