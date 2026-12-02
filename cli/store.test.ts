@@ -1163,6 +1163,24 @@ describe("the app's pages, read from the command (TOD-101)", () => {
   });
 });
 
+describe("numbers gone to the archive (TOD-124)", () => {
+  it("are kept on the board when a card is archived, and never given again", () => {
+    const a = store.create("Todoom", "Un");
+    const b = store.create("Todoom", "Deux");
+    expect(b.ref).toBe("TOD-2");
+    store.archive(b.id);
+    const board = JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+    expect(board.archivedNumber).toBe(2);
+    // The archived card no longer read (as once it is in the archive, TOD-122): 2 is still taken.
+    rmSync(join(cardsDir(), `${b.id}.json`));
+    expect(store.create("Todoom", "Trois").ref).toBe("TOD-3");
+    expect(store.duplicate(a.ref ?? a.id).ref).toBe("TOD-4");
+    // Archiving a lower number leaves it as it is.
+    store.archive(a.id);
+    expect(JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8")).archivedNumber).toBe(2);
+  });
+});
+
 describe("the shared settings from the command (TOD-100)", () => {
   const settingsFile = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 

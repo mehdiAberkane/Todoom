@@ -50,12 +50,12 @@ export function onBoard(card: Card, board: Board, number: number): Card {
  * count, so a number is never given twice) and the bottom of its column, unless it
  * stays in the column it was opened for, at the place given then.
  */
-export function placed(card: Card, boardCards: Card[], opened: { columnId: string; order: number } | null): Card {
+export function placed(card: Card, boardCards: Card[], opened: { columnId: string; order: number } | null, floor?: number): Card {
   const order =
     opened && opened.columnId === card.columnId
       ? opened.order
       : boardCards.filter((c) => c.columnId === card.columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-  return { ...card, number: nextNumber(boardCards), order };
+  return { ...card, number: nextNumber(boardCards, floor), order };
 }
 
 /** The other ends of the new card's links, each with the link back to it. */

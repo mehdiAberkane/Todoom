@@ -97,10 +97,10 @@ export interface UndoPlan {
  * A card going back to the board it came from, as it was there: its old number,
  * unless a card made there since has taken it (then the board's next one).
  */
-export function returned(before: Card, now: Card, boardCards: Card[]): Card {
+export function returned(before: Card, now: Card, boardCards: Card[], floor?: number): Card {
   const others = boardCards.filter((c) => c.id !== before.id);
   const taken = before.number !== undefined && others.some((c) => c.number === before.number);
-  return { ...before, updatedAt: now.updatedAt, ...(taken ? { number: nextNumber(others) } : {}) };
+  return { ...before, updatedAt: now.updatedAt, ...(taken ? { number: nextNumber(others, floor) } : {}) };
 }
 
 /** What undoing a group writes, given the cards and boards as they are now. */

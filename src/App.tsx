@@ -4,7 +4,7 @@ import "./App.css";
 import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { indexCards } from "./lib/links";
-import { deriveKey, numbering } from "./lib/shortid";
+import { archivedNumber, deriveKey, numbering } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
 import { notifyChanges } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
@@ -260,13 +260,19 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     const taken = new Set(data.boards.map((b) => b.key).filter((k): k is string => !!k));
     for (const b of data.boards) {
       if (b.archivedAt) continue;
+      let board = b;
       if (!b.key) {
         const key = deriveKey(b.name, taken);
         taken.add(key);
-        actions.untracked(() => actions.saveBoard({ ...b, key }));
+        board = { ...b, key };
+        actions.untracked(() => actions.saveBoard(board));
       }
       actions.untracked(() => {
-        for (const { card, number } of numbering(data.cards[b.id] ?? [])) actions.saveCard({ ...card, number });
+        const cards = data.cards[b.id] ?? [];
+        for (const { card, number } of numbering(cards, b.archivedNumber)) actions.saveCard({ ...card, number });
+        // The highest number gone to the archive, kept on the board: never given again (TOD-124).
+        const archived = archivedNumber(b, cards);
+        if (archived > (b.archivedNumber ?? 0)) actions.saveBoard({ ...board, archivedNumber: archived });
       });
     }
   }, [data.boards, data.cards, incomplete, actions]);

@@ -44,6 +44,8 @@ export interface Board {
   onMerge?: { action: "none" | "propose" | "move"; columnId?: string };
   /** "review": a card in « A verifier » no longer blocks those depending on it (TOD-102). Absent: only once finished. */
   dependencyDoneAt?: "review";
+  /** The highest number of a card taken to the archive (TOD-124): new cards are numbered above it. */
+  archivedNumber?: number;
   /** Priority levels, highest first; absent means the defaults P1, P2, P3. */
   priorities?: Priority[];
   /** A card without a color of its own takes its priority's (P1 red, P2 orange, P3 green); false turns that off. */
