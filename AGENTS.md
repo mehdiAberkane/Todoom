@@ -119,8 +119,10 @@ En bref :
    - un contrôle est `yes` seulement si son outil a été trouvé, avec le fichier en preuve ;
    - `no` seulement après avoir regardé là où il serait, `unknown` s'il n'a pas pu être
      vérifié, jamais `no` par défaut ;
+   - un contrôle qui ne couvre qu'une partie du projet est `yes`, avec ce qui manque en note ;
    - ce qui n'a pas été trouvé est laissé de côté ;
-   - jamais de secret, de jeton ni d'adresse privée.
+   - jamais de secret, de jeton ni d'adresse privée ;
+   - par la commande, `TODOOM_AGENT` et `TODOOM_CONVERSATION` signent l'écriture du nom de l'agent.
 4. Dire à l'utilisateur ce qui a été écrit, ce qui reste inconnu, et ce qui mériterait un
    ticket, sans le créer.
 
