@@ -68,3 +68,75 @@
   --card-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.14);
   --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%234d7a3a' fill-opacity='0.04'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
 }
+
+/* Verre (TOD-133): frosted glass. On Windows 11 the desktop shows through the
+   main window, blurred by the system (Mica, src/lib/glass.ts, data-glass="native");
+   elsewhere a soft aurora drawn here stands behind the glass. Only the columns
+   and the sidebar blur what is behind them: a blur per card would be slow on a
+   long column. */
+[data-palette="verre"] {
+  --bg: #0f1220;
+  --sidebar: rgba(18, 22, 36, 0.45);
+  --panel: rgba(24, 28, 44, 0.95);
+  --column: rgba(255, 255, 255, 0.06);
+  --card: rgba(255, 255, 255, 0.09);
+  --card-hover: rgba(255, 255, 255, 0.15);
+  --card-border: rgba(255, 255, 255, 0.1);
+  --border: rgba(255, 255, 255, 0.16);
+  --text: #f2f4fb;
+  --muted: #b8bed0;
+  --accent: #8ab4ff;
+  --accent-2: #c49bff;
+  --accent-soft: color-mix(in srgb, #8ab4ff 16%, transparent);
+  --on-accent: #0b1020;
+  --ok: #5fe0a0;
+  --scrollbar: rgba(255, 255, 255, 0.22);
+  --accent-text: #cfe0ff;
+  --merged: #c9a8ff;
+  --info: #8ab4ff;
+  --tip-bg: rgba(14, 16, 26, 0.94);
+  --backdrop: rgba(5, 6, 12, 0.55);
+  --shadow-rgb: 0 0 0;
+  --card-shadow: 0 1px 3px rgb(var(--shadow-rgb) / 0.25);
+  --radius: 14px;
+  --bg-pattern: radial-gradient(circle at 12% 18%, rgba(90, 120, 255, 0.35), transparent 45%),
+    radial-gradient(circle at 88% 26%, rgba(190, 90, 255, 0.28), transparent 45%),
+    radial-gradient(circle at 50% 105%, rgba(40, 200, 220, 0.25), transparent 55%);
+}
+
+[data-palette="verre"][data-theme="light"] {
+  --bg: #e9edf7;
+  --sidebar: rgba(255, 255, 255, 0.45);
+  --panel: rgba(255, 255, 255, 0.97);
+  --column: rgba(255, 255, 255, 0.35);
+  --card: rgba(255, 255, 255, 0.68);
+  --card-hover: rgba(255, 255, 255, 0.85);
+  --card-border: rgba(255, 255, 255, 0.8);
+  --border: rgba(20, 30, 60, 0.14);
+  --text: #141a2b;
+  --muted: #485170;
+  --accent: #2f5fd0;
+  --accent-2: #7b4fd6;
+  --accent-soft: color-mix(in srgb, #2f5fd0 12%, transparent);
+  --on-accent: #ffffff;
+  --ok: #18834a;
+  --scrollbar: rgba(20, 30, 60, 0.2);
+  --accent-text: #1f45a3;
+  --merged: #6d3fd0;
+  --info: #2f5fd0;
+  --tip-bg: #ffffff;
+  --backdrop: rgba(20, 25, 45, 0.3);
+  --shadow-rgb: 30 40 80;
+  --card-shadow: 0 1px 3px rgb(var(--shadow-rgb) / 0.12);
+  --bg-pattern: radial-gradient(circle at 12% 18%, rgba(120, 150, 255, 0.35), transparent 45%),
+    radial-gradient(circle at 88% 26%, rgba(210, 150, 255, 0.3), transparent 45%),
+    radial-gradient(circle at 50% 105%, rgba(90, 220, 230, 0.3), transparent 55%);
+}
+
+:root[data-palette="verre"] .sidebar,
+:root[data-palette="verre"] .column { backdrop-filter: blur(16px) saturate(140%); }
+
+/* The system draws the backdrop: the page lets it through. */
+:root[data-glass="native"],
+:root[data-glass="native"] body { background: transparent; }
+:root[data-glass="native"] { --bg-pattern: none; }

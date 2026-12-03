@@ -48,6 +48,8 @@
   --font-mono: ui-monospace, Consolas, monospace;
   /* A pattern drawn over the page background (an image or gradient), none by default. */
   --bg-pattern: none;
+  /* The edge of a card at rest (a glass theme draws a light one). */
+  --card-border: transparent;
   font-family: var(--font);
   font-size: 14px;
   color: var(--text);
@@ -483,7 +485,7 @@ textarea { resize: vertical; }
 /* Cards */
 .card {
   background: var(--card);
-  border: 1px solid transparent;
+  border: 1px solid var(--card-border);
   border-radius: var(--radius);
   padding: 10px 12px;
   cursor: grab;
