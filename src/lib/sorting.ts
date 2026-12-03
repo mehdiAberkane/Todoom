@@ -16,16 +16,14 @@ export const COLUMN_SORTS: ColumnSort[] = ["manual", ...SORT_KEYS];
 export { isReviewName };
 
 /**
- * The sort of a column: its own choice, else one fitting its name. « Terminé »:
- * latest change first. « A verifier »: by hand (a card arriving goes at the
- * bottom, so the oldest is first). Any other (« À faire », « En cours »…):
- * highest priority first.
+ * The sort of a column: its own choice, else by hand (TOD-145): the cards stay
+ * where the user put them, and agents take the top one first; priorities only
+ * group and colour them. « Terminé » alone keeps the latest change first.
  */
 export function columnSort(column: Pick<Column, "name" | "sort">): ColumnSort {
   if (column.sort && (COLUMN_SORTS as string[]).includes(column.sort)) return column.sort as ColumnSort;
   if (isDoneName(column.name)) return "updated";
-  if (isReviewName(column.name)) return "manual";
-  return "priority";
+  return "manual";
 }
 
 type Sortable = Pick<Card, "priority" | "due" | "createdAt" | "updatedAt" | "order">;

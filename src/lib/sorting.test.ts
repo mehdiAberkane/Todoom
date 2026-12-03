@@ -42,20 +42,22 @@ describe("the order of a column", () => {
   it("follows the board's own priority levels", () => {
     const board = { priorities: [{ id: "low", name: "Basse", color: "" }, { id: "high", name: "Haute", color: "" }] };
     const list = [card("h", { order: 0, priority: "high" }), card("l", { order: 1, priority: "low" })];
-    expect(orderColumn(list, { name: "À faire" }, board, today).map((c) => c.id)).toEqual(["l", "h"]);
+    expect(orderColumn(list, { name: "À faire", sort: "priority" }, board, today).map((c) => c.id)).toEqual(["l", "h"]);
   });
 
   it("chooses a sort from the column's name until one is chosen", () => {
-    expect(columnSort({ name: "À faire" })).toBe("priority");
-    expect(columnSort({ name: "En cours" })).toBe("priority");
-    expect(columnSort({ name: "Backlog" })).toBe("priority");
+    // By hand (TOD-145): the card the user put on top is the one agents take.
+    expect(columnSort({ name: "À faire" })).toBe("manual");
+    expect(columnSort({ name: "En cours" })).toBe("manual");
+    expect(columnSort({ name: "Backlog" })).toBe("manual");
     expect(columnSort({ name: "A vérifier" })).toBe("manual");
     expect(columnSort({ name: "Terminé" })).toBe("updated");
     expect(columnSort({ name: "Done" })).toBe("updated");
     expect(columnSort({ name: "À faire", sort: "due" })).toBe("due");
     expect(columnSort({ name: "Terminé", sort: "manual" })).toBe("manual");
     // A sort a newer version would know: the default, not an error.
-    expect(columnSort({ name: "À faire", sort: "magic" })).toBe("priority");
+    expect(columnSort({ name: "À faire", sort: "magic" })).toBe("manual");
+    expect(columnSort({ name: "À faire", sort: "priority" })).toBe("priority");
   });
 
   it("lets a drag reorder only the cards tied with the one moved", () => {
@@ -67,7 +69,9 @@ describe("the order of a column", () => {
     ];
     const byId = new Map(list.map((c) => [c.id, c]));
     const after = ["p2", "p1b", "p1a", "p1late"];
-    expect(tiedWith(after, "p1a", (id) => byId.get(id), { name: "À faire" }, {}, today)).toEqual(["p1b", "p1a"]);
+    expect(tiedWith(after, "p1a", (id) => byId.get(id), { name: "À faire", sort: "priority" }, {}, today)).toEqual(["p1b", "p1a"]);
+    // By hand, the default (TOD-145): every card of the column.
+    expect(tiedWith(after, "p1a", (id) => byId.get(id), { name: "À faire" }, {}, today)).toEqual(after);
     expect(tiedWith(after, "p1a", (id) => byId.get(id), { name: "A verifier" }, {}, today)).toEqual(after);
   });
 });

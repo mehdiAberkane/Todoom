@@ -80,8 +80,10 @@ ignorés, un début unique suffit), les cartes par `TOD-12`.
 1. `get_board` : lire le contexte du tableau, et le suivre.
 2. `next_card` : la carte à prendre, c'est-à-dire la **première** de « À faire » que personne
    ne tient et qui ne dépend d'aucune carte non terminée. L'ordre est celui affiché dans la
-   colonne : son tri (par défaut, la priorité puis l'échéance, une carte en retard en tête),
-   ou l'ordre à la main si l'utilisateur l'a choisi. `my_cards` retrouve un travail interrompu.
+   colonne : par défaut celui que l'utilisateur a donné à la main (la carte du haut d'abord,
+   la priorité ne change pas l'ordre), ou le tri qu'il a choisi pour la colonne (priorité,
+   échéance…). Jamais un ordre calculé à partir des fichiers. `my_cards` retrouve un travail
+   interrompu.
 3. `get_card` : lire la description, la checklist, les commentaires et les liens.
 4. `claim_card` avec `column` « En cours » et `conversation` (nom court de la
    conversation). **S'il est refusé** parce qu'un autre l'a pris : ne pas y toucher,
@@ -173,8 +175,8 @@ Todoom/
   un tri (`sort` dans `board.json`) :
   - `manual` : l'ordre `order` ;
   - `priority`, `due`, `created` ou `updated` : `order` ne départage plus que les égalités ;
-  - sans `sort`, il dépend du nom de la colonne : « Terminé » en `updated`, « A verifier »
-    en `manual`, les autres en `priority`.
+  - sans `sort` : `manual`, l'ordre donné à la main, sauf « Terminé » en `updated`. Les
+    priorités groupent et colorent les cartes, elles ne changent pas l'ordre.
 
   L'application, la commande, le serveur MCP et l'agent Python appliquent le même ordre.
 - **Fichiers illisibles** : signalés dans l'application (« ⚠ fichiers ignorés »),
