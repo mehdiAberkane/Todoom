@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.23.0
 
 - **Thèmes.** Dans les réglages, Apparence, une grille de vignettes propose les thèmes : le thème de base, celui d'avant, et **Forêt** (vert sapin, cartes couleur écorce, lumière ambrée ; un clair de printemps). Survoler une vignette montre l'app dans ce thème. Le choix vaut pour cet ordinateur, et les petites fenêtres (capture rapide, popups PR/MR) le suivent. D'autres thèmes viendront.
 - **Thème Verre.** Colonnes et cartes en verre dépoli. Sous Windows 11, on voit le bureau flouté à travers la fenêtre (effet Mica du système) ; ailleurs, une aurore douce se tient derrière le verre.
