@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, strictInput } from "./mcp";
 import { z } from "zod";
+import { INFO_SECTIONS, QUALITY_CHECKS, SECURITY_CHECKS } from "../src/lib/boardInfo";
 
 // The lock files of these tests stay in a temporary folder, not in Todoom's settings.
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
@@ -125,5 +126,25 @@ describe("the project sheet from MCP (TOD-127)", () => {
     const wrong = await call("update_board_info", { board: "Todoom", section: "ci", fields: { autoMerge: "oui" } });
     expect(wrong.isError).toBe(true);
     expect(text(wrong)).toMatch(/sections\.ci/);
+  });
+});
+
+describe("the guide to fill a project sheet (TOD-130)", () => {
+  it("is a tool that names every section and every check, pointed to by update_board_info", async () => {
+    const guide = text(await call("project_sheet_guide", {}));
+    for (const name of [...INFO_SECTIONS, ...SECURITY_CHECKS, ...QUALITY_CHECKS]) expect(guide).toContain(`${name}`);
+    expect(guide).toMatch(/Never no by default/);
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "update_board_info")!.description).toMatch(/project_sheet_guide/);
+    expect(tools.find((t) => t.name === "project_sheet_guide")!.annotations?.readOnlyHint).toBe(true);
+  });
+
+  it("is a prompt asking to fill the named board's sheet", async () => {
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((p) => p.name)).toContain("fill_project_sheet");
+    const prompt = await client.getPrompt({ name: "fill_project_sheet", arguments: { board: "Kanade" } });
+    const message = prompt.messages[0].content as { type: string; text: string };
+    expect(message.text).toMatch(/« Kanade »/);
+    expect(message.text).toContain("# Filling a Todoom project sheet");
   });
 });

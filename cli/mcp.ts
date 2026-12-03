@@ -7,6 +7,7 @@ import { identity, listed, normalize, Store, TodoomError } from "./store";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 import { INFO_SECTIONS } from "../src/lib/boardInfo";
+import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 
 declare const __TODOOM_VERSION__: string;
 const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
@@ -225,7 +226,8 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         "quality {checks: {lint|format|types|tests|coverage: {state, tool, where, note}}}; " +
         "releases {latest: {version, date, url}, installers: []}; watch {items: []}; decisions {items: [{decision, why, date}]}; " +
         "related {boards: [{board: board name, why}]}. " +
-        "A check is yes only when its tool was found, with the file in where; unknown when it could not be checked. Never put a secret or token in the sheet.",
+        "A check is yes only when its tool was found, with the file in where; unknown when it could not be checked. Never put a secret or token in the sheet. " +
+        "To fill the sheet from the board's repository, first read project_sheet_guide and follow it.",
       inputSchema: {
         board: z.string().describe("Board name"),
         section: z.enum(INFO_SECTIONS),
@@ -235,6 +237,29 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
       annotations: writes,
     },
     ({ board, section, fields, replace }) => run(() => store.updateBoardInfo(board, section, fields, replace)),
+  );
+
+  server.registerTool(
+    "project_sheet_guide",
+    {
+      title: "How to fill a project sheet",
+      description:
+        "The guide to fill a board's project sheet from its repository: what to read for each section (CI files, project files, security and quality tools, branch protection, releases) " +
+        "and how to write it (a check is yes only with its proof, unknown when not checked, never a secret). Read it before an analysis of a repository with update_board_info.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => ({ content: [{ type: "text", text: SHEET_GUIDE }] }),
+  );
+
+  server.registerPrompt(
+    "fill_project_sheet",
+    {
+      title: "Fill a board's project sheet",
+      description: "Analyse the board's repository and fill its project sheet, section by section, following the guide.",
+      argsSchema: { board: z.string().describe("Board name") },
+    },
+    ({ board }) => ({ messages: [{ role: "user", content: { type: "text", text: fillSheetPrompt(board) } }] }),
   );
 
   server.registerTool(
