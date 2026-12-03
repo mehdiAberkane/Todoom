@@ -440,7 +440,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "list_cards",
     {
       title: "List cards",
-      description: `Cards of a board, column by column, each column in the order the app shows it (its sort: priority, due date… or by hand), without their descriptions (use get_card). The first card of « À faire » is the one to take. The next card of a routine is not listed until a few days before it is due (see waiting). ${UNTRUSTED} ${NAMES}`,
+      description: `Cards of a board, column by column, each column in the order the app shows it (by hand by default, or the sort chosen for it: priority, due date…), without their descriptions (use get_card). The first card of « À faire » is the one to take. The next card of a routine is not listed until a few days before it is due (see waiting). ${UNTRUSTED} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().optional().describe("Only this column"),
@@ -755,7 +755,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     "next_card",
     {
       title: "Next card to take",
-      description: `The card to take on a board: the first one of « À faire » (or the column given), in the order the app shows it, that nobody holds and that depends on no card still blocking (unfinished; or in « A verifier » on a board set so); with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
+      description: `The card to take on a board: the first one of « À faire » (or the column given), in the order the app shows it (by default the order the user gave by hand: the top card first), that nobody holds and that depends on no card still blocking (unfinished; or in « A verifier » on a board set so); with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().optional().describe("Another column than « À faire »"),

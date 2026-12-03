@@ -58,7 +58,7 @@ describe("names", () => {
 });
 
 describe("order", () => {
-  it("lists each column as the app shows it: « À faire » by priority, a late card first, « A verifier » by hand", () => {
+  it("lists each column as the app shows it: by hand by default, priorities aside (TOD-145)", () => {
     const low = store.create("Todoom", "Basse", { priority: "P3" });
     const high = store.create("Todoom", "Haute", { priority: "P1" });
     const late = store.create("Todoom", "En retard", { priority: "P3", due: "2020-01-01" });
@@ -66,7 +66,21 @@ describe("order", () => {
     const first = store.create("Todoom", "Arrivée d'abord", { priority: "P3", column: "A verifier" });
     const second = store.create("Todoom", "Arrivée ensuite", { priority: "P1", column: "A verifier" });
     const board = store.board("Todoom");
-    expect(store.cards(board).map((c) => c.id)).toEqual([late.id, high.id, low.id, none.id, first.id, second.id]);
+    expect(store.cards(board).map((c) => c.id)).toEqual([low.id, high.id, late.id, none.id, first.id, second.id]);
+    // Moved on top by hand: the first one, whatever its priority.
+    store.move(none.id, "À faire", "top");
+    expect(store.cards(store.board("Todoom"))[0].id).toBe(none.id);
+  });
+
+  it("keeps a column sorted by priority once that is chosen, a late card first", () => {
+    const raw = JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+    raw.columns[0].sort = "priority";
+    writeFileSync(join(dir, "boards", "b1", "board.json"), JSON.stringify(raw));
+    const low = store.create("Todoom", "Basse", { priority: "P3" });
+    const high = store.create("Todoom", "Haute", { priority: "P1" });
+    const late = store.create("Todoom", "En retard", { priority: "P3", due: "2020-01-01" });
+    const none = store.create("Todoom", "Sans priorité");
+    expect(store.cards(store.board("Todoom")).map((c) => c.id)).toEqual([late.id, high.id, low.id, none.id]);
   });
 
   it("keeps a column by hand once that is chosen", () => {
@@ -543,6 +557,9 @@ describe("what an agent needs to work without going around the tool (TOD-70)", (
     const low = store.create("Todoom", "Basse", { priority: "P3" });
     const high = store.create("Todoom", "Haute", { priority: "P1" });
     const blocker = store.create("Todoom", "Prérequis", { column: "En cours" });
+    // The top card as the user ranged it, not the highest priority (TOD-145).
+    expect(store.next("Todoom")?.title).toBe("Basse");
+    store.move(high.id, "À faire", "top");
     expect(store.next("Todoom")?.title).toBe("Haute");
     store.claim(high.id);
     expect(store.next("Todoom")?.title).toBe("Basse");
@@ -1004,7 +1021,7 @@ describe("a board's columns from the command (TOD-97)", () => {
 
   it("lists the columns with their sort, limit, archiving and cards", () => {
     store.create("Todoom", "Une");
-    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "priority", sortChosen: false, limit: null, archiveAfter: null, collapsed: false, cards: 1 });
+    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "manual", sortChosen: false, limit: null, archiveAfter: null, collapsed: false, cards: 1 });
     expect(store.columns("Todoom").columns[2]).toMatchObject({ name: "A verifier", sort: "manual" });
   });
 
@@ -1053,6 +1070,7 @@ describe("a board's columns from the command (TOD-97)", () => {
   it("back to « by hand », the cards keep the place the sort gave them", () => {
     const low = store.create("Todoom", "Basse", { priority: "P3" });
     const high = store.create("Todoom", "Haute", { priority: "P1" });
+    store.editColumn("Todoom", "À faire", { sort: "priority" });
     store.editColumn("Todoom", "À faire", { sort: "manual" });
     expect(store.cards(store.board("Todoom")).map((c) => c.id)).toEqual([high.id, low.id]);
     expect(boardFile().columns[0].sort).toBe("manual");

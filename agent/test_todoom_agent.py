@@ -549,12 +549,15 @@ class OrderTest(unittest.TestCase):
             self.card("high-soon", order=4, priority="p1", due="2026-12-01"),
         ]
         ids = lambda col, board={}: [c["id"] for c in agent.ordered(cards, col, board, today="2026-11-23")]
-        self.assertEqual(ids({"name": "En cours"}), ["late", "high-soon", "high", "low", "none"])
-        self.assertEqual(ids({"name": "En cours", "sort": "manual"}), ["low", "none", "high", "late", "high-soon"])
-        self.assertEqual(ids({"name": "A vérifier"}), ["low", "none", "high", "late", "high-soon"])
+        by_hand = ["low", "none", "high", "late", "high-soon"]
+        # By default the order the user gave by hand (TOD-145), priorities aside.
+        self.assertEqual(ids({"name": "En cours"}), by_hand)
+        self.assertEqual(ids({"name": "À faire"}), by_hand)
+        self.assertEqual(ids({"name": "A vérifier"}), by_hand)
+        self.assertEqual(ids({"name": "En cours", "sort": "priority"}), ["late", "high-soon", "high", "low", "none"])
         # The board's own levels, highest first.
         board = {"priorities": [{"id": "p3"}, {"id": "p1"}]}
-        self.assertEqual(ids({"name": "En cours"}, board)[:3], ["late", "low", "high-soon"])
+        self.assertEqual(ids({"name": "En cours", "sort": "priority"}, board)[:3], ["late", "low", "high-soon"])
 
     def test_a_due_date_written_wrong_counts_as_none(self):
         # As in the app (TOD-94): « 0000-00-00 » isn't late, « abc » doesn't sort after real dates.
@@ -576,7 +579,7 @@ class OrderTest(unittest.TestCase):
         self.assertFalse(agent.asleep({}, today="2026-11-26"))
 
     def test_a_sort_the_agent_does_not_know_falls_back_to_the_default(self):
-        self.assertEqual(agent.column_sort({"name": "En cours", "sort": "magic"}), "priority")
+        self.assertEqual(agent.column_sort({"name": "En cours", "sort": "magic"}), "manual")
         self.assertEqual(agent.column_sort({"name": "Terminé"}), "updated")
 
 

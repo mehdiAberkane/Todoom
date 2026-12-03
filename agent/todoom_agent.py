@@ -409,7 +409,6 @@ def move(card_path, card, column, cols):
 # How a column orders its cards, as the app shows them (columnSort / orderColumn in
 # src/lib/sorting.ts): the agent takes them in that order.
 DONE_NAMES = {"termine", "terminee", "fini", "fait", "done", "finished", "closed", "clos", "cloture"}
-REVIEW_NAMES = {"a verifier", "a valider", "to review", "review", "in review"}
 SORTS = ("manual", "priority", "due", "created", "updated")
 DEFAULT_PRIORITIES = ["p1", "p2", "p3"]
 
@@ -419,15 +418,12 @@ def plain_name(text):
 
 
 def column_sort(column):
-    """The column's own sort, else one fitting its name, as in the app."""
+    """The column's own sort, else by hand but « Terminé » (latest first), as in the app."""
     if column.get("sort") in SORTS:
         return column["sort"]
-    name = plain_name(str(column.get("name", "")))
-    if name in DONE_NAMES:
+    if plain_name(str(column.get("name", ""))) in DONE_NAMES:
         return "updated"
-    if name in REVIEW_NAMES:
-        return "manual"
-    return "priority"
+    return "manual"
 
 
 def asleep(card, today=None):
