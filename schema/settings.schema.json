@@ -100,6 +100,11 @@
       ],
       "description": "Interface theme; absent means dark. \"system\" follows each computer's light or dark mode."
     },
+    "palette": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "description": "The app's look (TOD-132): \"base\" when absent. A palette this version doesn't know is shown as \"base\"."
+    },
     "compact": {
       "type": "boolean",
       "description": "Compact cards: title, short id and labels as dots. Default false."

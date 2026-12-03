@@ -7,7 +7,8 @@ import { ensurePermission, notifyPermission, show } from "../lib/notifier";
 import { imageToBackground } from "../lib/image";
 import { t } from "../lib/i18n";
 import { boardSetup, defaultTemplate } from "../lib/templates";
-import { THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
+import { PALETTES, resolvePalette, THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
+import { previewAppearance } from "../lib/theme";
 import { SnapshotsSection } from "./SnapshotsSection";
 import type { InboxIssue } from "../lib/inboxWatcher";
 import type { CheckState, UpdateState } from "../lib/updater";
@@ -187,6 +188,42 @@ export function SettingsPage({
       <section className="settings-section">
         <h2>{t("settings.appearance")}</h2>
         <div className="settings-row">
+          <span className="muted">{t("settings.palette")}</span>
+          {mark("palette")}
+        </div>
+        <div className="palette-grid" role="radiogroup" aria-label={t("settings.palette")} onMouseLeave={() => previewAppearance(null)}>
+          {PALETTES.map((p) => {
+            const current = resolvePalette(settings.palette).id === p.id;
+            // The vignette in the mode shown now, when the palette has it.
+            const shown = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+            const mode = p.modes.includes(shown) ? shown : p.modes[0];
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={current}
+                className={`palette-tile${current ? " on" : ""}`}
+                onMouseEnter={() => previewAppearance({ palette: p.id, mode })}
+                onFocus={() => previewAppearance({ palette: p.id, mode })}
+                onBlur={() => previewAppearance(null)}
+                onClick={() => onSave({ ...settings, backgroundDim: dim, palette: p.id })}
+              >
+                <span className="palette-sample" data-palette={p.id} data-theme={mode} aria-hidden="true">
+                  {[3, 2, 1].map((cards, i) => (
+                    <span key={i} className="palette-col">
+                      {Array.from({ length: cards }, (_, j) => (
+                        <span key={j} className={`palette-card${i === 0 && j === 0 ? " accent" : ""}`} />
+                      ))}
+                    </span>
+                  ))}
+                </span>
+                <span className="palette-name">{t(`palette.${p.id}` as "palette.base")}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="settings-row">
           <span className="muted">{t("settings.theme")}</span>
           <select
             className="settings-select"
@@ -295,7 +332,7 @@ export function SettingsPage({
             className="bg-preview"
             style={
               settings.background
-                ? { backgroundImage: `${veilOf(document.documentElement.dataset.theme === "light" ? "light" : "dark", dim)}, url("${settings.background}")` }
+                ? { backgroundImage: `${veilOf(dim)}, url("${settings.background}")` }
                 : undefined
             }
           >

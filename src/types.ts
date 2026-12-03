@@ -215,6 +215,8 @@ export interface AppSettings {
   boardTemplate?: string;
   /** Absent means dark; "system" follows the computer's setting. */
   theme?: "dark" | "light" | "system";
+  /** The palette (TOD-132): "base" when absent; one the app doesn't know shows as "base". */
+  palette?: string;
   /** Smaller cards: title, short id and colored label marks only. */
   compact?: boolean;
   /** Daily snapshots of the data folder kept on each computer; absent means 14. */

@@ -10,6 +10,7 @@ import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/t
 import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
+import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
 import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
 import { boardCsv, boardMarkdown } from "../src/lib/exporter";
 import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
@@ -281,6 +282,7 @@ const SETTINGS: SettingDef[] = [
     },
   },
   { key: "theme", fallback: "dark", parse: asChoice("theme", ["dark", "light", "system"]) },
+  { key: "palette", fallback: DEFAULT_PALETTE, parse: asChoice("palette", PALETTES.map((p) => p.id)) },
   { key: "compact", fallback: false, parse: asBool("compact") },
   { key: "backgroundDim", fallback: 0.45, parse: asNumber("backgroundDim", 0, 0.9, false) },
   { key: "myWorkColumns", fallback: DEFAULT_MY_WORK, parse: asList("myWorkColumns") },

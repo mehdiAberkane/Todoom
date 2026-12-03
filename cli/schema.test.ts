@@ -91,6 +91,7 @@ describe("schemas follow the code (TOD-94)", () => {
       reviewNotifications: { enabled: true, opened: true, ciFailed: true, merged: true, releaseStarted: true, releaseFinished: true },
       boardTemplate: "dev",
       theme: "dark",
+      palette: "foret",
       compact: false,
       snapshotKeep: 14,
       captureBoard: "b1",
