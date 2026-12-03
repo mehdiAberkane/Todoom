@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.22.0
 
 - **SBOM.** Chaque release publie la liste de ce qu'elle contient (paquets npm, crates Rust, avec leurs versions) au format CycloneDX : on voit tout de suite si une faille annoncée touche une version installée.
 - **Fiche projet.** Le bouton « 🗂 Fiche », en haut de chaque tableau, montre sa fiche projet à la place des colonnes : identité et liens, contexte, technique, CI/CD, grille des contrôles de sécurité et de qualité (en place, absent, inconnu), releases, vie du projet, points d'attention, décisions, projets liés. Un agent la remplit (commande `todoom info` ou serveur MCP, la phrase à lui donner est prête à copier), et chaque section se modifie à la main. L'export détaillé du tableau se termine par la fiche.
