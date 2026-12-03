@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges } from "./store";
 import { serveMcp } from "./mcp";
+import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 
@@ -33,6 +34,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               donnés remplacent les autres, null en retire un ;
                                               --replace repart d'une section vide ; --set - lit
                                               le JSON sur l'entrée standard
+  todoom info --guide                         comment un agent remplit la fiche depuis le dépôt
+                                              (ce qu'il lit, comment il écrit)
   todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
   todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
@@ -223,6 +226,7 @@ export async function main(argv: string[]): Promise<number> {
       section: { type: "string" },
       set: { type: "string" },
       replace: { type: "boolean" },
+      guide: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -258,6 +262,10 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "info": {
+      if (o.guide) {
+        process.stdout.write(SHEET_GUIDE);
+        return 0;
+      }
       need(1, "info <tableau> [--section <section> --set <JSON> [--replace]]");
       const s = store();
       const name = rest.join(" ");

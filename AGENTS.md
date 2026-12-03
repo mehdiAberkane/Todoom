@@ -53,7 +53,7 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 [docs/commande-todoom.md](docs/commande-todoom.md).
 
 **Outils MCP** :
-- `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ;
+- `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ; `project_sheet_guide` : comment la remplir depuis le dépôt (voir « Remplir la fiche projet ») ;
 - `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;
 - `trash_board`, `restore_board`, `purge_board` (suppression définitive d'un tableau de la corbeille) ;
 - `list_columns`, `create_column`, `update_column` (aussi `collapsed` : replier ou ouvrir), `delete_column` (ses cartes sont archivées, pas effacées) ;
@@ -101,6 +101,28 @@ ignorés, un début unique suffit), les cartes par `TOD-12`.
 L'utilisateur relit dans « A verifier » et passe lui-même la carte en « Terminé ».
 L'application voit les changements en quelques secondes. Drive met quelques secondes à
 les porter d'un ordinateur à l'autre.
+
+### Remplir la fiche projet
+
+Sur une demande comme « remplis la fiche de Kanade » : lire le guide (`project_sheet_guide`, ou
+`todoom info --guide`) et le suivre. Le prompt MCP `fill_project_sheet` fait la même demande.
+En bref :
+1. `get_board` et `get_board_info`, puis travailler sur une copie locale du dépôt du tableau,
+   en lecture seule (aucun script du projet lancé, rien d'installé).
+2. Lire, section par section : les fichiers de CI (`.github/workflows/*.yml`, `.gitlab-ci.yml`…),
+   les fichiers du projet (`package.json`, `Cargo.toml`, `pyproject.toml`…), la configuration
+   des outils (`dependabot.yml`, `renovate.json`, `.gitleaks.toml`, CodeQL, ESLint,
+   couverture…), et avec `gh` / `glab` la protection de la branche, la fusion automatique et les
+   releases.
+3. Écrire avec `update_board_info`, une section à la fois, `replace: true` pour une analyse
+   refaite :
+   - un contrôle est `yes` seulement si son outil a été trouvé, avec le fichier en preuve ;
+   - `no` seulement après avoir regardé là où il serait, `unknown` s'il n'a pas pu être
+     vérifié, jamais `no` par défaut ;
+   - ce qui n'a pas été trouvé est laissé de côté ;
+   - jamais de secret, de jeton ni d'adresse privée.
+4. Dire à l'utilisateur ce qui a été écrit, ce qui reste inconnu, et ce qui mériterait un
+   ticket, sans le créer.
 
 ### Prudence
 
