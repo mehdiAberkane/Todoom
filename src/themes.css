@@ -1,0 +1,70 @@
+/* The palettes besides the base one (TOD-132), one block of variables each: the
+   variables are those of the base palette, at the top of App.css. A palette
+   applies to <html> and to the theme picker's vignettes, through data-palette;
+   its light mode adds data-theme="light". Its id is listed in PALETTES
+   (src/lib/appearance.ts), with the modes it has. This file comes after
+   App.css, so a block here wins over the base one. */
+
+/* Forêt (TOD-135): a calm undergrowth. Fir green, bark cards, amber light. */
+[data-palette="foret"] {
+  --bg: #0c1812;
+  --sidebar: #0f1e17;
+  --panel: #13251c;
+  --column: #182e23;
+  --card: #2b2c21;
+  --card-hover: #35362a;
+  --border: #2e4436;
+  --text: #ece8da;
+  --muted: #a3ae99;
+  --accent: #e0a43a;
+  --accent-2: #f2c869;
+  --accent-soft: color-mix(in srgb, #e0a43a 15%, transparent);
+  --on-accent: #1f1405;
+  --ok: #6cc080;
+  --scrollbar: #2c4236;
+  --accent-text: #f6d9a0;
+  --danger-text: #ffb4a6;
+  --warn-text: #f0a868;
+  --ok-text: #8fd49f;
+  --blocked-text: #ff7a5c;
+  --merged: #c3a0ff;
+  --info: #5aa9e6;
+  --tip-bg: #08110c;
+  --backdrop: rgba(4, 10, 7, 0.7);
+  --shadow-rgb: 0 6 2;
+  --card-shadow: 0 1px 3px rgb(var(--shadow-rgb) / 0.4);
+  --radius: 12px;
+  /* Leaves, barely there, drawn from an inline SVG: nothing is fetched. */
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%2386b38a' fill-opacity='0.05'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Forêt, light mode: spring foliage. Tender green, linen cards, light wood. */
+[data-palette="foret"][data-theme="light"] {
+  --bg: #eef3e6;
+  --sidebar: #e3ebd8;
+  --panel: #fbfaf3;
+  --column: #dfe8d2;
+  --card: #fffdf6;
+  --card-hover: #f6f2e4;
+  --border: #c5d1b4;
+  --text: #1f2a1c;
+  --muted: #56664d;
+  --accent: #2f7d3c;
+  --accent-2: #5f9630;
+  --accent-soft: color-mix(in srgb, #2f7d3c 12%, transparent);
+  --on-accent: #ffffff;
+  --ok: #1f7a3a;
+  --scrollbar: #c2ceb2;
+  --accent-text: #24622f;
+  --danger-text: #b3261e;
+  --warn-text: #b45309;
+  --ok-text: #1f7a3a;
+  --blocked-text: #c0331a;
+  --merged: #7c3aed;
+  --info: #2563eb;
+  --tip-bg: #ffffff;
+  --backdrop: rgba(20, 30, 15, 0.35);
+  --shadow-rgb: 30 40 20;
+  --card-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.14);
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%234d7a3a' fill-opacity='0.04'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
+}

@@ -7,6 +7,7 @@ import { identity, listed, normalize, Store, TodoomError } from "./store";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 import { INFO_SECTIONS } from "../src/lib/boardInfo";
+import { PALETTES } from "../src/lib/appearance";
 import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 
 declare const __TODOOM_VERSION__: string;
@@ -617,7 +618,7 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     {
       title: "Settings",
       description:
-        "The settings as they apply on this computer (the app's Settings page): language, theme, compact cards, background dimming, « Mon travail » columns, notifications, PR/MR popups, new board template, snapshots kept, capture board, phone summaries, weekly summary, inbox. Each with its value, the default one when none was chosen (`chosen` lists those set), and its `origin`: `computer` (set on this computer only, in its own file outside Drive), `shared` (settings.json in the data folder, which every computer follows for what it didn't set itself) or `default`. `sharedOnly` lists those that always hold for every computer.",
+        "The settings as they apply on this computer (the app's Settings page): language, theme (dark/light), palette (the look), compact cards, background dimming, « Mon travail » columns, notifications, PR/MR popups, new board template, snapshots kept, capture board, phone summaries, weekly summary, inbox. Each with its value, the default one when none was chosen (`chosen` lists those set), and its `origin`: `computer` (set on this computer only, in its own file outside Drive), `shared` (settings.json in the data folder, which every computer follows for what it didn't set itself) or `default`. `sharedOnly` lists those that always hold for every computer.",
       inputSchema: {},
       annotations: readOnly,
     },
@@ -634,7 +635,12 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
         shared: z.boolean().optional().describe("Change the settings shared by every computer (settings.json) instead of this computer's"),
         reset: z.array(z.string()).optional().describe("Settings this computer follows the shared ones for again (« notifications » for all of its keys)"),
         language: z.enum(["fr", "en", "system"]).nullable().optional(),
-        theme: z.enum(["dark", "light", "system"]).nullable().optional(),
+        theme: z.enum(["dark", "light", "system"]).nullable().optional().describe("Dark, light or the system's mode, for a palette that has both"),
+        palette: z
+          .enum(PALETTES.map((p) => p.id) as [string, ...string[]])
+          .nullable()
+          .optional()
+          .describe("The app's look: base (the default) or another theme"),
         compact: z.boolean().nullable().optional(),
         backgroundDim: z.number().min(0).max(0.9).nullable().optional().describe("How much the background image is darkened"),
         myWorkColumns: z.array(z.string()).nullable().optional().describe("Columns shown in « Mon travail », by name"),

@@ -1217,10 +1217,18 @@ describe("the shared settings from the command (TOD-100)", () => {
     expect(settingsFile().language).toBeNull();
   });
 
+  it("chooses a palette for this computer, shown with its default (TOD-132)", () => {
+    expect((store.settings().settings as Record<string, unknown>).palette).toBe("base");
+    store.setSettings({ palette: "foret" });
+    expect((store.settings().settings as Record<string, unknown>).palette).toBe("foret");
+    expect(existsSync(join(dir, "settings.json"))).toBe(false);
+  });
+
   it("refuses an unknown key, a bad value, the background, and writes nothing then", () => {
     expect(() => store.setSettings({ colour: "red" })).toThrow(/Réglage inconnu/);
     expect(() => store.setSettings({ background: null })).toThrow(/dans l'application/);
     expect(() => store.setSettings({ theme: "pink" })).toThrow(/dark, light, system/);
+    expect(() => store.setSettings({ palette: "pink" })).toThrow(/base, foret/);
     expect(() => store.setSettings({ inbox: "peut-être" })).toThrow(/on ou off/);
     expect(() => store.setSettings({ snapshotKeep: 0 })).toThrow(/de 1 à 365/);
     expect(() => store.setSettings({ compact: true, backgroundDim: 2 })).toThrow(/de 0 à 0.9/);

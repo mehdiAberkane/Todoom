@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Thèmes.** Dans les réglages, Apparence, une grille de vignettes propose les thèmes : le thème de base, celui d'avant, et **Forêt** (vert sapin, cartes couleur écorce, lumière ambrée ; un clair de printemps). Survoler une vignette montre l'app dans ce thème. Le choix vaut pour cet ordinateur, et les petites fenêtres (capture rapide, popups PR/MR) le suivent. D'autres thèmes viendront.
+
 ## v0.22.0
 
 - **SBOM.** Chaque release publie la liste de ce qu'elle contient (paquets npm, crates Rust, avec leurs versions) au format CycloneDX : on voit tout de suite si une faille annoncée touche une version installée.

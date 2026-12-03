@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card } from "./types";
 import "./App.css";
+import "./themes.css";
 import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { indexCards } from "./lib/links";
@@ -296,8 +297,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     setPage(null);
   };
   const { background, backgroundDim } = appSettings;
-  const theme = useAppearance(appSettings);
-  const backgroundStyle = background ? { backgroundImage: `${veilOf(theme, backgroundDim)}, url("${background}")` } : undefined;
+  useAppearance(appSettings);
+  const backgroundStyle = background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined;
 
   useEffect(() => {
     if (board) localSet("todoom-board", board.id);

@@ -128,6 +128,8 @@ const SETTINGS: Check[] = [
   ["reviewNotifications", optional(shaped([["enabled", optional(isBoolean)], ["opened", optional(isBoolean)], ["ciFailed", optional(isBoolean)], ["merged", optional(isBoolean)], ["releaseStarted", optional(isBoolean)], ["releaseFinished", optional(isBoolean)]]))],
   ["boardTemplate", optional(isString)],
   ["theme", optional((v) => v === "dark" || v === "light" || v === "system")],
+  // Any palette id: one written by a newer version is shown as the base one, never refused.
+  ["palette", optional((v) => typeof v === "string" && /^[a-z0-9-]{1,40}$/.test(v))],
   ["compact", optional(isBoolean)],
   ["snapshotKeep", optional(isNumber)],
   ["captureBoard", optional(isString)],

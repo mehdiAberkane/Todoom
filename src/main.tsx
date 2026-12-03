@@ -7,6 +7,7 @@ import { PrPopupWindow } from "./components/PrPopupWindow";
 import { ReviewsDemo } from "./components/ReviewsDemo";
 import type { PrNotice } from "./lib/reviewWatch";
 import { isTauri } from "./lib/backend";
+import { followStoredAppearance } from "./lib/theme";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // The same page serves the main window, the small quick capture one and the PR/MR popup.
@@ -19,6 +20,8 @@ const prPopup = label === "prpopup" || demo;
 // ?reviews-demo shows the PR/MR panel's lines in every state (TOD-117).
 const reviewsDemo = import.meta.env.DEV && !isTauri && new URLSearchParams(location.search).has("reviews-demo");
 if (prPopup) document.documentElement.classList.add("prpopup-page");
+// The small windows look like the main one (TOD-132), which keeps its appearance in their shared storage.
+if (capture || prPopup) followStoredAppearance();
 const DEMO: PrNotice[] = [
   { id: "1", kind: "opened", repo: "mehdiAberkane/Todoom", number: "#61", title: "Notifications PR/MR en popup", author: "mehdiAberkane", url: "https://github.com/mehdiAberkane/Todoom/pull/61", card: "TOD-60" },
   { id: "2", kind: "ciFailed", repo: "mehdiAberkane/Todoom", number: "#5", title: "Bump typescript from 6.0.3 to 7.0.2", author: "dependabot", url: "https://github.com/mehdiAberkane/Todoom/pull/5", card: null },
