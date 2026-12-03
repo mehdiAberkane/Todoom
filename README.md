@@ -71,6 +71,9 @@ Todoom propose d'installer. La clé de signature, sa sauvegarde et son remplacem
 Les installeurs ne sont pas signés par Windows ni Apple : alerte à la première installation
 seulement, pas lors des mises à jour (étude et coûts :
 [`docs/signature-installeurs.md`](docs/signature-installeurs.md)).
+Chaque release joint aussi son SBOM (`Todoom_x.y.z_sbom.cdx.json`, CycloneDX) : la liste
+des paquets npm, crates Rust et actions qu'elle contient, avec leurs versions. Il est
+produit par la CI (job `sbom`, avec Syft) à chaque PR.
 
 ## Sécurité
 
