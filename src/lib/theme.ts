@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { AppSettings } from "../types";
 import { isTauri } from "./backend";
 import { APPEARANCE_KEY, readAppearance, resolveMode, resolvePalette, type Appearance } from "./appearance";
+import { setWindowGlass } from "./glass";
 
 const darkQuery = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null);
 
@@ -44,13 +45,14 @@ export function useAppearance(settings: Pick<AppSettings, "theme" | "palette" | 
     const appearance = { palette: palette.id, mode };
     chosen = appearance;
     apply(appearance);
+    void setWindowGlass(!!palette.glass);
     // For the small windows, which share this storage and follow its changes.
     try {
       localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
     } catch {
       // No storage: the small windows keep the base look.
     }
-  }, [palette.id, mode]);
+  }, [palette.id, palette.glass, mode]);
 
   const compact = !!settings.compact;
   useEffect(() => {

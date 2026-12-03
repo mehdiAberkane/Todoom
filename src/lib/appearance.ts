@@ -9,12 +9,15 @@ export interface Palette {
   id: string;
   /** Both modes follow the theme setting; one alone is always shown. */
   modes: readonly ("dark" | "light")[];
+  /** The desktop shows through the main window, where the system allows it (src/lib/glass.ts). */
+  glass?: boolean;
 }
 
 /** The palettes, in the order the settings show them. The first is the default. */
 export const PALETTES: readonly Palette[] = [
   { id: "base", modes: ["dark", "light"] },
   { id: "foret", modes: ["dark", "light"] },
+  { id: "verre", modes: ["dark", "light"], glass: true },
 ];
 
 export const DEFAULT_PALETTE = PALETTES[0].id;

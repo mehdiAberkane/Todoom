@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Thèmes.** Dans les réglages, Apparence, une grille de vignettes propose les thèmes : le thème de base, celui d'avant, et **Forêt** (vert sapin, cartes couleur écorce, lumière ambrée ; un clair de printemps). Survoler une vignette montre l'app dans ce thème. Le choix vaut pour cet ordinateur, et les petites fenêtres (capture rapide, popups PR/MR) le suivent. D'autres thèmes viendront.
+- **Thème Verre.** Colonnes et cartes en verre dépoli. Sous Windows 11, on voit le bureau flouté à travers la fenêtre (effet Mica du système) ; ailleurs, une aurore douce se tient derrière le verre.
 
 ## v0.22.0
 
