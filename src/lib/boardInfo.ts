@@ -108,8 +108,8 @@ export function writeSection(
     if (STAMPS.includes(key)) continue;
     if (value === null) {
       delete before[key];
-    } else if (key === "checks" && isPlain(value) && isPlain(before.checks)) {
-      const checks: Record<string, unknown> = { ...before.checks };
+    } else if (key === "checks" && isPlain(value)) {
+      const checks: Record<string, unknown> = { ...(isPlain(before.checks) ? before.checks : {}) };
       for (const [name, check] of Object.entries(value)) {
         if (check === null) delete checks[name];
         else checks[name] = check;

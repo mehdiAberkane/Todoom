@@ -7,7 +7,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
-- **Fiche projet, première étape.** Chaque tableau peut avoir une fiche projet : technique, CI/CD, contrôles de sécurité et de qualité, releases, points d'attention, décisions, projets liés. Un agent la remplit avec la commande `todoom info` ou le serveur MCP ; sa page dans l'application arrive dans une prochaine version.
+- **Fiche projet.** Le bouton « 🗂 Fiche », en haut de chaque tableau, montre sa fiche projet à la place des colonnes : identité et liens, contexte, technique, CI/CD, grille des contrôles de sécurité et de qualité (en place, absent, inconnu), releases, vie du projet, points d'attention, décisions, projets liés. Un agent la remplit (commande `todoom info` ou serveur MCP, la phrase à lui donner est prête à copier), et chaque section se modifie à la main. L'export détaillé du tableau se termine par la fiche.
 - **Icône épinglée sous Windows.** L'icône de Todoom épinglée dans la barre des tâches ne devient plus une feuille blanche après une mise à jour : au démarrage, l'application lui redonne l'icône du programme.
 
 ## v0.21.0

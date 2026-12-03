@@ -47,6 +47,9 @@ import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
 import { ReviewsPanel } from "./ReviewsPanel";
+import { ProjectSheet } from "./ProjectSheet";
+import { projectLife } from "../lib/sheetFields";
+import type { BoardInfo } from "../lib/boardInfo";
 
 type Lists = Record<string, string[]>;
 
@@ -68,6 +71,7 @@ export function BoardView({
   agents = [],
   attachments,
   allBoards,
+  info,
 }: {
   board: Board;
   cards: Card[];
@@ -93,6 +97,8 @@ export function BoardView({
   attachments: Record<string, Attachment[]>;
   /** Every board, to move a card to another one. */
   allBoards: Board[];
+  /** The board's project sheet (TOD-129), if it has one. */
+  info?: BoardInfo;
 }) {
   // Everything below works on the cards still on the board; archived ones only show in the archive.
   // The next cards of routines wait off the board until a few days before they are due (TOD-82).
@@ -120,6 +126,8 @@ export function BoardView({
   const [showArchive, setShowArchive] = useState(false);
   const [showGraph, setShowGraph] = useState(false);
   const [showContext, setShowContext] = useState(false);
+  // The project sheet (TOD-129), in place of the columns.
+  const [showSheet, setShowSheet] = useState(false);
   // The pull/merge request panel: open or not is remembered on this computer.
   const [showReviews, setShowReviews] = useState(() => localGet("todoom-reviews-open") === "1");
   const toggleReviews = () =>
@@ -619,10 +627,13 @@ export function BoardView({
           <button className="btn-ghost" onClick={() => setShowContext(true)} title={t("board.contextTitle")}>
             {t("board.context")}
           </button>
+          <button className={`btn-ghost ${showSheet ? "on" : ""}`} onClick={() => setShowSheet((v) => !v)} title={t("sheet.buttonTitle")} aria-pressed={showSheet}>
+            {t("sheet.button")}
+          </button>
           <button className={`btn-ghost ${showReviews ? "on" : ""}`} onClick={toggleReviews} title={t("reviews.buttonTitle")} aria-pressed={showReviews}>
             {t("reviews.button")}
           </button>
-          <ExportMenu board={board} cards={cards} />
+          <ExportMenu board={board} cards={cards} info={info} boards={allBoards} />
           <button className="btn-ghost" onClick={() => setShowGraph(true)} title={t("graph.buttonTitle")}>
             {t("graph.button")}
           </button>
@@ -643,7 +654,17 @@ export function BoardView({
       </header>
 
       <div className="board-body">
-      {laneMode ? (
+      {showSheet ? (
+        <ProjectSheet
+          board={board}
+          boards={allBoards}
+          info={info}
+          life={projectLife(board, allCards, comments, weekly)}
+          onSave={(section, fields) => actions.saveBoardInfo(board.id, section, fields)}
+          onOpenContext={() => setShowContext(true)}
+          onShowReviews={() => !showReviews && toggleReviews()}
+        />
+      ) : laneMode ? (
         <LanesView
           board={board}
           mode={laneMode}
@@ -812,7 +833,9 @@ export function BoardView({
         />
       )}
       {selected.length > 0 && <BulkBar board={board} count={selected.length} actions={bulk} />}
-      {showContext && <BoardContext board={board} onSave={actions.saveBoard} onClose={() => setShowContext(false)} />}
+      {showContext && (
+        <BoardContext board={board} onSave={actions.saveBoard} onClose={() => setShowContext(false)} onOpenSheet={() => setShowSheet(true)} />
+      )}
       {showLabels && <LabelManager board={newCard ? newCardBoard : board} onSave={actions.saveBoard} onClose={() => setShowLabels(false)} />}
       {showGraph && <DependencyGraph board={board} index={index} onOpen={openLinked} onClose={() => setShowGraph(false)} />}
       {showArchive && (

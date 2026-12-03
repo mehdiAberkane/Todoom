@@ -462,6 +462,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
             attachments={data.attachments}
             allBoards={activeBoards}
             history={data.history}
+            info={data.info[board.id]}
           />
         ) : status === "loading" || pending.length > 0 ? (
           <div className="empty-state">

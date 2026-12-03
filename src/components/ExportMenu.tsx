@@ -1,11 +1,14 @@
 import { useState } from "react";
 import type { Board, Card } from "../types";
+import type { BoardInfo } from "../lib/boardInfo";
 import { boardCsv, boardMarkdown, exportFileName } from "../lib/exporter";
 import { backend } from "../lib/backend";
 import { getLang, t } from "../lib/i18n";
 
 /** ⇩ in the board's header: the board as Markdown or CSV, saved as a file or copied. */
-export function ExportMenu({ board, cards }: { board: Board; cards: Card[] }) {
+/** `info`: the board's project sheet, at the end of the detailed export; `boards` name the boards it links to. */
+export function ExportMenu({ board, cards, info, boards = [] }: { board: Board; cards: Card[]; info?: BoardInfo; boards?: Board[] }) {
+  const boardName = (id: string) => boards.find((b) => b.id === id)?.name ?? id;
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const flash = (text: string) => {
@@ -41,7 +44,7 @@ export function ExportMenu({ board, cards }: { board: Board; cards: Card[] }) {
           <button role="menuitem" onClick={() => save("md", boardMarkdown(board, cards))}>
             {t("export.md")}
           </button>
-          <button role="menuitem" onClick={() => save("md", boardMarkdown(board, cards, { details: true }))}>
+          <button role="menuitem" onClick={() => save("md", boardMarkdown(board, cards, { details: true, info, boardName }))}>
             {t("export.mdDetails")}
           </button>
           {/* French spreadsheets split cells on « ; », English ones on « , ». */}

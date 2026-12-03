@@ -1679,6 +1679,15 @@ describe("a board's project sheet (TOD-127)", () => {
     expect(() => store.boardInfo("todoom")).toThrow(/boardId/);
   });
 
+  it("ends the detailed export, as in the app (TOD-129)", () => {
+    store.updateBoardInfo("todoom", "watch", { items: ["Ne pas lancer tauri dev"] });
+    expect(store.exportBoard("todoom", { details: true })).toMatch(/Fiche projet[\s\S]*Ne pas lancer tauri dev/);
+    expect(store.exportBoard("todoom")).not.toMatch(/Fiche projet/);
+    // An unreadable sheet doesn't stop the export.
+    writeFileSync(sheetPath(), "{ abîmé");
+    expect(store.exportBoard("todoom", { details: true })).not.toMatch(/Fiche projet/);
+  });
+
   it("is put back by a snapshot restore", () => {
     expect(isRestorable("boards/b1/info.json")).toBe(true);
     expect(isRestorable("boards/../info.json")).toBe(false);
