@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.24.0
 
 - **Les colonnes gardent l'ordre donné à la main.** Par défaut, une colonne n'est plus triée par priorité : les cartes restent là où tu les as rangées, et les agents prennent la carte du haut, puis celle d'en dessous. P1, P2, P3 groupent et colorent les cartes sans changer leur place. Après la mise à jour, chaque colonne reprend l'ordre où tu l'avais rangée. « Terminé » garde la carte terminée le plus récemment en haut, et le tri par priorité ou par échéance reste au choix, colonne par colonne (↕ en haut de la colonne).
 
