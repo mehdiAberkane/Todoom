@@ -1174,3 +1174,15 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .sheet-row { display: flex; gap: 6px; align-items: center; }
 .sheet-row input, .sheet-row select { flex: 1; min-width: 0; }
 .sheet-field .btn-ghost.small { align-self: flex-start; }
+
+/* Windows high contrast (forced-colors): the system picks every colour, and drops shadows and
+   background fills. What one of those alone showed gets a shape, and what is a colour by nature
+   (a swatch, a theme vignette) keeps it (TOD-141). */
+@media (forced-colors: active) {
+  .card.selected { outline: 3px solid Highlight; outline-offset: 2px; }
+  .card.colored { border-top: 5px solid CanvasText; padding-top: 9px; }
+  .sync .dot { border: 2px solid CanvasText; }
+  .progress { border: 2px solid CanvasText; }
+  .progress-bar { forced-color-adjust: none; background: Highlight; }
+  .swatch, .palette-sample, .palette-sample *, .bg-preview { forced-color-adjust: none; }
+}

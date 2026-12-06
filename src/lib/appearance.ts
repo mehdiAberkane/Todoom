@@ -18,6 +18,7 @@ export const PALETTES: readonly Palette[] = [
   { id: "base", modes: ["dark", "light"] },
   { id: "foret", modes: ["dark", "light"] },
   { id: "verre", modes: ["dark", "light"], glass: true },
+  { id: "contraste", modes: ["dark", "light"] },
 ];
 
 export const DEFAULT_PALETTE = PALETTES[0].id;

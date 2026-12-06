@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Thème Contraste élevé.** Pour lire avec une vue faible ou en plein soleil : noir et blanc purs (en clair comme en sombre), accent jaune vif, texte à 7:1 de contraste au moins (WCAG AAA), bordures de 2 px, contour de focus épais et décalé au clavier. Ni transparence, ni flou, ni ombre, ni animation. Les étiquettes s'affichent en pastilles contourisées avec leur nom, et les priorités gardent leur texte. L'app suit aussi le mode « contraste élevé » de Windows (`forced-colors`) : une carte sélectionnée est entourée d'un trait, la barre de couleur d'une carte devient un filet, et les points de synchronisation sont cerclés. Se choisit dans les réglages, Apparence.
+
 ## v0.24.0
 
 - **Les colonnes gardent l'ordre donné à la main.** Par défaut, une colonne n'est plus triée par priorité : les cartes restent là où tu les as rangées, et les agents prennent la carte du haut, puis celle d'en dessous. P1, P2, P3 groupent et colorent les cartes sans changer leur place. Après la mise à jour, chaque colonne reprend l'ordre où tu l'avais rangée. « Terminé » garde la carte terminée le plus récemment en haut, et le tri par priorité ou par échéance reste au choix, colonne par colonne (↕ en haut de la colonne).
