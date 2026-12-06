@@ -198,7 +198,7 @@ export function CardTile({
     <article
       ref={setNodeRef}
       style={{ ...colorOf(color).style, transform: CSS.Translate.toString(transform), transition }}
-      className={`card ${colorOf(color).className} ${isDragging ? "ghost" : ""} ${unsaved ? "unsaved" : ""} ${selected ? "selected" : ""}`}
+      className={`card ${colorOf(color).className} ${isDragging ? "ghost" : ""} ${unsaved ? "unsaved" : ""} ${selected ? "selected" : ""} ${card.claimedBy ? "claimed" : ""}`}
       aria-selected={selected}
       data-card-id={card.id}
       {...attributes}
