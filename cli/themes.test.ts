@@ -191,7 +191,7 @@ describe("the Papier palette (TOD-139)", () => {
   });
 
   it("draws the notebook lines, the tape and the grain in CSS, and moves nothing", () => {
-    const papier = css.slice(css.indexOf("Papier (TOD-139)"));
+    const papier = css.slice(css.indexOf("Papier (TOD-139)"), css.indexOf("Terminal (TOD-138)"));
     expect(papier).toMatch(/repeating-linear-gradient/);
     expect(papier).toMatch(/\.card\.claimed::before/);
     expect(papier).toMatch(/feTurbulence/);
@@ -199,5 +199,40 @@ describe("the Papier palette (TOD-139)", () => {
     expect(papier).not.toMatch(/@font-face/);
     // The only url() is the inline SVG of the grain: nothing is fetched.
     for (const m of papier.matchAll(/url\(([^)]*)\)/g)) expect(m[1]).toMatch(/^"data:image\/svg\+xml,/);
+  });
+});
+
+describe("the Terminal palette (TOD-138)", () => {
+  const vars = block('[data-palette="terminal"]');
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+
+  it("is dark only", () => {
+    expect(PALETTES.find((p) => p.id === "terminal")?.modes).toEqual(["dark"]);
+    expect(css).not.toContain('[data-palette="terminal"][data-theme="light"]');
+  });
+
+  it("reads at WCAG AA (4.5:1) on every surface", () => {
+    for (const text of TEXTS) {
+      for (const surface of SURFACES) {
+        expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("has text on the accent, and borders at 3:1", () => {
+    expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ["bg", "panel", "column"]) {
+      expect(contrast(vars.border, vars[surface]), `border on ${surface}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("is monospace, square, glowing and scanlined, and moves nothing", () => {
+    const terminal = css.slice(css.indexOf("Terminal (TOD-138)"));
+    expect(vars.font).toMatch(/monospace$/);
+    expect(terminal).toMatch(/border-radius: 0/);
+    expect(terminal).toMatch(/text-shadow/);
+    expect(terminal).toMatch(/repeating-linear-gradient/);
+    expect(terminal).not.toMatch(/animation|@keyframes|transition|@font-face|url\(/);
   });
 });

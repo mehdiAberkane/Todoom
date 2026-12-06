@@ -22,6 +22,7 @@ export const PALETTES: readonly Palette[] = [
   { id: "neon", modes: ["dark"] },
   { id: "manga", modes: ["dark", "light"] },
   { id: "papier", modes: ["light"] },
+  { id: "terminal", modes: ["dark"] },
 ];
 
 export const DEFAULT_PALETTE = PALETTES[0].id;

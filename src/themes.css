@@ -469,3 +469,53 @@
   box-shadow: 0 1px 1px rgb(var(--shadow-rgb) / 0.2);
   clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%);
 }
+
+/* Terminal (TOD-138): an old phosphor screen, dark only. Black, phosphor green and a little amber, all in the system's
+   monospace font, square corners, a soft glow on the text and faint static scanlines. Nothing blinks or moves
+   (the caret of the fields is the system's own, squared). */
+[data-palette="terminal"] {
+  --bg: #050a05;
+  --sidebar: #070f07;
+  --panel: #0a140a;
+  --column: #0c180c;
+  --card: #0f200f;
+  --card-hover: #143014;
+  --card-border: #1f5a1f;
+  --border: #2f8f2f;
+  --text: #5dff7a;
+  --muted: #4fcf6a;
+  --accent: #5dff7a;
+  --accent-2: #ffb000;
+  --accent-soft: color-mix(in srgb, #5dff7a 14%, transparent);
+  --on-accent: #031003;
+  --ok: #5dff7a;
+  --scrollbar: #1f5a1f;
+  --accent-text: #8dffa0;
+  --danger-text: #ff7a6a;
+  --warn-text: #ffc24d;
+  --ok-text: #8dffa0;
+  --blocked-text: #ff8ab0;
+  --merged: #c8a0ff;
+  --info: #6fd0ff;
+  --tip-bg: #000000;
+  --backdrop: rgba(0, 5, 0, 0.75);
+  --shadow-rgb: 0 0 0;
+  --card-shadow: none;
+  --radius: 0;
+  --font: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --font-mono: var(--font);
+}
+
+/* Square corners everywhere (a rule of its own: the radius variable does not reach what has a fixed radius). */
+:root[data-palette="terminal"] * { border-radius: 0; }
+:root[data-palette="terminal"] body { text-shadow: 0 0 5px rgb(93 255 122 / 0.35); }
+:root[data-palette="terminal"] :is(.card-label, .btn-primary, .card-priority) { text-shadow: none; }
+:root[data-palette="terminal"] .column-title::before { content: "> "; color: var(--accent-2); }
+:root[data-palette="terminal"] :is(input, textarea) { caret-color: var(--accent); caret-shape: block; }
+:root[data-palette="terminal"] .card:hover { border-color: var(--accent); }
+
+/* Scanlines: one dark line in three, very faint, above the page but never in the way of the pointer. */
+:root[data-palette="terminal"] body::after {
+  content: ""; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.12) 2px 3px);
+}
