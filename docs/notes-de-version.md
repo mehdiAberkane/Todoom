@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Thème Forêt : les menus se lisent.** Le menu « Ordre des cartes » d'une colonne (et « ⋯ », Exporter) avait la couleur des cartes qu'il recouvre et s'y confondait. Il a maintenant un fond plus sombre, presque noir en mode sombre et gris pierre en mode clair, avec un texte plus contrasté.
+
 ## v0.27.0
 
 - **Version Linux.** Todoom s'installe aussi sous Linux (Ubuntu 22.04 et plus récent) : un `.AppImage` qui se met à jour depuis le bouton de l'application, et un `.deb`. Le dossier Google Drive est cherché dans `~/GoogleDrive`, `~/Google Drive` et `~/Insync/<compte>/Google Drive` (Insync, rclone) ; sinon on le choisit au premier lancement. Le détail est dans le README.
