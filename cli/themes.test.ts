@@ -313,3 +313,35 @@ describe("the Océan palette (TOD-136)", () => {
     for (const m of ocean.matchAll(/url\(([^)]*)\)/g)) expect(m[1]).toMatch(/^"data:image\/svg\+xml,/);
   });
 });
+
+describe("the Forêt palette (TOD-135)", () => {
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+  const modes = [
+    ["dark", '[data-palette="foret"]'],
+    ["light", '[data-palette="foret"][data-theme="light"]'],
+  ] as const;
+
+  for (const [mode, selector] of modes) {
+    const vars = block(selector);
+    it(`reads at WCAG AA (4.5:1) on every surface, ${mode}`, () => {
+      for (const text of TEXTS) {
+        for (const surface of SURFACES) {
+          expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it(`has text on the accent and borders at 3:1, ${mode}`, () => {
+      expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["bg", "panel", "column"]) {
+        expect(contrast(vars.border, vars[surface]), `border on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it("outlines the label pills, so that a green label stays visible on the green columns", () => {
+    const foret = css.slice(css.indexOf("Forêt (TOD-135)"), css.indexOf("Contraste élevé"));
+    expect(foret).toMatch(/\.card-label \{[^}]*border: 1px solid/);
+  });
+});
