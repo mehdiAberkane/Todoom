@@ -1,6 +1,6 @@
 # 💀 Todoom
 
-Gestionnaire de tickets façon kanban, pour Windows et macOS (Tauri 2 + React).
+Gestionnaire de tickets façon kanban, pour Windows, macOS et Linux (Tauri 2 + React).
 Les données sont des petits fichiers JSON dans un dossier Google Drive synchronisé,
 ce qui permet de retrouver ses tableaux sur tous ses PC.
 
@@ -10,10 +10,28 @@ ce qui permet de retrouver ses tableaux sur tous ses PC.
 npm install
 npm run tauri dev      # l'app de bureau (nécessite Rust)
 npm run dev            # l'interface seule dans le navigateur, données en localStorage
-npm run tauri build    # installeur (.msi/.exe sur Windows, .dmg/.app sur macOS)
+npm run tauri build    # installeur (.msi/.exe sur Windows, .dmg/.app sur macOS, .AppImage/.deb sur Linux)
 ```
 
-L'installeur macOS doit être construit sur un Mac.
+L'installeur macOS doit être construit sur un Mac, celui de Linux sur Linux (la release
+le fait). Sur Linux il faut les bibliothèques de Tauri (Debian/Ubuntu) :
+`sudo apt install libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf`.
+
+## Installer sur Linux
+
+La Release GitHub joint un `.AppImage` et un `.deb` (Ubuntu 22.04 et plus récent).
+- **AppImage** : `chmod +x Todoom_x.y.z_amd64.AppImage`, puis le lancer. C'est lui que la mise
+  à jour automatique remplace : garde-le dans un dossier où tu peux écrire.
+- **.deb** : `sudo apt install ./Todoom_x.y.z_amd64.deb`. Les mises à jour passent alors par
+  un nouveau `.deb`.
+
+Il n'y a pas de client Google Drive officiel sous Linux : Todoom cherche le dossier dans
+`~/GoogleDrive`, `~/Google Drive`, `~/google-drive`, `~/gdrive` et `~/Insync/<compte>/Google Drive`,
+sinon tu le choisis au premier lancement. Pour qu'il soit synchronisé :
+- **Insync** (payant) ou **rclone** (`rclone mount` ou `rclone bisync`, gratuit) : un vrai dossier
+  local, suivi par l'application ;
+- **Comptes en ligne de GNOME** : le Drive est monté dans `gvfs` (`/run/user/…/gvfs`), un point de
+  montage que Todoom ne peut pas surveiller : préfère rclone.
 
 ## Stockage
 
@@ -65,7 +83,7 @@ outils MCP. Installation et détail : [`docs/commande-todoom.md`](docs/commande-
 ## Publier une version
 
 `npm run release` (ou `minor`, `major`, `x.y.z`) monte la version, crée le tag et le
-pousse ; GitHub Actions construit Windows + macOS, signe et publie la Release, que
+pousse ; GitHub Actions construit Windows + macOS + Linux, signe et publie la Release, que
 Todoom propose d'installer. La clé de signature, sa sauvegarde et son remplacement :
 [`docs/cle-de-signature.md`](docs/cle-de-signature.md).
 Les installeurs ne sont pas signés par Windows ni Apple : alerte à la première installation

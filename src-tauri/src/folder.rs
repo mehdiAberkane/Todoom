@@ -261,15 +261,66 @@ pub(crate) fn find_drive_folder() -> Option<String> {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.extend(linux_drive_candidates(Path::new(&home)));
+    }
+
     candidates
         .into_iter()
         .find(|p| p.is_dir())
         .map(|p| p.join("Todoom").to_string_lossy().into_owned())
 }
 
+/// Where a Drive folder usually is on Linux. Google ships no Drive app for it: the folder
+/// comes from a tool of the user's (rclone mounted by hand, Insync...), so these are only
+/// the usual places; otherwise the folder is chosen with « Parcourir… ». The Online Accounts
+/// of GNOME mount Drive under gvfs, a path no program can watch: not listed.
+#[cfg(any(target_os = "linux", test))]
+fn linux_drive_candidates(home: &Path) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = ["GoogleDrive", "Google Drive", "google-drive", "gdrive"]
+        .iter()
+        .map(|name| home.join(name))
+        .collect();
+    // Insync keeps one folder per account: ~/Insync/<account>/Google Drive.
+    if let Ok(accounts) = fs::read_dir(home.join("Insync")) {
+        let mut accounts: Vec<PathBuf> = accounts.flatten().map(|e| e.path()).collect();
+        accounts.sort();
+        for account in accounts {
+            for name in ["Google Drive", "My Drive", "Mon Drive"] {
+                candidates.push(account.join(name));
+            }
+        }
+    }
+    candidates
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drive_folders_looked_for_on_linux() {
+        let home = std::env::temp_dir().join(format!("todoom-home-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(home.join("Insync/b@x.org/Google Drive")).unwrap();
+        fs::create_dir_all(home.join("Insync/a@x.org/Mon Drive")).unwrap();
+        let found = linux_drive_candidates(&home);
+        // The plain folders come first, then each Insync account in order.
+        assert_eq!(found[0], home.join("GoogleDrive"));
+        assert!(found.contains(&home.join("gdrive")));
+        let accounts: Vec<&PathBuf> = found
+            .iter()
+            .filter(|p| p.starts_with(home.join("Insync")))
+            .collect();
+        assert_eq!(accounts[0], &home.join("Insync/a@x.org/Google Drive"));
+        assert!(found.contains(&home.join("Insync/b@x.org/Google Drive")));
+        // Nothing there, nothing from Insync: only the plain places.
+        let bare = home.join("bare");
+        fs::create_dir_all(&bare).unwrap();
+        assert_eq!(linux_drive_candidates(&bare).len(), 4);
+        let _ = fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn the_data_folder_is_one_the_user_chose() {

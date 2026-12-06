@@ -1,5 +1,5 @@
 # Checks every push to main and every pull request: build, lint, tests with
-# coverage (interface, Rust on Windows and macOS, agent), Clippy, formatting,
+# coverage (interface, Rust on Windows, macOS and Linux, agent), Clippy, formatting,
 # the dependency audits and an audit of the workflows themselves. The release
 # workflow runs it too and only publishes when it passes.
 # Actions are pinned to a commit SHA like in release.yml; Dependabot updates them.
@@ -104,6 +104,48 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri -> target
+
+      # Tauri embeds the built interface: build it first.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: src-tauri
+        # --lib and tests/ (which window may call which command).
+        run: cargo test
+
+  # The Linux build ships too (TOD-143): Clippy and the Rust tests run there as
+  # well, since file paths and the watcher differ. 22.04, like the release build:
+  # an AppImage made on an older system runs on more distributions.
+  rust-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+
+      # The system libraries Tauri needs on Linux (the webview, the tray icon, SVG).
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       # Tauri embeds the built interface: build it first.
       - run: npm ci --ignore-scripts

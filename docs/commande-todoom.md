@@ -31,6 +31,9 @@ le déclare comme commande `todoom` (`npm link`). Sans l'installer, on peut auss
 lancer `node dist-cli/todoom.mjs …`. Après une mise à jour du dépôt, relancer
 `npm run cli:install`.
 
+Sous Linux, c'est la même chose (Node 22 suffit). Le dossier de données est celui du
+Drive synchronisé par Insync ou rclone (voir « Installer sur Linux » du README).
+
 Le dossier de données est celui choisi dans l'application. On peut en indiquer un
 autre avec `--dir <dossier>` ou la variable `TODOOM_DIR`.
 
