@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.26.0
 
 - **Mode balayage.** Un bouton « ▶ Mode balayage » dans la barre latérale (et la palette de commandes) fait passer l'application d'un tableau à l'autre toutes les minutes, dans l'ordre de la liste, en sautant les tableaux sans carte : pratique pour un écran qui montre tous les tableaux à tour de rôle. Le balayage attend quand tu écris, qu'une fenêtre est ouverte, qu'une carte est glissée ou qu'une page (réglages, calendrier…) est affichée, puis reprend. Il est toujours coupé au lancement de l'application. Le changement de tableau ne relit rien sur Drive : pas de coût en performance.
 
