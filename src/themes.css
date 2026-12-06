@@ -519,3 +519,77 @@
   content: ""; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
   background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.12) 2px 3px);
 }
+
+/* Sakura (TOD-137): cherry blossom. The light mode is soft pink and white with a raspberry accent; the dark mode is a
+   hanami night, plum with amber lanterns. A few petals are drawn in the bottom right corner, from an inline SVG:
+   nothing is fetched and nothing falls (the optional slow fall of the ticket is left out). */
+[data-palette="sakura"] {
+  --bg: #1c0f1f;
+  --sidebar: #231226;
+  --panel: #291630;
+  --column: #2e1a36;
+  --card: #3a2244;
+  --card-hover: #46294f;
+  --card-border: #54345e;
+  --border: #8a5a98;
+  --text: #fbeaf1;
+  --muted: #cfb0c0;
+  --accent: #ff8fb8;
+  --accent-2: #ffbf5e;
+  --accent-soft: color-mix(in srgb, #ff8fb8 16%, transparent);
+  --on-accent: #2a0f1c;
+  --ok: #7ee8a4;
+  --scrollbar: #54345e;
+  --accent-text: #ffb3cf;
+  --danger-text: #ff9aa8;
+  --warn-text: #ffc27a;
+  --ok-text: #8ff0b0;
+  --blocked-text: #ff9ccf;
+  --merged: #d2b3ff;
+  --info: #86c8ff;
+  --tip-bg: #0e060f;
+  --backdrop: rgba(10, 3, 12, 0.7);
+  --shadow-rgb: 6 0 8;
+  --radius: 12px;
+  /* The lanterns: amber glows in the top right corner. */
+  --bg-pattern: radial-gradient(circle at 93% 6%, rgb(255 191 94 / 0.18), transparent 9%), radial-gradient(circle at 84% 3%, rgb(255 191 94 / 0.12), transparent 7%);
+  --petals-opacity: 0.4;
+}
+[data-palette="sakura"][data-theme="light"] {
+  --bg: #fff5f7;
+  --sidebar: #fde8ee;
+  --panel: #fffafb;
+  --column: #fdeef2;
+  --card: #ffffff;
+  --card-hover: #fff0f4;
+  --card-border: #f3c6d3;
+  --border: #b8607a;
+  --text: #3a1f2b;
+  --muted: #75485a;
+  --accent: #b0125a;
+  --accent-2: #8c2a6b;
+  --accent-soft: color-mix(in srgb, #b0125a 10%, transparent);
+  --on-accent: #ffffff;
+  --ok: #17693a;
+  --scrollbar: #e8b4c4;
+  --accent-text: #9c0f50;
+  --danger-text: #b3162d;
+  --warn-text: #8a4300;
+  --ok-text: #17693a;
+  --blocked-text: #8f1d6b;
+  --merged: #5b2bb0;
+  --info: #0b5594;
+  --tip-bg: #3a1f2b;
+  --backdrop: rgba(58, 31, 43, 0.45);
+  --shadow-rgb: 120 40 70;
+  --bg-pattern: none;
+  --petals-opacity: 0.55;
+}
+
+/* The root paints the background, so that the petals (z-index -1) show behind the panels. */
+:root[data-palette="sakura"] body { background-color: transparent; }
+:root[data-palette="sakura"] body::before {
+  content: ""; position: fixed; right: 0; bottom: 0; width: 280px; height: 280px; z-index: -1; pointer-events: none;
+  opacity: var(--petals-opacity);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 280'%3E%3Cg fill='%23f29bb7'%3E%3Cpath transform='translate(210 200) rotate(25)' d='M0-34C24-34 34-6 0 34C-34-6-24-34 0-34Z'/%3E%3Cpath transform='translate(150 240) rotate(-40)' d='M0-24C17-24 24-4 0 24C-24-4-17-24 0-24Z'/%3E%3Cpath transform='translate(245 120) rotate(70)' d='M0-26C18-26 26-4 0 26C-26-4-18-26 0-26Z'/%3E%3Cpath transform='translate(120 170) rotate(150)' d='M0-18C13-18 18-3 0 18C-18-3-13-18 0-18Z'/%3E%3Cpath transform='translate(255 245) rotate(-15)' d='M0-20C14-20 20-3 0 20C-20-3-14-20 0-20Z'/%3E%3Cpath transform='translate(70 255) rotate(110)' d='M0-16C11-16 16-3 0 16C-16-3-11-16 0-16Z'/%3E%3C/g%3E%3C/svg%3E") no-repeat right bottom / contain;
+}
