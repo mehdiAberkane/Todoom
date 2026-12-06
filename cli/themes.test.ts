@@ -268,9 +268,48 @@ describe("the Sakura palette (TOD-137)", () => {
   }
 
   it("draws the petals from an inline SVG, and moves nothing", () => {
-    const sakura = css.slice(css.indexOf("Sakura (TOD-137)"));
+    const sakura = css.slice(css.indexOf("Sakura (TOD-137)"), css.indexOf("Océan (TOD-136)"));
     expect(sakura).toMatch(/body::before/);
     expect(sakura).not.toMatch(/animation|@keyframes|transition|@font-face/);
     for (const m of sakura.matchAll(/url\(([^)]*)\)/g)) expect(m[1]).toMatch(/^"data:image\/svg\+xml,/);
+  });
+});
+
+describe("the Océan palette (TOD-136)", () => {
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+  const modes = [
+    ["dark", '[data-palette="ocean"]'],
+    ["light", '[data-palette="ocean"][data-theme="light"]'],
+  ] as const;
+
+  it("has both modes", () => {
+    expect(PALETTES.find((p) => p.id === "ocean")?.modes).toEqual(["dark", "light"]);
+  });
+
+  for (const [mode, selector] of modes) {
+    const vars = block(selector);
+    it(`reads at WCAG AA (4.5:1) on every surface, ${mode}`, () => {
+      for (const text of TEXTS) {
+        for (const surface of SURFACES) {
+          expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it(`has text on the accent and borders at 3:1, ${mode}`, () => {
+      expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["bg", "panel", "column"]) {
+        expect(contrast(vars.border, vars[surface]), `border on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it("draws the glow and the bubbles in CSS, and moves nothing", () => {
+    const ocean = css.slice(css.indexOf("Océan (TOD-136)"));
+    expect(ocean).toMatch(/ocean-glow/);
+    expect(ocean).toMatch(/body::before/);
+    expect(ocean).not.toMatch(/animation|@keyframes|transition|@font-face/);
+    for (const m of ocean.matchAll(/url\(([^)]*)\)/g)) expect(m[1]).toMatch(/^"data:image\/svg\+xml,/);
   });
 });

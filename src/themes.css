@@ -593,3 +593,82 @@
   opacity: var(--petals-opacity);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 280'%3E%3Cg fill='%23f29bb7'%3E%3Cpath transform='translate(210 200) rotate(25)' d='M0-34C24-34 34-6 0 34C-34-6-24-34 0-34Z'/%3E%3Cpath transform='translate(150 240) rotate(-40)' d='M0-24C17-24 24-4 0 24C-24-4-17-24 0-24Z'/%3E%3Cpath transform='translate(245 120) rotate(70)' d='M0-26C18-26 26-4 0 26C-26-4-18-26 0-26Z'/%3E%3Cpath transform='translate(120 170) rotate(150)' d='M0-18C13-18 18-3 0 18C-18-3-13-18 0-18Z'/%3E%3Cpath transform='translate(255 245) rotate(-15)' d='M0-20C14-20 20-3 0 20C-20-3-14-20 0-20Z'/%3E%3Cpath transform='translate(70 255) rotate(110)' d='M0-16C11-16 16-3 0 16C-16-3-11-16 0-16Z'/%3E%3C/g%3E%3C/svg%3E") no-repeat right bottom / contain;
 }
+
+/* Océan (TOD-136): the deep sea, and in light mode a lagoon. Dark: night blue fading to navy, petrol columns, slate
+   cards and a bioluminescent cyan accent that glows on a hovered card. Light: pale turquoise, white and sand. A few
+   bubbles are drawn in the bottom right corner from an inline SVG: nothing is fetched and nothing rises (the slow
+   rise of the ticket is left out). The columns are solid, so that the contrast stays the one the tests measure. */
+[data-palette="ocean"] {
+  --bg: #04121f;
+  --sidebar: #061b2e;
+  --panel: #082237;
+  --column: #0a2940;
+  --card: #123a56;
+  --card-hover: #19486a;
+  --card-border: #25607f;
+  --border: #3a86ad;
+  --text: #e6f6ff;
+  --muted: #9fc4d9;
+  --accent: #2de2e6;
+  --accent-2: #66c0ff;
+  --accent-soft: color-mix(in srgb, #2de2e6 14%, transparent);
+  --on-accent: #03212b;
+  --ok: #6ff0b0;
+  --scrollbar: #25607f;
+  --accent-text: #7ef0f2;
+  --danger-text: #ff9a9a;
+  --warn-text: #ffc27a;
+  --ok-text: #8ff5be;
+  --blocked-text: #ff9ccf;
+  --merged: #c9b0ff;
+  --info: #8cc8ff;
+  --tip-bg: #020b13;
+  --backdrop: rgba(2, 10, 18, 0.7);
+  --shadow-rgb: 0 6 12;
+  --radius: 10px;
+  --ocean-glow: 0 0 14px rgb(45 226 230 / 0.35);
+  --bubbles-opacity: 0.35;
+  --bg-pattern: linear-gradient(180deg, rgb(1 8 16 / 0.6), transparent 40%, rgb(8 60 100 / 0.35));
+}
+[data-palette="ocean"][data-theme="light"] {
+  --bg: #eaf8f6;
+  --sidebar: #d5f0ee;
+  --panel: #f6fcfb;
+  --column: #e1f4f1;
+  --card: #ffffff;
+  --card-hover: #fbf5e6;
+  --card-border: #b8dcd7;
+  --border: #3f8f8c;
+  --text: #0d2f3a;
+  --muted: #3f6370;
+  --accent: #006670;
+  --accent-2: #0a5aa0;
+  --accent-soft: color-mix(in srgb, #006670 10%, transparent);
+  --on-accent: #ffffff;
+  --ok: #17693a;
+  --scrollbar: #a9d3cf;
+  --accent-text: #005a63;
+  --danger-text: #b3162d;
+  --warn-text: #8a4300;
+  --ok-text: #17693a;
+  --blocked-text: #8f1d6b;
+  --merged: #5b2bb0;
+  --info: #0b5594;
+  --tip-bg: #0d2f3a;
+  --backdrop: rgba(13, 47, 58, 0.45);
+  --shadow-rgb: 10 60 70;
+  --ocean-glow: 0 0 10px rgb(0 102 112 / 0.25);
+  --bubbles-opacity: 0.55;
+  /* The sand of the shore, at the bottom. */
+  --bg-pattern: linear-gradient(180deg, rgb(255 255 255 / 0.6), transparent 35%, rgb(240 226 190 / 0.45));
+}
+
+:root[data-palette="ocean"] .card:hover { box-shadow: var(--ocean-glow), var(--card-shadow); border-color: var(--accent); }
+
+/* The root paints the background, so that the bubbles (z-index -1) show behind the panels. */
+:root[data-palette="ocean"] body { background-color: transparent; }
+:root[data-palette="ocean"] body::before {
+  content: ""; position: fixed; right: 0; bottom: 0; width: 260px; height: 320px; z-index: -1; pointer-events: none;
+  opacity: var(--bubbles-opacity);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 320'%3E%3Cg fill='none' stroke='%2360d6d6' stroke-width='2'%3E%3Ccircle cx='60' cy='290' r='22'/%3E%3Ccircle cx='120' cy='240' r='12'/%3E%3Ccircle cx='40' cy='215' r='9'/%3E%3Ccircle cx='150' cy='170' r='16'/%3E%3Ccircle cx='85' cy='140' r='7'/%3E%3Ccircle cx='190' cy='290' r='10'/%3E%3Ccircle cx='215' cy='105' r='6'/%3E%3C/g%3E%3Cg fill='%2360d6d6' fill-opacity='0.35'%3E%3Ccircle cx='54' cy='283' r='5'/%3E%3Ccircle cx='147' cy='164' r='4'/%3E%3C/g%3E%3C/svg%3E") no-repeat right bottom / contain;
+}
