@@ -340,6 +340,20 @@ describe("the Forêt palette (TOD-135)", () => {
     });
   }
 
+  for (const [mode, selector] of modes) {
+    it(`gives the column menus their own colours, darker than the cards they cover, ${mode} (TOD-148)`, () => {
+      const cards = block(selector);
+      const menu = block(`:root${selector} .sort-options`);
+      for (const text of ["text", "muted", "accent-2"]) {
+        for (const surface of ["card", "card-hover"]) {
+          expect(contrast(menu[text], menu[surface]), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      expect(luminance(menu.card)).toBeLessThan(luminance(cards.card));
+      expect(contrast(menu.border, cards.card), "border against the cards behind").toBeGreaterThanOrEqual(3);
+    });
+  }
+
   it("outlines the label pills, so that a green label stays visible on the green columns", () => {
     const foret = css.slice(css.indexOf("Forêt (TOD-135)"), css.indexOf("Contraste élevé"));
     expect(foret).toMatch(/\.card-label \{[^}]*border: 1px solid/);

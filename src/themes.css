@@ -75,6 +75,27 @@
 :root[data-palette="foret"] .card-label { border: 1px solid rgb(var(--ink) / 0.6); }
 :root[data-palette="foret"] .column { border-radius: 16px; }
 
+/* The menus opened from a column (card order, ⋯), and the export and waiting ones: they took the colour of
+   the cards they cover and melted into them (TOD-148). Their own colours, nearly black and without green. */
+:root[data-palette="foret"] .sort-options {
+  --card: #0a0d0b;
+  --card-hover: #262b27;
+  --text: #f7f5ec;
+  --muted: #c4c6bd;
+  --accent-2: #f2c869;
+  --border: #93a897;
+  color: var(--text);
+}
+/* In light mode, a stone grey darker than the linen cards, with darker ink. */
+:root[data-palette="foret"][data-theme="light"] .sort-options {
+  --card: #e4e1d6;
+  --card-hover: #d6d2c4;
+  --text: #11160f;
+  --muted: #3f463b;
+  --accent-2: #24540f;
+  --border: #4d5647;
+}
+
 /* Verre (TOD-133): frosted glass. On Windows 11 the desktop shows through the
    main window, blurred by the system (Mica, src/lib/glass.ts, data-glass="native");
    elsewhere a soft aurora drawn here stands behind the glass. Only the columns
