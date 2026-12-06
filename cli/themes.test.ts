@@ -124,3 +124,44 @@ describe("the Néon palette (TOD-140)", () => {
     expect(neon).not.toMatch(/url\(/);
   });
 });
+
+describe("the Manga palette (TOD-134)", () => {
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+  const modes = [
+    ["dark", '[data-palette="manga"]'],
+    ["light", '[data-palette="manga"][data-theme="light"]'],
+  ] as const;
+
+  it("has both modes", () => {
+    expect(PALETTES.find((p) => p.id === "manga")?.modes).toEqual(["dark", "light"]);
+  });
+
+  for (const [mode, selector] of modes) {
+    const vars = block(selector);
+    it(`reads at WCAG AA (4.5:1) on every surface, ${mode}`, () => {
+      for (const text of TEXTS) {
+        for (const surface of SURFACES) {
+          expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it(`has text on the accent and ink edges at 3:1, ${mode}`, () => {
+      expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["bg", "panel", "column", "card"]) {
+        expect(contrast(vars.border, vars[surface]), `border on ${surface}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(vars["manga-ink"], vars[surface]), `ink on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it("draws the screentone and the speed lines in CSS, and moves nothing", () => {
+    const manga = css.slice(css.indexOf("Manga (TOD-134)"));
+    expect(manga).toMatch(/radial-gradient/);
+    expect(manga).toMatch(/repeating-linear-gradient/);
+    expect(manga).not.toMatch(/animation|@keyframes|transition/);
+    expect(manga).not.toMatch(/url\(/);
+    expect(manga).not.toMatch(/@font-face/);
+  });
+});
