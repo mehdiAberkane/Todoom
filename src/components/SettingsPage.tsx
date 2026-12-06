@@ -63,6 +63,8 @@ export function SettingsPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dim, setDim] = useState(settings.backgroundDim);
+  // A palette with a single mode (Néon: dark) ignores the light or dark choice.
+  const oneMode = resolvePalette(settings.palette).modes.length < 2;
 
   // The slider fires on every pixel; write the file once it settles.
   useEffect(() => {
@@ -228,6 +230,8 @@ export function SettingsPage({
           <select
             className="settings-select"
             value={settings.theme ?? "dark"}
+            disabled={oneMode}
+            title={oneMode ? t("settings.themeOneMode") : undefined}
             onChange={(e) => onSave({ ...settings, backgroundDim: dim, theme: e.target.value as ThemeChoice })}
           >
             {THEMES.map((th) => (
@@ -237,6 +241,7 @@ export function SettingsPage({
             ))}
           </select>
           {mark("theme")}
+          {oneMode && <span className="muted">{t("settings.themeOneMode")}</span>}
         </div>
         <label className="settings-check">
           <input type="checkbox" checked={!!settings.compact} onChange={(e) => onSave({ ...settings, backgroundDim: dim, compact: e.target.checked })} />
