@@ -13,7 +13,8 @@
   --column: #182e23;
   --card: #2b2c21;
   --card-hover: #35362a;
-  --border: #2e4436;
+  --card-border: #2e4436;
+  --border: #5a8a68;
   --text: #ece8da;
   --muted: #a3ae99;
   --accent: #e0a43a;
@@ -46,28 +47,33 @@
   --column: #dfe8d2;
   --card: #fffdf6;
   --card-hover: #f6f2e4;
-  --border: #c5d1b4;
+  --card-border: #c5d1b4;
+  --border: #5f7d4c;
   --text: #1f2a1c;
   --muted: #56664d;
-  --accent: #2f7d3c;
-  --accent-2: #5f9630;
-  --accent-soft: color-mix(in srgb, #2f7d3c 12%, transparent);
+  --accent: #276b33;
+  --accent-2: #33691a;
+  --accent-soft: color-mix(in srgb, #276b33 12%, transparent);
   --on-accent: #ffffff;
-  --ok: #1f7a3a;
+  --ok: #1b6e34;
   --scrollbar: #c2ceb2;
   --accent-text: #24622f;
   --danger-text: #b3261e;
-  --warn-text: #b45309;
-  --ok-text: #1f7a3a;
-  --blocked-text: #c0331a;
-  --merged: #7c3aed;
-  --info: #2563eb;
+  --warn-text: #9a4505;
+  --ok-text: #1b6e34;
+  --blocked-text: #ad2a14;
+  --merged: #6d28d9;
+  --info: #1d55c8;
   --tip-bg: #ffffff;
   --backdrop: rgba(20, 30, 15, 0.35);
   --shadow-rgb: 30 40 20;
   --card-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.14);
   --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%234d7a3a' fill-opacity='0.04'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
 }
+
+/* Label pills outlined: a green label stays visible on the green columns (the outline is the ink of the mode). */
+:root[data-palette="foret"] .card-label { border: 1px solid rgb(var(--ink) / 0.6); }
+:root[data-palette="foret"] .column { border-radius: 16px; }
 
 /* Verre (TOD-133): frosted glass. On Windows 11 the desktop shows through the
    main window, blurred by the system (Mica, src/lib/glass.ts, data-glass="native");
