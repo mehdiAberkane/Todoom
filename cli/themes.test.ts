@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PALETTES } from "../src/lib/appearance";
+
+const css = readFileSync(join(__dirname, "..", "src", "themes.css"), "utf8");
+
+/** The variables of one block of themes.css, by name. */
+function block(selector: string): Record<string, string> {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `${selector} block`).toBeGreaterThanOrEqual(0);
+  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("\n}", start));
+  return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+const luminance = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe("the palettes of themes.css", () => {
+  it("has a block for every palette but the base one, in both its modes", () => {
+    for (const p of PALETTES.filter((x) => x.id !== "base")) {
+      expect(css).toContain(`[data-palette="${p.id}"] {`);
+      if (p.modes.includes("light")) expect(css).toContain(`[data-palette="${p.id}"][data-theme="light"] {`);
+    }
+  });
+});
+
+describe("the high contrast palette (TOD-141)", () => {
+  const modes = {
+    dark: block('[data-palette="contraste"]'),
+    light: block('[data-palette="contraste"][data-theme="light"]'),
+  };
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover", "accent-soft"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+
+  for (const [mode, vars] of Object.entries(modes)) {
+    it(`reads at WCAG AAA (7:1) on every surface, in ${mode} mode`, () => {
+      for (const text of TEXTS) {
+        for (const surface of SURFACES) {
+          // The accent fills the primary buttons in the light mode (white text on it); it is checked there.
+          if (mode === "light" && (text === "accent" || text === "accent-2") && surface === "accent-soft") continue;
+          expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(7);
+        }
+      }
+    });
+
+    it(`has text on the accent, a border and a focus ring that stand out, in ${mode} mode`, () => {
+      expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(7);
+      expect(contrast(vars["on-accent"], vars["accent-2"])).toBeGreaterThanOrEqual(7);
+      expect(contrast(vars.border, vars.bg)).toBeGreaterThanOrEqual(7);
+      expect(contrast(vars.focus, vars.bg)).toBeGreaterThanOrEqual(7);
+    });
+
+    it(`has no translucent colour, in ${mode} mode`, () => {
+      for (const [name, value] of Object.entries(vars)) {
+        expect(value, name).not.toMatch(/rgba|transparent|color-mix|\/\s*0?\.\d/);
+      }
+    });
+  }
+
+  it("is pure black and white, with a yellow accent in the dark mode", () => {
+    expect(modes.dark.bg).toBe("#000000");
+    expect(modes.dark.text).toBe("#ffffff");
+    expect(modes.light.bg).toBe("#ffffff");
+    expect(modes.light.text).toBe("#000000");
+    expect(modes.dark.accent).toBe("#ffd500");
+  });
+
+  it("switches off animation, blur and shadows, and rings the focus", () => {
+    const rules = css.slice(css.indexOf("The rules the variables can't carry"));
+    expect(rules).toMatch(/animation: none !important/);
+    expect(rules).toMatch(/transition: none !important/);
+    expect(rules).toMatch(/backdrop-filter: none !important/);
+    expect(rules).toMatch(/:focus-visible \{ outline: 4px solid var\(--focus\)/);
+    expect(rules).toMatch(/\* \{ border-width: 2px; \}/);
+  });
+});

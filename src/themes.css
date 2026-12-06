@@ -140,3 +140,109 @@
 :root[data-glass="native"],
 :root[data-glass="native"] body { background: transparent; }
 :root[data-glass="native"] { --bg-pattern: none; }
+
+/* Contraste élevé (TOD-141): pure black and white, a bright yellow accent, WCAG AAA text
+   (7:1, checked by themes.test.ts). Nothing is translucent, blurred, shadowed or animated,
+   and what a colour showed alone is also shown by a shape (borders, rings, text). */
+[data-palette="contraste"] {
+  --bg: #000000;
+  --sidebar: #000000;
+  --panel: #000000;
+  --column: #000000;
+  --card: #000000;
+  --card-hover: #1f1f1f;
+  --border: #ffffff;
+  --text: #ffffff;
+  --muted: #d6d6d6;
+  --accent: #ffd500;
+  --accent-2: #ffe14d;
+  --accent-soft: #332b00;
+  --on-accent: #000000;
+  --ok: #4dff88;
+  --scrollbar: #d6d6d6;
+  --accent-text: #ffe566;
+  --danger-text: #ff9d94;
+  --warn-text: #ffb347;
+  --ok-text: #6dff9c;
+  --blocked-text: #ffa89b;
+  --merged: #d9b8ff;
+  --info: #86c8ff;
+  --tip-bg: #000000;
+  --backdrop: #000000;
+  --shadow-rgb: 0 0 0;
+  --card-shadow: none;
+  --radius: 6px;
+  --card-border: var(--border);
+  --focus: #ffd500;
+}
+
+[data-palette="contraste"][data-theme="light"] {
+  --bg: #ffffff;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --column: #ffffff;
+  --card: #ffffff;
+  --card-hover: #ececec;
+  --border: #000000;
+  --text: #000000;
+  --muted: #2b2b2b;
+  --accent: #5e4a00;
+  --accent-2: #574400;
+  --accent-soft: #fff176;
+  --on-accent: #ffffff;
+  --ok: #004d20;
+  --scrollbar: #2b2b2b;
+  --accent-text: #3d3000;
+  --danger-text: #a00000;
+  --warn-text: #7a3300;
+  --ok-text: #004d20;
+  --blocked-text: #8f0c00;
+  --merged: #5a1fb8;
+  --info: #0a3fbf;
+  --tip-bg: #ffffff;
+  --backdrop: #ffffff;
+  --shadow-rgb: 0 0 0;
+  --card-border: var(--border);
+  --focus: #000000;
+}
+
+/* The rules the variables can't carry, on the page only (the picker's vignettes keep their look). */
+:root[data-palette="contraste"] * { border-width: 2px; }
+:root[data-palette="contraste"] *,
+:root[data-palette="contraste"] *::before,
+:root[data-palette="contraste"] *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; scroll-behavior: auto !important; }
+/* A thick ring, set off from the element: visible on any surface, by its shape and not its colour. */
+:root[data-palette="contraste"] :focus-visible { outline: 4px solid var(--focus); outline-offset: 3px; }
+/* A selected card is ringed, not only tinted. */
+:root[data-palette="contraste"] .card.selected { border-color: var(--text); box-shadow: none; outline: 4px double var(--text); outline-offset: 3px; }
+/* No drop shadow under lifted things (the bars that carry a state stay). */
+:root[data-palette="contraste"] :is(.board-link.dragging, .column.overlay, .card.overlay:not(.stacked), .modal, .zoom-indicator, .link-results, .sort-options, .bulk-bar, .chart-tip, .undo-toast) { box-shadow: none; }
+:root[data-palette="contraste"] .sync-synced .dot { box-shadow: none; }
+/* The sync dot and the progress bar get an outline: a coloured fill alone isn't enough. */
+:root[data-palette="contraste"] .sync .dot { border: 2px solid var(--text); width: 12px; height: 12px; }
+:root[data-palette="contraste"] .progress { border: 2px solid var(--border); height: 12px; }
+/* A background image would show through nothing: panels are solid. */
+:root[data-palette="contraste"] .app { background-image: none !important; }
+:root[data-palette="contraste"] .sidebar { background: var(--sidebar); }
+:root[data-palette="contraste"] .board-head { background: var(--bg); }
+:root[data-palette="contraste"] .column { background: var(--column); }
+:root[data-palette="contraste"] :is(.settings-section, .add-column input) { background: var(--panel); }
+:root[data-palette="contraste"] :is(.local-mark, .local-chip) { border-color: var(--border); }
+/* Tinted chips and banners are solid; the state pill keeps its state's colour on its edge (and its icon and text). */
+:root[data-palette="contraste"] :is(.badge-blocked, .external-banner, .issues-btn, .write-failures, .archived-banner, .local-mark, .local-chip) { background: var(--accent-soft); }
+:root[data-palette="contraste"] :is(.badge-claim, .filter-chip:hover) { background: var(--card-hover); }
+:root[data-palette="contraste"] .state-pill { background: var(--card); border-color: var(--status); }
+:root[data-palette="contraste"] :is(.brand-skull, .empty-skull, .setup-skull) { filter: none; }
+
+/* Text on a colour the user picked (a label, a priority) or on a hard-coded white: the theme's own
+   colours, so it reads at AAA whatever the colour. A label shows its name in a plain outlined pill;
+   a priority keeps its colour on its edge. */
+:root[data-palette="contraste"] .card-label { background: var(--card) !important; color: var(--text); border: 2px solid var(--text); font-size: 11px; }
+:root[data-palette="contraste"] :is(.filter-chip:not(.on), .card-priority) { color: var(--text); }
+:root[data-palette="contraste"] .filter-chip.on { background: var(--text); color: var(--bg); }
+:root[data-palette="contraste"] :is(.btn-danger.armed, .icon-btn.btn-danger.armed, .column.over-limit .column-head .count, .column.collapsed.over-limit .count, .board-link .count.urgent) { color: var(--on-accent); }
+:root[data-palette="contraste"] .due-overdue { color: var(--on-accent) !important; }
+
+/* The theme picker's vignette (and any element with this palette): the columns and cards are as black as the page, so each is outlined. */
+[data-palette="contraste"] :is(.palette-col, .palette-card) { border: 1px solid var(--border); }
+[data-palette="contraste"] .palette-card.accent { border-color: var(--accent); }
