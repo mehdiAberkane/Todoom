@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Mode balayage.** Un bouton « ▶ Mode balayage » dans la barre latérale (et la palette de commandes) fait passer l'application d'un tableau à l'autre toutes les minutes, dans l'ordre de la liste, en sautant les tableaux sans carte : pratique pour un écran qui montre tous les tableaux à tour de rôle. Le balayage attend quand tu écris, qu'une fenêtre est ouverte, qu'une carte est glissée ou qu'une page (réglages, calendrier…) est affichée, puis reprend. Il est toujours coupé au lancement de l'application. Le changement de tableau ne relit rien sur Drive : pas de coût en performance.
+
 ## v0.25.0
 
 - **Thème Contraste élevé.** Pour lire avec une vue faible ou en plein soleil : noir et blanc purs (en clair comme en sombre), accent jaune vif, texte à 7:1 de contraste au moins (WCAG AAA), bordures de 2 px, contour de focus épais et décalé au clavier. Ni transparence, ni flou, ni ombre, ni animation. Les étiquettes s'affichent en pastilles contourisées avec leur nom, et les priorités gardent leur texte. L'app suit aussi le mode « contraste élevé » de Windows (`forced-colors`) : une carte sélectionnée est entourée d'un trait, la barre de couleur d'une carte devient un filet, et les points de synchronisation sont cerclés. Se choisit dans les réglages, Apparence.

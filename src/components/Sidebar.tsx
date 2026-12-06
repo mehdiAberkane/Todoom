@@ -30,6 +30,8 @@ interface Props {
   currentId?: string;
   counts: Record<string, number>;
   onSelect: (id: string) => void;
+  sweeping: boolean;
+  onToggleSweep: () => void;
   onCreate: (name: string, template: string) => void;
   /** A board read from a Trello or GitLab file. */
   onImport: (board: ImportedBoard) => void;
@@ -193,6 +195,15 @@ export function Sidebar(props: Props) {
           </div>
         )}
         <ImportLink onImport={props.onImport} />
+        <button
+          className={`board-link sweep-link ${props.sweeping ? "active" : ""}`}
+          onClick={props.onToggleSweep}
+          disabled={boards.length < 2}
+          aria-pressed={props.sweeping}
+          title={boards.length < 2 ? t("sweep.needTwo") : props.sweeping ? t("sweep.titleOn") : t("sweep.title")}
+        >
+          <span className="board-name">{props.sweeping ? t("sweep.stop") : t("sweep.start")}</span>
+        </button>
       </nav>
 
       <footer className="sidebar-foot">
