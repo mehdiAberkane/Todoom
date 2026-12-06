@@ -85,3 +85,42 @@ describe("the high contrast palette (TOD-141)", () => {
     expect(rules).toMatch(/\* \{ border-width: 2px; \}/);
   });
 });
+
+describe("the Néon palette (TOD-140)", () => {
+  const vars = block('[data-palette="neon"]');
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+
+  it("is dark only", () => {
+    expect(PALETTES.find((p) => p.id === "neon")?.modes).toEqual(["dark"]);
+    expect(css).not.toContain('[data-palette="neon"][data-theme="light"]');
+  });
+
+  it("reads at WCAG AA (4.5:1) on every surface", () => {
+    for (const text of TEXTS) {
+      for (const surface of SURFACES) {
+        expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("has text on the accents, and edges (borders, the columns' pink and cyan) at 3:1", () => {
+    expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(vars["on-accent"], vars["accent-2"])).toBeGreaterThanOrEqual(4.5);
+    for (const edge of ["border", "accent", "accent-2"]) {
+      for (const surface of ["bg", "panel", "column"]) {
+        expect(contrast(vars[edge], vars[surface]), `${edge} on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("draws the sun and the grid in CSS, behind the panels, and moves nothing", () => {
+    const rules = css.slice(css.indexOf("The setting sun"));
+    expect(rules).toMatch(/body::before/);
+    expect(rules).toMatch(/perspective\(/);
+    expect(rules).toMatch(/z-index: -1/);
+    const neon = css.slice(css.indexOf("Néon (TOD-140)"));
+    expect(neon).not.toMatch(/animation|@keyframes|transition/);
+    expect(neon).not.toMatch(/url\(/);
+  });
+});
