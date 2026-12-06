@@ -27,10 +27,10 @@ const contrast = (a: string, b: string) => {
 };
 
 describe("the palettes of themes.css", () => {
-  it("has a block for every palette but the base one, in both its modes", () => {
+  it("has a block for every palette but the base one, for each of its modes", () => {
     for (const p of PALETTES.filter((x) => x.id !== "base")) {
-      expect(css).toContain(`[data-palette="${p.id}"] {`);
-      if (p.modes.includes("light")) expect(css).toContain(`[data-palette="${p.id}"][data-theme="light"] {`);
+      if (p.modes.includes("dark")) expect(css).toContain(`[data-palette="${p.id}"] {`);
+      if (p.modes.includes("light")) expect(css).toContain(`[data-palette="${p.id}"][data-theme="light"]`);
     }
   });
 });
@@ -119,7 +119,7 @@ describe("the Néon palette (TOD-140)", () => {
     expect(rules).toMatch(/body::before/);
     expect(rules).toMatch(/perspective\(/);
     expect(rules).toMatch(/z-index: -1/);
-    const neon = css.slice(css.indexOf("Néon (TOD-140)"));
+    const neon = css.slice(css.indexOf("Néon (TOD-140)"), css.indexOf("Manga (TOD-134)"));
     expect(neon).not.toMatch(/animation|@keyframes|transition/);
     expect(neon).not.toMatch(/url\(/);
   });
@@ -157,11 +157,47 @@ describe("the Manga palette (TOD-134)", () => {
   }
 
   it("draws the screentone and the speed lines in CSS, and moves nothing", () => {
-    const manga = css.slice(css.indexOf("Manga (TOD-134)"));
+    const manga = css.slice(css.indexOf("Manga (TOD-134)"), css.indexOf("Papier (TOD-139)"));
     expect(manga).toMatch(/radial-gradient/);
     expect(manga).toMatch(/repeating-linear-gradient/);
     expect(manga).not.toMatch(/animation|@keyframes|transition/);
     expect(manga).not.toMatch(/url\(/);
     expect(manga).not.toMatch(/@font-face/);
+  });
+});
+
+describe("the Papier palette (TOD-139)", () => {
+  const vars = block('[data-palette="papier"]');
+  const SURFACES = ["bg", "sidebar", "panel", "column", "card", "card-hover"];
+  const TEXTS = ["text", "muted", "accent", "accent-2", "accent-text", "ok", "ok-text", "danger-text", "warn-text", "blocked-text", "merged", "info"];
+
+  it("is light only", () => {
+    expect(PALETTES.find((p) => p.id === "papier")?.modes).toEqual(["light"]);
+  });
+
+  it("reads at WCAG AA (4.5:1) on every surface", () => {
+    for (const text of TEXTS) {
+      for (const surface of SURFACES) {
+        expect(contrast(vars[text], vars[surface]), `${text} ${vars[text]} on ${surface} ${vars[surface]}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("has text on the accent, and borders at 3:1", () => {
+    expect(contrast(vars["on-accent"], vars.accent)).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ["bg", "panel", "column", "card"]) {
+      expect(contrast(vars.border, vars[surface]), `border on ${surface}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("draws the notebook lines, the tape and the grain in CSS, and moves nothing", () => {
+    const papier = css.slice(css.indexOf("Papier (TOD-139)"));
+    expect(papier).toMatch(/repeating-linear-gradient/);
+    expect(papier).toMatch(/\.card\.claimed::before/);
+    expect(papier).toMatch(/feTurbulence/);
+    expect(papier).not.toMatch(/animation|@keyframes|transition/);
+    expect(papier).not.toMatch(/@font-face/);
+    // The only url() is the inline SVG of the grain: nothing is fetched.
+    for (const m of papier.matchAll(/url\(([^)]*)\)/g)) expect(m[1]).toMatch(/^"data:image\/svg\+xml,/);
   });
 });

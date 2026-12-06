@@ -411,3 +411,61 @@
 
 /* The theme picker's vignette only: the other vignettes keep their own look. */
 [data-palette="manga"]:not(:root) .palette-col { border: 2px solid var(--manga-ink); border-radius: 1px 3px 2px 4px; }
+
+/* Papier (TOD-139): a paper desk, light only. Cream paper with a faint grain, notebook columns (ruled lines and a red
+   margin), bristol cards and, on a card someone has taken, a strip of tape. Dark blue ink; the headings use the
+   handwriting fonts the system has (nothing is bundled or fetched). The grain is an inline SVG: no request. */
+[data-palette="papier"][data-theme="light"],
+[data-palette="papier"] {
+  --ink: 0 0 0;
+  --bg: #f3ead3;
+  --sidebar: #ebe0c4;
+  --panel: #faf3e0;
+  --column: #fbf6e6;
+  --card: #fffdf4;
+  --card-hover: #fff8dc;
+  --card-border: #c9bd9c;
+  --border: #8a7c55;
+  --text: #1b2a4a;
+  --muted: #4f5a73;
+  --accent: #1f4fa8;
+  --accent-2: #b3261e;
+  --accent-soft: color-mix(in srgb, #1f4fa8 12%, transparent);
+  --on-accent: #fffdf4;
+  --ok: #1a6b3a;
+  --scrollbar: #b9aa80;
+  --accent-text: #1a479a;
+  --danger-text: #a3201a;
+  --warn-text: #7a4a00;
+  --ok-text: #1a6b3a;
+  --blocked-text: #8a1f5a;
+  --merged: #5a2aa8;
+  --info: #0b5594;
+  --tip-bg: #1b2a4a;
+  --backdrop: rgba(27, 42, 74, 0.45);
+  --shadow-rgb: 60 45 10;
+  --card-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.25), 0 2px 5px rgb(var(--shadow-rgb) / 0.12);
+  --radius: 3px;
+  --font-heading: "Segoe Print", "Bradley Hand", "Chilanka", "Comic Sans MS", "Comic Neue", cursive;
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .22 0 0 0 0 .08 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* The page of a notebook: thin blue lines and a red margin that runs along the cards. */
+:root[data-palette="papier"] .card-list {
+  background:
+    linear-gradient(to right, transparent 5px, rgb(179 38 30 / 0.5) 5px 6.5px, transparent 6.5px),
+    repeating-linear-gradient(to bottom, transparent 0 27px, rgb(31 79 168 / 0.18) 27px 28px);
+}
+:root[data-palette="papier"] .column { border-radius: 4px; }
+:root[data-palette="papier"] .column-title, :root[data-palette="papier"] .board-title { font-weight: 700; }
+
+/* Bristol cards, tilted a hair when hovered; a taken card gets a strip of tape across its top edge. */
+:root[data-palette="papier"] .card { position: relative; }
+:root[data-palette="papier"] .card:hover { transform: rotate(-0.6deg); }
+:root[data-palette="papier"] .card.claimed::before {
+  content: ""; position: absolute; top: -4px; left: 50%; width: 54px; height: 13px; margin-left: -27px;
+  transform: rotate(-3deg); pointer-events: none;
+  background: rgb(233 212 140 / 0.8);
+  box-shadow: 0 1px 1px rgb(var(--shadow-rgb) / 0.2);
+  clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%);
+}
