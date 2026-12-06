@@ -13,6 +13,7 @@ import { useSettingsLayers } from "./lib/settingsLayers";
 import { getLang, setLang, systemLang, t } from "./lib/i18n";
 import { localGet, localSet, toISODate } from "./lib/utils";
 import { Sidebar } from "./components/Sidebar";
+import { SWEEP_MS, SWEEP_RETRY_MS, nextSweepBoard, sweepBusy } from "./lib/sweep";
 import { BoardView } from "./components/BoardView";
 import { Setup } from "./components/Setup";
 import { SettingsPage } from "./components/SettingsPage";
@@ -296,6 +297,27 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     setBoardId(id);
     setPage(null);
   };
+  // Sweep mode (TOD-142): off at each launch, on only when the user asks. One board stays a minute; when the user is
+  // in the middle of something (typing, a window open, a drag) or on a page, the sweep looks again a few seconds later.
+  const [sweeping, setSweeping] = useState(false);
+  const sweepNow = useRef({ ids: [] as string[], counts: {} as Record<string, number>, page: null as unknown });
+  useEffect(() => {
+    if (!sweeping) return;
+    let timer = 0;
+    const arm = (ms: number) => {
+      timer = window.setTimeout(tick, ms);
+    };
+    const tick = () => {
+      const now = sweepNow.current;
+      if (now.page || sweepBusy()) return arm(SWEEP_RETRY_MS);
+      const next = nextSweepBoard(now.ids, now.counts, board?.id);
+      if (next) openBoard(next);
+      else arm(SWEEP_MS);
+    };
+    arm(SWEEP_MS);
+    return () => window.clearTimeout(timer);
+    // The effect starts again on each board shown, by the sweep or by hand: a minute for each.
+  }, [sweeping, board?.id]);
   const { background, backgroundDim } = appSettings;
   useAppearance(appSettings);
   const backgroundStyle = background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined;
@@ -327,6 +349,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     { id: "activity", label: t("palette.activity"), run: () => setPage("activity") },
     { id: "metrics", label: t("palette.metrics"), run: () => openMetrics(board && !page ? board.id : "all") },
     ...activeBoards.map((b) => ({ id: `board:${b.id}`, label: t("palette.goTo", { name: b.name }), hint: b.key, run: () => openBoard(b.id) })),
+    { id: "sweep", label: t(sweeping ? "palette.sweepStop" : "palette.sweepStart"), run: () => setSweeping((on) => !on) },
     { id: "settings", label: t("palette.settings"), run: () => setPage("settings") },
     { id: "help", label: t("palette.help"), hint: "?", run: () => setShowHelp(true) },
   ];
@@ -350,6 +373,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     () => Object.fromEntries(Object.entries(data.cards).map(([id, cards]) => [id, cards.filter((c) => !c.archivedAt && !isAsleep(c, today)).length])),
     [data.cards, today],
   );
+  sweepNow.current = { ids: activeBoards.map((b) => b.id), counts, page };
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 
   return (
@@ -363,6 +387,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         currentId={page ? undefined : board?.id}
         counts={counts}
         onSelect={openBoard}
+        sweeping={sweeping}
+        onToggleSweep={() => setSweeping((on) => !on)}
         onCreate={(name, template) => openBoard(actions.createBoard(name, data.boards, template).id)}
         defaultTemplate={defaultTemplate(appSettings.boardTemplate, activeBoards)}
         onImport={(imported) => openBoard(actions.importBoard(imported, data.boards).id)}
