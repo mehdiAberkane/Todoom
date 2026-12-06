@@ -235,6 +235,7 @@ pub(crate) async fn suggest_data_dir(app: AppHandle) -> Result<Option<String>, S
 /// Looks for a local Google Drive folder and proposes `<Drive>/Todoom`.
 pub(crate) fn find_drive_folder() -> Option<String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(any(windows, target_os = "macos"))]
     let names = ["Mon Drive", "My Drive"];
 
     #[cfg(windows)]
