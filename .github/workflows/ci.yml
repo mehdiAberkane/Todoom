@@ -223,6 +223,12 @@ jobs:
           docker compose up --detach --force-recreate --wait --wait-timeout 90
           curl -sf -u "$auth" -H 'Content-Type: application/json' -H 'X-Todoom: ci' --data '[]' "$url/api/loadAll" | grep -q 'boards/ci/board.json'
           expect "$(docker compose exec -T todoom id -u)" 1000 "utilisateur du conteneur"
+          # The command writes from inside too, and shares the server's snapshots (TOD-169).
+          docker compose exec -T todoom sh -c 'printf "Title,State\nUne carte,Open\n" > /tmp/x.csv && node /app/todoom.mjs import /tmp/x.csv --name Essai'
+          docker compose exec -T todoom node /app/todoom.mjs create Essai "Depuis la commande"
+          docker compose exec -T todoom node /app/todoom.mjs snapshot
+          grep -rq "Depuis la commande" "$RUNNER_TEMP/data/boards"
+          curl -sf -u "$auth" -H 'Content-Type: application/json' -H 'X-Todoom: ci' --data '[]' "$url/api/listSnapshots" | grep -q manual
 
       - name: Container log
         if: failure()

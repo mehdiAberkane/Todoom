@@ -123,6 +123,8 @@ mot de passe : celui de `TODOOM_TOKEN`, avec n'importe quel nom d'utilisateur. L
   perd aucune. Le dossier doit déjà exister et contenir `boards/` (celui de l'application) ; un
   chemin faux est une erreur, pas un dossier vide créé à côté. Les instantanés du conteneur sont
   dans le volume `todoom-state`.
+- **La commande `todoom`** marche aussi dans le conteneur, par exemple
+  `docker compose exec todoom node /app/todoom.mjs boards`.
 - **Sécurité** : publié sur 127.0.0.1 seulement ; conteneur sans privilège, système de fichiers en
   lecture seule, utilisateur non root. Pour y accéder depuis le réseau, garde ce port et mets un
   proxy HTTPS devant, avec son nom public dans `TODOOM_HOSTS`.
