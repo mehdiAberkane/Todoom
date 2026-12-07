@@ -7,6 +7,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Agent Python : plus de carte bloquée.** Une erreur imprévue (ou l'arrêt de l'agent en plein ticket) rend la carte dans « Echec » avec l'explication, au lieu de la laisser prise dans « Agent ». Il lit les cartes sans description, ne s'arrête plus sur un fichier mal encodé, reste affiché « au travail » pendant un long ticket, et lance Claude sans tes réglages personnels ni tes serveurs MCP.
 - **Écritures interrompues et cas limites.** Un déplacement vers un autre tableau coupé en route ne perd plus la carte : relancé, il se termine. La commande `todoom` et le serveur MCP n'écrivent plus un commentaire trop long (il devenait invisible) ni une carte dont l'historique est illisible, un tableau à la corbeille ne gêne plus celui du même nom, et « la prochaine carte » tient compte des dépendances des autres tableaux.
 
 ## v0.28.0
