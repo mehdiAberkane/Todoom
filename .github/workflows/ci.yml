@@ -187,7 +187,7 @@ jobs:
         with:
           fail-on-severity: high
 
-  # The Docker image (TOD-146): built, started with the repository's compose.yaml on
+  # The Docker image (TOD-146): built, started with the repository's compose files on
   # a test folder, then asked for its health, its password and a write. Nothing is
   # published here.
   docker:
@@ -205,6 +205,8 @@ jobs:
           {
             echo "TODOOM_DATA=$RUNNER_TEMP/data"
             echo "TODOOM_TOKEN=ci-only-token-not-a-secret"
+            # The image built here, not the published one, for every compose command below.
+            echo "COMPOSE_FILE=compose.yaml:compose.build.yaml"
           } > .env
           docker compose up --build --detach --wait --wait-timeout 90
 

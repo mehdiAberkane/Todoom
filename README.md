@@ -107,17 +107,26 @@ l'explorateur » et le panneau PR/MR (pas de `gh` ni de `glab`). Les exports se 
 
 ## Todoom dans Docker
 
-La même chose dans un conteneur, sans Node sur la machine. Depuis le dépôt, crée un fichier
-`.env` à côté de `compose.yaml` (il est ignoré par git) :
+La même chose dans un conteneur, sans rien installer ni construire : chaque version publie son
+image sur `ghcr.io/mehdiaberkane/todoom` (pour processeurs x86-64), avec sa provenance signée et
+son SBOM joint à la release. Prends [compose.yaml](compose.yaml) (ou le dépôt) et crée un fichier
+`.env` à côté (il est ignoré par git) :
 
 ```
 TODOOM_DATA=C:/chemin/vers/Mon Drive/Todoom
 TODOOM_TOKEN=<un mot de passe d'au moins 16 caractères>
 ```
 
-puis `docker compose up -d --build`, et ouvre http://localhost:8080. Le navigateur demande un
-mot de passe : celui de `TODOOM_TOKEN`, avec n'importe quel nom d'utilisateur. Le mettre à jour :
-`git pull`, puis la même commande. L'arrêter : `docker compose down`.
+puis `docker compose up -d`, et ouvre http://localhost:8080. Le navigateur demande un
+mot de passe : celui de `TODOOM_TOKEN`, avec n'importe quel nom d'utilisateur. L'arrêter :
+`docker compose down`.
+
+- **Mettre à jour** : `compose.yaml` fixe la version. Prends celui de la nouvelle version
+  (`git pull`), ou change le numéro, puis `docker compose pull` et `docker compose up -d`.
+- **Construire depuis les sources** : depuis le dépôt,
+  `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
+- **Vérifier la provenance** :
+  `gh attestation verify oci://ghcr.io/mehdiaberkane/todoom:<version> --repo mehdiAberkane/Todoom`.
 
 - **Les données** restent dans ton dossier Todoom, monté sur `/data` : recréer le conteneur n'en
   perd aucune. Le dossier doit déjà exister et contenir `boards/` (celui de l'application) ; un

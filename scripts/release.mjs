@@ -55,6 +55,8 @@ edit("package.json", /"version": "[^"]+"/, quoted(next));
 edit("package-lock.json", /("name": "todoom",\s*"version": )"[^"]+"/g, `$1"${next}"`);
 edit("src-tauri/Cargo.toml", /^version = "[^"]+"/m, `version = "${next}"`);
 edit("src-tauri/Cargo.lock", /(name = "todoom"\r?\nversion = )"[^"]+"/, `$1"${next}"`);
+// The Docker image this release publishes (release.yml), which compose.yaml runs.
+edit("compose.yaml", /(image: ghcr\.io\/mehdiaberkane\/todoom:)\S+/, `$1${next}`);
 
 // The notes written for this version take its number: the release publishes them (release.yml).
 const notes = nameNext(readFileSync(NOTES_FILE, "utf8"), next);
@@ -64,7 +66,7 @@ else console.log(`Pas de notes pour cette version (section « Prochaine version 
 console.log(`${conf.version} -> ${next}`);
 const branch = `release/v${next}`;
 git("switch", "-q", "-c", branch);
-git("add", "src-tauri/tauri.conf.json", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", NOTES_FILE);
+git("add", "src-tauri/tauri.conf.json", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "compose.yaml", NOTES_FILE);
 git("commit", "-q", "-m", `Release v${next}`);
 git("push", "-q", "-u", "origin", branch);
 gh("pr", "create", "--base", "main", "--head", branch, "--title", `Release v${next}`, "--body", `Version ${next} : le tag v${next} sera posé sur le commit fusionné.`);

@@ -1,0 +1,6 @@
+# Builds the image from these sources instead of downloading the published one:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  todoom:
+    build: .
+    image: todoom:local
