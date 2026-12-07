@@ -52,7 +52,7 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     pickFolder: async () => null,
     hostname: () => call<string>("hostname"),
     loadAll: (since) => call<Loaded>("loadAll", since ?? null),
-    write: (path, content) => call("write", path, content),
+    write: (path, content, expected) => call("write", path, content, expected ?? null),
     remove: (path) => call("remove", path),
     onChange: async (cb) => {
       const source = deps.events(`/api/events?client=${encodeURIComponent(deps.clientId)}`);

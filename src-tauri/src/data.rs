@@ -710,12 +710,26 @@ pub(crate) fn remove_data(cache: &FileCache, target: &Path) -> Result<(), String
     removed
 }
 
+/// What the file holds, when `expected` is given and its updatedAt is another one
+/// (an agent or another computer wrote it since): the caller merges, then writes again.
+pub(crate) fn changed_since(target: &Path, expected: Option<&str>) -> Option<String> {
+    let expected = expected?;
+    let current = fs::read_to_string(target).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&current).ok()?;
+    let updated_at = value
+        .get("updatedAt")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    (updated_at != expected).then_some(current)
+}
+
 #[tauri::command]
 pub(crate) async fn write_file(
     app: AppHandle,
     path: String,
     content: String,
-) -> Result<(), String> {
+    expected: Option<String>,
+) -> Result<Option<String>, String> {
     let what = format!("écriture de {path}");
     let result = blocking(app, move |app| {
         if content.len() as u64 > MAX_DATA_FILE_BYTES {
@@ -727,8 +741,12 @@ pub(crate) async fn write_file(
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
         let target = prepare_write(&root, &path)?;
+        if let Some(current) = changed_since(&target, expected.as_deref()) {
+            return Ok(Some(current));
+        }
         remember(&state, &root, &target, false);
-        write_data(&state.files, &target, &content)
+        write_data(&state.files, &target, &content)?;
+        Ok(None)
     })
     .await;
     logged(what, result)
@@ -1447,5 +1465,19 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"id":"c1"}"#);
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_since_is_given_back_instead_of_written_over() {
+        let file = std::env::temp_dir().join(format!("todoom-since-{}.json", std::process::id()));
+        fs::write(&file, r#"{"updatedAt":"2"}"#).unwrap();
+        assert_eq!(changed_since(&file, None), None);
+        assert_eq!(changed_since(&file, Some("2")), None);
+        assert_eq!(
+            changed_since(&file, Some("1")).as_deref(),
+            Some(r#"{"updatedAt":"2"}"#)
+        );
+        fs::remove_file(&file).unwrap();
+        assert_eq!(changed_since(&file, Some("1")), None);
     }
 }

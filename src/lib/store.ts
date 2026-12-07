@@ -12,6 +12,7 @@ import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, mapByName } from "./transfer";
 import { nextNumber } from "./shortid";
+import { writeOver } from "./writeOver";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { readAsBase64 } from "./fileData";
 import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
@@ -342,7 +343,8 @@ export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string,
 export const waits = (op: PendingOp, queue: ReadonlyMap<string, PendingOp>) => op.kind === "remove" && !!op.after?.some((p) => queue.has(p));
 
 export type PendingOp =
-  | { kind: "write"; content: string }
+  /** `base`: the file this change was made from (see writeOver.ts). */
+  | { kind: "write"; content: string; base?: string }
   /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
   | { kind: "remove"; after?: string[] }
   /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
@@ -421,6 +423,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const [nextRetry, setNextRetry] = useState<number | null>(null);
   const flushing = useRef(false);
   const flushAgain = useRef(false);
+  /** The change being written now. */
+  const writing = useRef<PendingOp | null>(null);
+  /** A reload asked while writing: done once the queue is through. */
+  const reloadAsked = useRef(false);
   const retryTimer = useRef<number | undefined>(undefined);
   const attempt = useRef(0);
   // Undo (see undo.ts): the user's last actions; changes made in one go (a drag
@@ -436,11 +442,17 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
   const reload = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
-    if (flushing.current) return false;
+    if (flushing.current) {
+      reloadAsked.current = true;
+      return false;
+    }
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
     try {
       const loaded = await backend.loadAll(revision.current);
-      if (flushing.current) return false;
+      if (flushing.current) {
+        reloadAsked.current = true;
+        return false;
+      }
       const { pending } = loaded;
       const prev = dataRef.current;
       const next = afterLoad(prev, loaded, queue.current);
@@ -487,7 +499,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       for (const [path, op] of [...queue.current]) {
         if (waits(op, queue.current)) continue;
         try {
-          if (op.kind === "write") await backend.write(path, op.content);
+          writing.current = op;
+          // Merged with what the disk had: read again to show it.
+          if (op.kind === "write") reloadAsked.current = (await writeOver(backend, path, op.content, op.base)) || reloadAsked.current;
           else if (op.kind === "remove") await backend.remove(path);
           else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
           // A newer change of the same path queued meanwhile stays for the next round.
@@ -497,6 +511,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         }
       }
     } finally {
+      writing.current = null;
       flushing.current = false;
     }
     setUnsaved([...queue.current.keys()]);
@@ -514,6 +529,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       attempt.current = 0;
       setNextRetry(null);
       setStatus("synced");
+      if (reloadAsked.current) {
+        reloadAsked.current = false;
+        void reloadRef.current();
+      }
     }
   }, [backend]);
 
@@ -522,6 +541,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       if (op.kind === "remove") {
         // Writes inside a removed board are moot.
         for (const p of [...queue.current.keys()]) if (p.startsWith(path + "/")) queue.current.delete(p);
+      }
+      const waiting = queue.current.get(path);
+      if (op.kind === "write" && waiting?.kind === "write") {
+        // Still to be written: the disk is where it was. Being written now: the disk will have it.
+        op = { ...op, base: waiting === writing.current ? waiting.content : waiting.base };
       }
       queue.current.set(path, op);
       setUnsaved([...queue.current.keys()]);
@@ -568,8 +592,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     return () => clearInterval(timer);
   }, [backend]);
 
+  /** `before`: the file's content the change was made from, when it was made from one. */
   const writeJson = useCallback(
-    (path: string, value: unknown) => enqueue(path, { kind: "write", content: JSON.stringify(value, null, 2) }),
+    (path: string, value: unknown, before?: unknown) =>
+      enqueue(path, { kind: "write", content: JSON.stringify(value, null, 2), base: before === undefined ? undefined : JSON.stringify(before) }),
     [enqueue],
   );
   const removePath = useCallback((path: string, after?: string[]) => enqueue(path, { kind: "remove", after }), [enqueue]);
@@ -649,7 +675,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const next = exists ? list.map((c) => (c.id === saved.id ? saved : c)) : [...list, saved];
         return { ...d, cards: { ...d.cards, [saved.boardId]: next } };
       });
-      writeJson(cardPath(saved), saved);
+      writeJson(cardPath(saved), saved, prev);
     };
 
     const deleteCard = (card: Card) => {
@@ -776,7 +802,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const add = (d: Data): Data => ({ ...d, info: { ...d.info, [boardId]: next } });
       dataRef.current = add(dataRef.current);
       setData(add);
-      writeJson(infoPath(boardId), next);
+      writeJson(infoPath(boardId), next, before.updatedAt ? before : undefined);
     };
 
     const saveBoard = (board: Board) => {
@@ -784,7 +810,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const saved = { ...board, updatedAt: nextUpdatedAt(board.updatedAt) };
       if (before) track({ kind: "board", id: saved.id, before, after: saved });
       setData((d) => ({ ...d, boards: sortBoards(d.boards.map((b) => (b.id === saved.id ? saved : b))) }));
-      writeJson(boardPath(saved.id), saved);
+      writeJson(boardPath(saved.id), saved, before);
     };
 
     return {

@@ -117,7 +117,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     getDataDir: { run: () => root },
     hostname: { run: () => o.name ?? defaultName() },
     loadAll: { run: ([since]) => loader.load(optional(since)) },
-    write: { run: ([path, content]) => changed(files.writeData(root, str(path), str(content))), changes: true },
+    write: { run: ([path, content, expected]) => changed(files.writeData(root, str(path), str(content), optional(expected))), changes: true },
     remove: { run: ([path]) => changed(files.removeData(root, str(path))), changes: true },
     writeAttachment: { run: ([path, data]) => files.writeAttachment(root, str(path), str(data)), changes: true },
     readAttachment: { run: ([path]) => files.readAttachment(root, str(path)) },
