@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType, Presence } from "../types";
 import { nextUpdatedAt, now, reorder, uid, validDue } from "./utils";
+import { cardFileId, isBoardFile, isNewerFile } from "./conflicts";
 import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
@@ -42,12 +43,23 @@ export interface Data {
   attachments: Record<string, Attachment[]>;
   /** Each board's project sheet (TOD-127), by board id; none for a board without one. */
   info: Record<string, BoardInfo>;
+  /** Cards Drive left several files of (TOD-151). */
+  conflicts: CardConflict[];
+}
+
+export interface CardConflict {
+  /** « boards/<b>/cards/<id>.json », which must hold the newest version. */
+  main: string;
+  /** That version, when a copy holds it; null when `main` already does. */
+  content: string | null;
+  /** The other files, to put away once `main` is right. */
+  copies: string[];
 }
 
 export type SyncStatus = "loading" | "synced" | "saving" | "error";
 
 export const DEFAULT_SETTINGS: AppSettings = { background: null, backgroundDim: 0.45, language: null, updatedAt: "" };
-const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {}, info: {} };
+const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {}, info: {}, conflicts: [] };
 const SETTINGS_PATH = "settings.json";
 // Safety net only: the folder watcher reports other machines' changes as they happen.
 const POLL_MS = 120_000;
@@ -138,6 +150,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
   const boardPending = new Set(pending.filter((p) => /^boards\/[^/]+\/board\.json$/.test(p)).map((p) => p.split("/")[1]));
   const boards = new Map<string, Board>();
   const cards = new Map<string, { card: Card; path: string }>();
+  const filesOfCard = new Map<string, { name: string; path: string; content: string; updatedAt: string }[]>();
   const presence: Presence[] = [];
   const issues: FileIssue[] = [];
   // Too big to be read (see MAX_DATA_FILE_BYTES): listed as ignored, never overwritten.
@@ -224,14 +237,38 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       const s = { ...DEFAULT_SETTINGS, ...raw } as AppSettings;
       if (s.updatedAt > settings.updatedAt) settings = s;
     } else if (kind === "board") {
+      // Only board.json and its conflict copies, in the folder of that very board.
+      if (!isBoardFile(parts[2]) || raw.id !== parts[1]) {
+        issues.push({ path: file.path, reason: { code: "bad_field", field: "id" } });
+        continue;
+      }
       const board = normalizeBoard(raw);
       const prev = boards.get(board.id);
       if (!prev || board.updatedAt > prev.updatedAt) boards.set(board.id, board);
     } else {
+      // A card is a file named after it, in its own board's folder (TOD-151).
+      const wrong = cardFileId(parts[3]) !== raw.id ? "id" : typeof raw.boardId === "string" && raw.boardId !== parts[1] ? "boardId" : null;
+      if (wrong) {
+        issues.push({ path: file.path, reason: { code: "bad_field", field: wrong } });
+        continue;
+      }
       const card = normalizeCard(raw, parts[1]);
+      const where = `${parts[1]}/${card.id}`;
+      const found = { name: parts[3], path: file.path, content: file.content, updatedAt: card.updatedAt };
+      (filesOfCard.get(where) ?? filesOfCard.set(where, []).get(where)!).push(found);
       const prev = cards.get(card.id);
-      if (!prev || card.updatedAt > prev.card.updatedAt) cards.set(card.id, { card, path: file.path });
+      if (!prev || isNewerFile(found, { name: prev.path.split("/")[3], updatedAt: prev.card.updatedAt })) cards.set(card.id, { card, path: file.path });
     }
+  }
+
+  // Where Drive left several files for one card: the app merges and tidies them.
+  const conflicts: CardConflict[] = [];
+  for (const [where, list] of filesOfCard) {
+    const [boardId, cardId] = where.split("/");
+    const main = `boards/${boardId}/cards/${cardId}.json`;
+    const winner = list.reduce((a, b) => (isNewerFile(b, a) ? b : a));
+    const copies = list.filter((f) => f.path !== main).map((f) => f.path);
+    if (copies.length) conflicts.push({ main, content: winner.path === main ? null : winner.content, copies });
   }
 
   const byBoard: Record<string, Card[]> = {};
@@ -259,6 +296,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     agents,
     attachments: groupAttachments([...attachments.values()]),
     info,
+    conflicts,
   };
 }
 
@@ -754,6 +792,23 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         if (!(await reloadRef.current())) return null;
         const d = dataRef.current;
         return { boards: d.boards, cards: d.cards };
+      },
+
+      /**
+       * Merges Drive conflict copies (TOD-151): the newest version goes into <id>.json,
+       * the other files are put away in the board's conflicts/ folder, none is lost.
+       * A card with a change still to write waits; a failure is retried at the next load.
+       */
+      async settle(conflicts: CardConflict[]) {
+        for (const c of conflicts) {
+          if (queue.current.has(c.main)) continue;
+          try {
+            if (c.content !== null) await backend.write(c.main, c.content);
+            for (const copy of c.copies) await backend.putAwayConflict(copy);
+          } catch (e) {
+            console.warn("conflict copy", c.main, e);
+          }
+        }
       },
 
       /** Runs changes that aren't the user's (numbering, routines, archiving): they can't be undone. */

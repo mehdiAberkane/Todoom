@@ -12,6 +12,7 @@ import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
 import type { InboxFile } from "../src/lib/inbox";
 import type { SnapshotInfo } from "../src/lib/snapshots";
+import { isConflictCopy } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
 const READING_DIR = "lecture";
@@ -160,12 +161,13 @@ interface Listed {
   size: number;
 }
 
-const isArchiveDir = (rel: string) => {
+/** A board's archive, or the conflict copies put away: not part of a load. */
+const isApartDir = (rel: string) => {
   const p = rel.split("/");
-  return p.length === 3 && p[0] === "boards" && isId(p[1]) && p[2] === "archive";
+  return p.length === 3 && p[0] === "boards" && isId(p[1]) && (p[2] === "archive" || p[2] === "conflicts");
 };
 
-/** The .json files under `dir`: links neither followed nor listed, the archives left out. */
+/** The .json files under `dir`: links neither followed nor listed, the folders kept apart left out. */
 function list(root: string, dir = root, out: Listed[] = []): Listed[] {
   let entries;
   try {
@@ -178,7 +180,7 @@ function list(root: string, dir = root, out: Listed[] = []): Listed[] {
     const path = join(dir, e.name);
     const rel = path.slice(root.length).split(sep).filter(Boolean).join("/");
     if (e.isDirectory()) {
-      if (!isArchiveDir(rel)) list(root, path, out);
+      if (!isApartDir(rel)) list(root, path, out);
     } else if (e.name.endsWith(".json")) {
       try {
         const s = statSync(path);
@@ -281,6 +283,17 @@ export function writeAttachment(root: string, rel: string, base64: string) {
   const tmp = `${target}.part`;
   writeNew(tmp, bytes);
   renameSync(tmp, target);
+}
+
+/** Moves a card's conflict copy into its board's conflicts/ folder, never over a file there (TOD-151). */
+export function putAwayConflict(root: string, rel: string) {
+  if (!isConflictCopy(rel)) throw new Refused(`${rel} n'est pas une copie de conflit`);
+  const [top, board, , name] = rel.split("/");
+  const source = resolve(root, rel);
+  if (sizeOf(source) === null) return; // already gone
+  const target = resolve(root, `${top}/${board}/conflicts/${name.slice(0, -5)} ${Date.now()}.json`);
+  mkdirSync(dirname(target), { recursive: true });
+  renameSync(source, target);
 }
 
 export function hasAttachment(root: string, rel: string): boolean {

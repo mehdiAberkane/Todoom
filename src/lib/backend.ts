@@ -27,6 +27,8 @@ export interface Backend {
   readAttachment(path: string): Promise<string>;
   /** Whether the attached file is there (a restored snapshot brings back only its description). */
   hasAttachment(path: string): Promise<boolean>;
+  /** Moves a card's Drive conflict copy into its board's conflicts/ folder (TOD-151). */
+  putAwayConflict(path: string): Promise<void>;
   /** Shows the attached file in the system's file manager. */
   revealAttachment(path: string): Promise<void>;
   /** Language of the messages the backend itself writes (refusals, errors). */
@@ -80,6 +82,7 @@ const tauriBackend: Backend = {
   writeAttachment: (path, data) => invoke("write_attachment", { path, data }),
   readAttachment: (path) => invoke<string>("read_attachment", { path }),
   hasAttachment: (path) => invoke<boolean>("has_attachment", { path }),
+  putAwayConflict: (path) => invoke("put_away_conflict", { path }),
   revealAttachment: (path) => invoke("reveal_attachment", { path }),
   saveExport: (fileName, content) => invoke<boolean>("save_export", { fileName, content }),
   listReading: () => invoke<string[]>("list_reading"),
@@ -223,6 +226,13 @@ const browserBackend: Backend = {
     return data;
   },
   hasAttachment: async (path) => path in readAttachments(),
+  putAwayConflict: async (path) => {
+    const fs = readFs();
+    if (!(path in fs)) return;
+    fs[`${path.replace("/cards/", "/conflicts/").slice(0, -5)} ${Date.now()}.json`] = fs[path];
+    delete fs[path];
+    writeFs(fs);
+  },
   revealAttachment: async () => {},
   saveExport: downloadExport,
   // Kept apart from the data files: they aren't JSON, a load would report them.

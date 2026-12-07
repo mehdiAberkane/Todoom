@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/types";
 import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
+import { cardFileId, isNewerFile } from "../src/lib/conflicts";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
 import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
@@ -517,6 +518,9 @@ export class Store {
    */
   private scope?: string;
 
+  /** Cards found to share their number with others, by id (TOD-151). */
+  private twins = new Map<string, string[]>();
+
   /** Restricts this Store to one board, given by name: an agent of a project only sees its board. */
   restrictTo(boardName: string): Board {
     const board = byName(this.allBoards(true), boardName, "Tableau");
@@ -552,21 +556,57 @@ export class Store {
   }
 
   cards(board: Board): Card[] {
+    const cards = [...this.cardFiles(board).values()].map((f) => withDefaults(f.raw, board));
+    return inBoardOrder(cards, board);
+  }
+
+  /**
+   * The card files of a board, one per card, by the app's rule (TOD-151): named after
+   * the card (<id>.json, or a Drive conflict copy « <id> (n).json »), the one updated
+   * last winning. `only` reads that card's files alone.
+   */
+  private cardFiles(board: Board, only?: string): Map<string, { name: string; raw: Card }> {
     const dir = join(this.boardDir(board.id), "cards");
-    if (!existsSync(dir)) return [];
-    const cards: Card[] = [];
-    for (const f of readdirSync(dir)) {
-      if (!f.endsWith(".json")) continue;
+    const found = new Map<string, { name: string; raw: Card }>();
+    if (!existsSync(dir)) return found;
+    for (const name of readdirSync(dir)) {
+      const id = cardFileId(name);
+      if (!id || (only !== undefined && id !== only)) continue;
       try {
-        const raw = readJson(this.dir, join(dir, f));
-        // Same for a card and its file name.
-        if (cardProblem(raw) || `${(raw as Card).id}.json` !== f) continue;
-        cards.push(withDefaults(raw as Card, board));
+        const raw = readJson(this.dir, join(dir, name)) as Card;
+        // The id is the file's, and the card is this board's.
+        if (cardProblem(raw) || raw.id !== id || (typeof raw.boardId === "string" && raw.boardId !== board.id)) continue;
+        const prev = found.get(id);
+        if (!prev || isNewerFile({ name, updatedAt: raw.updatedAt }, { name: prev.name, updatedAt: prev.raw.updatedAt })) found.set(id, { name, raw });
       } catch {
         /* unreadable: reported by the app */
       }
     }
-    return inBoardOrder(cards, board);
+    return found;
+  }
+
+  /** The date of the card as it is on disk now ("" without one); undefined when no file holds it. */
+  private stamp(board: Board, id: string): string | undefined {
+    const found = this.cardFiles(board, id).get(id);
+    if (found) return found.raw.updatedAt ?? "";
+    // A file that can't be used is still there: never written over.
+    const main = join(this.boardDir(board.id), "cards", `${id}.json`);
+    return existsSync(main) ? ((readJson(this.dir, main) as Card).updatedAt ?? "") : undefined;
+  }
+
+  /** Puts the conflict copies of a card away, in the board's conflicts/ folder: kept, no longer read. */
+  private putAwayCopies(board: Board, id: string) {
+    const dir = join(this.boardDir(board.id), "cards");
+    if (!existsSync(dir)) return;
+    const copies = readdirSync(dir).filter((n) => cardFileId(n) === id && n !== `${id}.json`);
+    if (!copies.length) return;
+    const away = join(this.boardDir(board.id), "conflicts");
+    mkdirUnder(this.dir, away);
+    for (const name of copies) {
+      const from = join(dir, name);
+      refuseLinks(this.dir, from);
+      renameSync(from, join(away, `${name.slice(0, -5)} ${Date.now()}.json`));
+    }
   }
 
   /** A card by its short id (SOL-42), its id, or a unique start of its id, on any board. */
@@ -575,7 +615,9 @@ export class Store {
     const ref = parseRef(wanted);
     if (ref) {
       const board = (boards ?? this.boards(true)).find((b) => b.key?.toUpperCase() === ref.key);
-      const card = board && this.cards(board).find((c) => c.number === ref.number);
+      // Two cards with one number (two computers at once): the oldest keeps it, as the app decides.
+      const [card, ...twins] = board ? this.cards(board).filter((c) => c.number === ref.number).sort(byAge) : [];
+      if (twins.length) this.twins.set(card.id, twins.map((c) => c.id));
       if (board && card) return { card, board };
       throw new TodoomError(`Carte « ${wanted} » introuvable`);
     }
@@ -584,7 +626,7 @@ export class Store {
     const found: { card: Card; board: Board }[] = [];
     for (const board of boards ?? this.boards(true)) {
       const exact = join(this.boardDir(board.id), "cards", `${id}.json`);
-      if (existsSync(exact)) return { card: this.readCard(board, id), board };
+      if (existsSync(exact) || this.cardFiles(board, id).has(id)) return { card: this.readCard(board, id), board };
       if (id.length >= 4) for (const c of this.cards(board)) if (c.id.startsWith(id)) found.push({ card: c, board });
     }
     if (found.length === 1) return found[0];
@@ -592,6 +634,9 @@ export class Store {
   }
 
   private readCard(board: Board, id: string): Card {
+    const found = this.cardFiles(board, id).get(id);
+    if (found) return withDefaults(found.raw, board);
+    // No usable file: say what is wrong with the main one.
     const raw = readJson(this.dir, join(this.boardDir(board.id), "cards", `${id}.json`));
     const problem = cardProblem(raw) ?? ((raw as Card).id !== id ? { code: "bad_field", field: "id" } : null);
     if (problem) throw new TodoomError(`Fichier de la carte ${id} invalide (${problem.code}${problem.field ? ` : ${problem.field}` : ""})`);
@@ -1412,9 +1457,10 @@ export class Store {
     const path = join(this.boardDir(board.id), "cards", `${card.id}.json`);
     // Read again just before writing: changed since (by the app, or before the lock), the operation starts over.
     this.beforeWrite?.(card);
-    const onDisk = existsSync(path) ? (readJson(this.dir, path) as Card).updatedAt : undefined;
-    if (onDisk !== previous?.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
+    const onDisk = this.stamp(board, card.id);
+    if (onDisk !== (previous ? (previous.updatedAt ?? "") : undefined)) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
     writeAtomic(this.dir, path, saved);
+    this.putAwayCopies(board, card.id);
     this.record(board, previous, saved);
     return saved;
   }
@@ -1592,7 +1638,7 @@ export class Store {
     }
     // Read again just before moving: changed since (by the app), the operation starts over.
     this.beforeWrite?.(card);
-    if ((readJson(this.dir, sourcePath) as Card).updatedAt !== card.updatedAt) {
+    if (this.stamp(source, card.id) !== card.updatedAt) {
       throw new StaleCard(`La carte ${card.id} a changé pendant le déplacement : réessaie.`);
     }
     const done: { from: string; to: string }[] = [];
@@ -1614,6 +1660,7 @@ export class Store {
       }
       throw e;
     }
+    this.putAwayCopies(source, card.id);
     rmSync(sourcePath, { force: true });
     const columnName0 = source.columns.find((c) => c.id === card.columnId)?.name ?? "?";
     this.appendEvents(target, saved, [
@@ -1672,8 +1719,13 @@ export class Store {
       }
     });
     const attachments = this.attachmentsOf(board, card, cold).map((a) => ({ id: a.id, name: a.name, type: a.type, size: a.size }));
+    // Known from the search by number: a card asked by its id isn't worth reading the whole board.
+    const twins = this.twins.get(card.id) ?? [];
     return {
       ...this.view(card, board),
+      ...(twins.length
+        ? { warning: `Numéro ${refOf(board, card) ?? card.number} porté aussi par ${twins.join(", ")} : la plus ancienne le garde, l'application renumérote les autres à son ouverture.` }
+        : {}),
       ...(cold ? { filedAway: true } : {}),
       links,
       comments: this.comments(board, card.id, cold),
@@ -2117,7 +2169,9 @@ export class Store {
     const folders = ["comments", "history", "attachments"].map((kind) => join(this.boardDir(board.id), kind, card.id));
     for (const f of [path, ...folders]) refuseLinks(this.dir, f);
     this.beforeWrite?.(card);
-    if ((readJson(this.dir, path) as Card).updatedAt !== card.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant la suppression : réessaie.`);
+    if (this.stamp(board, card.id) !== card.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant la suppression : réessaie.`);
+    // A copy left behind would bring the card back.
+    this.putAwayCopies(board, card.id);
     // The card last: until then it is still listed, and the command can be run again.
     for (const f of folders) rmSync(f, { recursive: true, force: true });
     rmSync(path, { force: true });
@@ -2680,6 +2734,9 @@ function joinParagraphs(text: string, extra: string): string {
   const head = text.replace(/\s+$/, "");
   return head ? `${head}\n\n${extra.trim()}` : extra.trim();
 }
+
+/** Oldest first, as numbering() in the app orders cards that share a number. */
+const byAge = (a: Card, b: Card) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
 /** Same defaults as the app for fields a script may have left out. */
 function withDefaults(raw: Card, board: Board): Card {

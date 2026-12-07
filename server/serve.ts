@@ -122,6 +122,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     writeAttachment: { run: ([path, data]) => files.writeAttachment(root, str(path), str(data)), changes: true },
     readAttachment: { run: ([path]) => files.readAttachment(root, str(path)) },
     hasAttachment: { run: ([path]) => files.hasAttachment(root, str(path)) },
+    putAwayConflict: { run: ([path]) => files.putAwayConflict(root, str(path)), changes: true },
     listReading: { run: () => files.listReading(root) },
     writeReading: { run: ([name, content]) => files.writeReading(root, str(name), str(content)) },
     removeReading: { run: ([name]) => files.removeReading(root, str(name)) },
