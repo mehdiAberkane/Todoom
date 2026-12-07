@@ -400,6 +400,74 @@ class TrashTest(unittest.TestCase):
         ensure_columns.assert_not_called()
 
 
+class RobustTicketTest(unittest.TestCase):
+    """Whatever a card or a run throws, the card is given back and the loop goes on (TOD-155)."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.board = Path(tmp.name) / "boards" / "b"
+        (self.board / "cards").mkdir(parents=True)
+        # Written by hand: other case and accents than the agent's names.
+        columns = [{"id": "c1", "name": "en cours"}, {"id": "c2", "name": "Agent"},
+                   {"id": "c3", "name": "À vérifier"}, {"id": "c4", "name": "Échec"}]
+        agent.write_json(self.board / "board.json", {"id": "b", "columns": columns})
+        self.path = self.board / "cards" / "x.json"
+        for target, value in (("BOARD_DIR", self.board), ("REPO", Path(tmp.name)), ("SANDBOX", [])):
+            patch = mock.patch.object(agent, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        agent.tick.recovered.clear()
+
+    def card(self, **more):
+        agent.write_json(self.path, {"id": "x", "title": "Sans rien d'autre", "columnId": "c1", **more})
+
+    def test_columns_are_found_whatever_their_case_and_accents(self):
+        cols = agent.ensure_columns(self.board / "board.json")
+        self.assertEqual([cols[n] for n in ("En cours", "Agent", "A verifier", "Echec")], ["c1", "c2", "c3", "c4"])
+
+    def test_a_card_without_description_or_checklist_is_worked_on(self):
+        self.card()
+        proc = mock.Mock(stdout='{"result": "fait"}', returncode=0)
+        with mock.patch.object(agent.subprocess, "run", return_value=proc) as run:
+            self.assertEqual(agent.run_claude(agent.read_json(self.path), "feature/x"), (True, "fait"))
+        cmd, options = run.call_args.args[0], run.call_args.kwargs
+        # The ticket goes by the standard input, without the user's settings or MCP servers.
+        self.assertIn("Sans rien d'autre", options["input"])
+        self.assertNotIn(options["input"], cmd)
+        self.assertIn("--strict-mcp-config", cmd)
+
+    def test_any_error_gives_the_card_back_and_releases_it(self):
+        self.card()
+        with mock.patch.object(agent, "git", return_value=""), \
+             mock.patch.object(agent, "update_base", side_effect=KeyError("surprise")):
+            agent.tick()
+        card = agent.read_json(self.path)
+        self.assertEqual((card["columnId"], card["claimedBy"]), ("c4", None))
+        self.assertIn("KeyError", agent.comments_of(card)[-1]["text"])
+
+    def test_a_card_left_in_agent_by_a_stopped_run_is_given_back_at_start(self):
+        self.card(columnId="c2", claimedBy={**agent.AUTHOR, "at": "x"})
+        with mock.patch.object(agent, "git", return_value=""):
+            agent.tick()
+        card = agent.read_json(self.path)
+        self.assertEqual((card["columnId"], card["claimedBy"]), ("c4", None))
+
+    def test_a_badly_encoded_file_does_not_stop_the_loop(self):
+        self.card()
+        (self.board / "cards" / "y.json").write_bytes(b'{"id": "y", "title": "\xff\xfe"}')
+        (self.board / "cards" / "z.json").write_text("[" * 100000, encoding="utf-8")
+        with mock.patch.object(agent, "process", return_value=True) as process:
+            agent.tick()
+        self.assertEqual(process.call_args.args[1]["id"], "x")
+
+    def test_a_branch_that_git_would_read_as_an_option_is_not_passed_to_it(self):
+        for bad in ("-D", "--delete", "a..b", "feat/*", "", None):
+            self.assertFalse(agent.safe_branch(bad), bad)
+        self.assertTrue(agent.safe_branch("fix/TOD-155-agent"))
+
+
 class ConflictCopyTest(unittest.TestCase):
     def test_the_newest_copy_becomes_the_card_and_the_others_are_put_away(self):
         import tempfile

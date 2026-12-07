@@ -29,8 +29,10 @@ import stat
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -54,6 +56,11 @@ TICKET_TIMEOUT = 45 * 60
 # Optional command that runs Claude elsewhere (container, other account), e.g.
 # ["docker", "run", "--rm", "-v", "{repo}:/work", "-w", "/work", "todoom-agent"].
 SANDBOX = []
+# Claude runs without the user's own settings (their allow rules would widen what a ticket
+# may do) and without any MCP server, unless « claude_user_settings » is true in config.json.
+USER_SETTINGS = False
+# Windows refuses a command line over 32 767 characters.
+MAX_ARGUMENT = 30_000
 
 # Signature of comments and history entries; the history file is <computer>-agent.json.
 HOST = socket.gethostname()
@@ -225,8 +232,11 @@ def read_json(path):
     refuse_links(path)
     if os.path.getsize(path) > MAX_DATA_FILE_BYTES:
         raise OSError(f"{path} : plus de 5 Mo, ignoré")
-    with open(path, encoding="utf-8-sig") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (UnicodeDecodeError, RecursionError) as e:
+        raise json.JSONDecodeError(f"illisible ({type(e).__name__})", "", 0) from e
 
 
 def write_json(path, data):
@@ -254,15 +264,27 @@ def uid():
     return s + os.urandom(3).hex()
 
 
+def column_ids(board):
+    """Name -> id of the board's columns; the agent's own names find theirs whatever the case or accents."""
+    columns = [c for c in board.get("columns", []) if isinstance(c, dict) and "id" in c]
+    names = {str(c.get("name", "")): c["id"] for c in columns}
+    for wanted in (COL_TRIGGER, COL_LOCK, COL_DONE, COL_FAILED):
+        found = next((c["id"] for c in columns if plain_name(str(c.get("name", ""))) == plain_name(wanted)), None)
+        if found is not None:
+            names.pop(wanted, None)  # added back last: the one history names
+            names[wanted] = found
+    return names
+
+
 def ensure_columns(board_path):
-    """Adds the Agent and À valider columns if the board lacks them."""
+    """Adds the Agent, A verifier and Echec columns if the board lacks them."""
     board = read_json(board_path)
-    names = {c["name"]: c["id"] for c in board["columns"]}
+    names = column_ids(board)
     missing = [n for n in (COL_LOCK, COL_DONE, COL_FAILED) if n not in names]
     if missing:
         for name in missing:
             col = {"id": uid(), "name": name}
-            board["columns"].append(col)
+            board.setdefault("columns", []).append(col)
             names[name] = col["id"]
         board["updatedAt"] = next_updated_at(board.get("updatedAt"))
         write_json(board_path, board)
@@ -410,6 +432,11 @@ def settle_conflicts():
         log.info("copie de conflit fusionnée : « %s »", card.get("title"))
 
 
+def safe_branch(name):
+    """A plain branch name: no leading « - » (git would read an option), no pattern, no « .. »."""
+    return isinstance(name, str) and bool(re.fullmatch(r"(?!-)[\w./-]{1,255}", name)) and ".." not in name
+
+
 def mark_merged():
     """Open merge requests whose branch is now in the base branch are marked merged.
 
@@ -422,9 +449,9 @@ def mark_merged():
         except (OSError, json.JSONDecodeError):
             continue
         mr, branch = card.get("mergeRequest"), card.get("branch")
-        if not (isinstance(mr, dict) and mr.get("state") == "open" and branch):
+        if not (isinstance(mr, dict) and mr.get("state") == "open" and safe_branch(branch)):
             continue
-        if not git("branch", "--merged", BASE_BRANCH, "--list", branch, check=False):
+        if not git("branch", "--merged", BASE_BRANCH, "--list", "--", branch, check=False):
             continue
         card["mergeRequest"] = {**mr, "state": "merged"}
         card["updatedAt"] = next_updated_at(card.get("updatedAt"))
@@ -434,12 +461,26 @@ def mark_merged():
         log.info("merge request fusionnée : « %s » (%s)", card.get("title"), branch)
 
 
+def bottom_of(folder, column_id, but):
+    """The order that puts a card at the bottom of a column, as the app gives it."""
+    orders = []
+    for path in folder.glob("*.json"):
+        try:
+            c = read_json(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (isinstance(c, dict) and c.get("columnId") == column_id and c.get("id") != but
+                and not c.get("archivedAt") and isinstance(c.get("order"), (int, float))):
+            orders.append(c["order"])
+    return max(orders) + 1 if orders else 0
+
+
 def move(card_path, card, column, cols):
     """Moves the card to the column named `column` (cols: name -> id) and records it."""
     names = {v: k for k, v in cols.items()}
     before = names.get(card.get("columnId"))
     card["columnId"] = cols[column]
-    card["order"] = time.time()  # lands at the bottom of the column
+    card["order"] = bottom_of(card_path.parent, cols[column], card.get("id"))
     card["updatedAt"] = next_updated_at(card.get("updatedAt"))
     write_json(card_path, card)
     if before != column:
@@ -537,11 +578,31 @@ def guess_branch(card):
     return f"{kind}/{'-'.join(words) or 'ticket'}"
 
 
+def description_of(card):
+    value = card.get("description")
+    return value if isinstance(value, str) else ""
+
+
+def run_with_prompt(prompt, *args, timeout):
+    """Runs « claude -p » with the prompt on its standard input: a ticket can be longer than a command line.
+
+    A sandbox command may not pass the input on (docker run without -i): there the
+    prompt stays an argument while it fits.
+    """
+    as_argument = bool(SANDBOX) and len(prompt) <= MAX_ARGUMENT
+    cmd = claude_cmd("-p", *([prompt] if as_argument else []), *args, *isolation())
+    return subprocess.run(cmd, cwd=REPO, env=claude_env(), capture_output=True, text=True,
+                          encoding="utf-8", timeout=timeout, **({} if as_argument else {"input": prompt}))
+
+
+def isolation():
+    return [] if USER_SETTINGS else ["--strict-mcp-config", "--setting-sources", "project,local"]
+
+
 def suggest_branch(card):
-    prompt = NAME_PROMPT.format(title=card["title"], description=card["description"].strip())
+    prompt = NAME_PROMPT.format(title=card["title"], description=description_of(card).strip())
     try:
-        proc = subprocess.run(claude_cmd("-p", prompt, "--model", "haiku"), cwd=REPO, env=claude_env(),
-                              capture_output=True, text=True, encoding="utf-8", timeout=120)
+        proc = run_with_prompt(prompt, "--model", "haiku", timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return guess_branch(card)
     name = proc.stdout.strip()
@@ -565,7 +626,7 @@ def branch_for(card):
     Anyone who can write the board folder can write a comment: only a name of
     the agent's own form is reused, never develop, a release branch or the base.
     """
-    reports = "\n".join([card["description"], *(c["text"] for c in comments_of(card))])
+    reports = "\n".join([description_of(card), *(c["text"] for c in comments_of(card))])
     earlier = re.findall(r"^Branche : (\S+)", reports, re.MULTILINE)
     if earlier and own_branch_name(earlier[-1], card) and git("branch", "--list", earlier[-1]):
         return earlier[-1]
@@ -698,19 +759,19 @@ def board_context():
 
 
 def run_claude(card, branch):
-    checklist = "\n".join(f"- [{'x' if i['done'] else ' '}] {i['text']}" for i in card["checklist"])
+    items = card.get("checklist") if isinstance(card.get("checklist"), list) else []
+    checklist = "\n".join(f"- [{'x' if i.get('done') else ' '}] {i.get('text', '')}" for i in items if isinstance(i, dict))
     remarks = "\n\n".join(f"Commentaire ({c.get('author', {}).get('host', '?')}, {c.get('createdAt', '')[:16]}) :\n{c['text']}"
                           for c in comments_of(card))
-    details = "\n\n".join(p for p in (card["description"].strip(), checklist, remarks) if p) or "(pas de détail)"
+    details = "\n\n".join(p for p in (description_of(card).strip(), checklist, remarks) if p) or "(pas de détail)"
     prompt = PROMPT.format(project=PROJECT, repo=REPO, branch=branch, title=card["title"],
                            details=details, checks=CHECKS, context=board_context())
-    cmd = claude_cmd("-p", prompt,
-                     "--output-format", "json",
-                     "--permission-mode", "acceptEdits",
-                     "--allowedTools", *allowed_tools(),
-                     "--disallowedTools", *DISALLOWED_TOOLS)
-    proc = subprocess.run(cmd, cwd=REPO, env=claude_env(), capture_output=True, text=True,
-                          encoding="utf-8", timeout=TICKET_TIMEOUT)
+    proc = run_with_prompt(prompt,
+                           "--output-format", "json",
+                           "--permission-mode", "acceptEdits",
+                           "--allowedTools", *allowed_tools(),
+                           "--disallowedTools", *DISALLOWED_TOOLS,
+                           timeout=TICKET_TIMEOUT)
     try:
         out = json.loads(proc.stdout)
         return not out.get("is_error") and proc.returncode == 0, out.get("result", "").strip()
@@ -781,6 +842,96 @@ def process(card_path, card, cols):
     claim_events = set_claim(card, True)
     move(card_path, card, COL_LOCK, cols)
     write_status("working", card)
+    try:
+        with heartbeat(card):
+            work(card_path, card, cols, claim_events)
+    except Exception as e:
+        log.exception("erreur imprévue sur « %s »", title)
+        give_back(card_path, cols, f"Erreur imprévue de l'agent : {type(e).__name__}: {e}")
+    write_status("idle")
+    log.info("En attente du prochain ticket...")
+    return True
+
+
+@contextmanager
+def heartbeat(card):
+    """Keeps the status fresh while a ticket runs: the app shows a silent agent as stopped."""
+    done = threading.Event()
+
+    def beat():
+        while not done.wait(STATUS_EVERY):
+            write_status("working", card, force=True)
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
+def give_back(card_path, cols, why):
+    """A ticket that couldn't be finished: said on the card, which goes to « Echec », released.
+
+    Each step on its own: one that fails must not leave the card taken. A card
+    moved elsewhere meanwhile stays where it was put.
+    """
+    try:
+        card = read_json(card_path)
+        add_comment(card, f"--- Agent (ÉCHEC, {datetime.now():%d/%m %H:%M}) ---\n{why}")
+    except Exception:
+        log.exception("compte rendu non écrit")
+    try:
+        card = read_json(card_path)
+        events = [] if held_by_other(card) else set_claim(card, False)
+        leave(card_path, card, COL_FAILED, cols, events)
+    except Exception:
+        log.exception("carte non rendue : %s", card_path.name)
+    # With a sandbox, no git command here: ticket code may have planted a hook, and the check
+    # that sees it didn't get to run.
+    if SANDBOX:
+        return
+    try:
+        if not git("status", "--porcelain", "--untracked-files=no", check=False):
+            git("switch", BASE_BRANCH, check=False)
+    except Exception:
+        log.exception("retour sur %s impossible", BASE_BRANCH)
+
+
+def leave(card_path, card, column, cols, events):
+    """Moves a finished card out of « Agent »; one that is no longer there is not moved."""
+    if card.get("columnId") == cols[COL_LOCK] and not card.get("archivedAt"):
+        move(card_path, card, column, cols)
+    else:
+        card["updatedAt"] = next_updated_at(card.get("updatedAt"))
+        write_json(card_path, card)
+    if events:
+        record_history(card, events)
+
+
+def recover(cols):
+    """At start, the cards a stopped run of this agent left in « Agent », still taken, are given back."""
+    try:
+        status = read_json(BOARD_DIR / "agents" / f"{WRITER}.json")
+        seen = datetime.fromisoformat(status["heartbeat"].replace("Z", "+00:00"))
+        if status["state"] == "working" and datetime.now(timezone.utc) - seen < timedelta(seconds=3 * STATUS_EVERY):
+            return  # another run of the agent is on a ticket right now
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    for path in (BOARD_DIR / "cards").glob("*.json"):
+        try:
+            card = read_json(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not (isinstance(card, dict) and card.get("id") == path.stem and card.get("columnId") == cols[COL_LOCK]):
+            continue
+        if card.get("claimedBy") and not held_by_other(card) and not card.get("archivedAt"):
+            give_back(path, cols, "L'agent s'est arrêté pendant ce ticket. Sa branche peut contenir un travail partiel.")
+
+
+def work(card_path, card, cols, claim_events):
+    title = card["title"]
     if claim_events:
         record_history(card, claim_events)
     started = time.monotonic()
@@ -841,19 +992,15 @@ def process(card_path, card, cols):
     latest = read_json(card_path)
     dev_events = set_dev(latest, branch if branch and git("branch", "--list", branch, check=False) else None,
                          mr_url if pushed else None)
-    dev_events += set_claim(latest, False)
-    move(card_path, latest, column, cols)
-    if dev_events:
-        record_history(latest, dev_events)
+    if not held_by_other(latest):
+        dev_events += set_claim(latest, False)
+    leave(card_path, latest, column, cols, dev_events)
     minutes, seconds = divmod(int(time.monotonic() - started), 60)
     log.info("=== TICKET TERMINÉ (%s, %d min %02d s) : « %s » -> %s", status, minutes, seconds, title, column)
     if mr_url:
         log.info("    Merge request : %s", mr_url)
     if not ok:
         log.info("    Raison : %s", (summary or "inconnue").splitlines()[0])
-    write_status("idle")
-    log.info("En attente du prochain ticket...")
-    return True
 
 
 STATUS_EVERY = 60
@@ -897,12 +1044,17 @@ def tick(dry_run=False):
     if not dry_run:
         write_status("idle")
     if dry_run:
-        cols = {c["name"]: c["id"] for c in read_json(board_path)["columns"]}
+        cols = column_ids(read_json(board_path))
     else:
         cols = ensure_columns(board_path)
     board = read_json(board_path)
+    if COL_TRIGGER not in cols:
+        return  # no « En cours » column: nothing to take
     if not dry_run:
         settle_conflicts()
+        if BOARD_DIR not in tick.recovered:
+            recover(cols)
+            tick.recovered.add(BOARD_DIR)
     pending = []
     for path in (BOARD_DIR / "cards").glob("*.json"):
         try:
@@ -941,6 +1093,7 @@ def tick(dry_run=False):
 tick.trash_logged = set()
 tick.held_logged = set()
 tick.bad_logged = set()
+tick.recovered = set()
 
 
 PER_BOARD = ("project", "checks", "base_branch", "remote", "tools", "forge")
@@ -988,7 +1141,7 @@ def use(t):
 
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, TARGETS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, USER_SETTINGS, TARGETS
     try:
         cfg = read_json(CONFIG_PATH)
     except FileNotFoundError:
@@ -1001,6 +1154,7 @@ def load_config():
     ENV_KEEP = cfg.get("env_keep", [])
     if not strings(ENV_KEEP):
         sys.exit("« env_keep » doit être une liste de noms de variables, par exemple [\"HTTPS_PROXY\"].")
+    USER_SETTINGS = cfg.get("claude_user_settings", False) is True
     shared = {k: cfg[k] for k in PER_BOARD if k in cfg}
     boards = cfg.get("boards")
     if boards is not None and not (isinstance(boards, list) and boards and all(isinstance(b, dict) for b in boards)):

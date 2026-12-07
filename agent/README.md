@@ -69,6 +69,10 @@ Du plus simple au plus solide :
 
 Quoi qu'il arrive, l'agent ne suit que des identifiants de carte de la forme de ceux de Todoom, égaux au nom de leur fichier (un `../` mènerait hors du dossier), et ne reprend une branche citée dans un commentaire (« Branche : … ») que si elle a la forme des siennes (`feature/…`, `bugfix/…`) : jamais `develop`, une branche de release ou la branche de base. Sous Windows, l'agent SSH et le gestionnaire d'identifiants git restent joignables sans variable d'environnement : seul `sandbox` ou un jeton limité (point 2) les met hors de portée.
 
+Claude est lancé **sans tes réglages personnels** (`--setting-sources project,local` : tes règles d'autorisation élargiraient ce qu'un ticket peut faire) **ni aucun serveur MCP** (`--strict-mcp-config`). Si ta connexion à Claude passe par ces réglages (clé fournie par un script, Bedrock…), mets `"claude_user_settings": true` dans `config.json` pour les reprendre.
+
+Le texte du ticket est donné à Claude par son entrée standard. Avec `sandbox`, il reste en argument tant qu'il tient sur une ligne de commande (30 000 caractères) ; au-delà, ta commande doit transmettre l'entrée (`docker run -i`).
+
 ### Relire la merge request comme du code tiers
 
 Ce que l'agent pousse a été écrit sous la dictée d'un texte que tu n'as peut-être pas écrit toi-même. Relis toute la merge request avant de fusionner, et méfie-toi des changements hors du sujet du ticket : CI, scripts de build, dépendances, fichiers de configuration.
