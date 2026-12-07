@@ -1,5 +1,6 @@
 // `todoom mcp`: the same operations as the command, as MCP tools over stdio.
 
+import { basename } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { claimLabel } from "../src/lib/claim";
 import { INFO_SECTIONS } from "../src/lib/boardInfo";
 import { PALETTES } from "../src/lib/appearance";
 import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
+import { attachable, attachRoots } from "./attachSource";
 
 declare const __TODOOM_VERSION__: string;
 const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
@@ -107,10 +109,11 @@ export function strictInput(tool: string, shape: z.ZodRawShape) {
 }
 
 /** `board`: the only board the tools see (`todoom mcp --board`), for an agent working on one project. */
-export function createServer(dir: string, opts: { board?: string } = {}): McpServer {
+export function createServer(dir: string, opts: { board?: string; attachFrom?: string[] } = {}): McpServer {
   // Changes and comments made through MCP are signed as Claude unless TODOOM_AGENT says otherwise.
   const store = new Store(dir, identity("mcp", process.env.TODOOM_AGENT ?? "Claude"));
   if (opts.board) store.restrictTo(opts.board);
+  const roots = attachRoots(opts.attachFrom);
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
@@ -876,15 +879,16 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
     {
       title: "Attach a file to a card",
       description:
-        "Attaches a file of this computer to a card (10 MB at most), as the app does: a copy goes into the shared Todoom folder, seen by every computer that shares it. Only a file the user wants on the card.",
+        "Attaches a file of this computer to a card (10 MB at most), as the app does: a copy goes into the shared Todoom folder, seen by every computer that shares it. Only a file the user wants on the card. " +
+        "Only files of the folders the server allows (--attach-from, else the folder it was started in), never hidden files or keys.",
       inputSchema: {
         card: z.string().describe("Card short id (SOL-42) or id"),
-        path: z.string().describe("Absolute path of the file on this computer"),
+        path: z.string().describe("Absolute path of the file on this computer, inside an allowed folder"),
         name: z.string().optional().describe("Name shown on the card; the file's own name if left out"),
       },
       annotations: writes,
     },
-    ({ card, path, name }) => run(() => store.attach(card, path, { name })),
+    ({ card, path, name }) => run(() => store.attach(card, attachable(path, roots), { name: name ?? basename(path) })),
   );
 
   server.registerTool(
@@ -992,6 +996,6 @@ export function createServer(dir: string, opts: { board?: string } = {}): McpSer
   return server;
 }
 
-export async function serveMcp(dir: string, board?: string) {
-  await createServer(dir, { board }).connect(new StdioServerTransport());
+export async function serveMcp(dir: string, board?: string, attachFrom?: string[]) {
+  await createServer(dir, { board, attachFrom }).connect(new StdioServerTransport());
 }

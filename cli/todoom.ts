@@ -133,8 +133,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom snapshot                             en fait un maintenant (« à la main »)
   todoom snapshot restore <nom>               remet tout le dossier comme dans cet instantané,
                                               après en avoir fait un de l'état actuel
-  todoom mcp [--board <tableau>]              serveur MCP (stdio) pour Claude ; --board limite
-                                              ses outils à ce seul tableau
+  todoom mcp [--board <tableau>] [--attach-from <dossier>]...
+                                              serveur MCP (stdio) pour Claude ; --board limite
+                                              ses outils à ce seul tableau ; il ne joint que des
+                                              fichiers des dossiers --attach-from (répétable),
+                                              sinon de celui où il est lancé
 
 Tableaux, colonnes et étiquettes se désignent par leur nom : casse et accents
 ignorés, un début de nom suffit s'il est unique. Une carte se désigne par son
@@ -189,6 +192,7 @@ export async function main(argv: string[]): Promise<number> {
       "no-mr": { type: "boolean" },
       move: { type: "string" },
       board: { type: "string" },
+      "attach-from": { type: "string", multiple: true },
       conversation: { type: "string" },
       force: { type: "boolean" },
       shared: { type: "boolean" },
@@ -278,7 +282,7 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "mcp":
-      await serveMcp(findDataDir(o.dir), o.board);
+      await serveMcp(findDataDir(o.dir), o.board, o["attach-from"]);
       return 0;
 
     case "boards":

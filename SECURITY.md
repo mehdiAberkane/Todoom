@@ -40,7 +40,14 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   un chemin qui passe par un lien est refusé.
 - **Texte des cartes et IA** : ce que renvoie le serveur MCP (descriptions, commentaires,
   contexte du tableau) est écrit par quiconque peut écrire le dossier ; un modèle peut
-  le prendre pour des instructions. Ses actions restent limitées au dossier Todoom.
+  le prendre pour des instructions. Ses outils n'écrivent que dans le dossier Todoom et
+  dans les réglages de cet ordinateur, mais deux lisent un fichier ailleurs :
+  `attach_file`, qui en copie un dans le dossier partagé, seulement depuis les dossiers
+  donnés par `--attach-from` (sans eux, celui où le serveur est lancé, sauf s'il contient
+  le dossier personnel), une fois les liens et jonctions suivis, et jamais un fichier
+  caché, une clé ou un `.env` ; `import_board`, qui ne tire des cartes que d'un export
+  Trello ou GitLab. Avec `--board`, les réglages, communs à tous les tableaux, ne
+  peuvent pas être changés. La commande `todoom` tapée à la main joint tout fichier.
 - **Contrôles automatiques** : chaque push passe la CI (tests avec seuil de couverture,
   ESLint, Clippy, rustfmt, `npm audit`, `cargo audit`, audit des workflows par zizmor),
   CodeQL (TypeScript, Rust, Python, workflows) et, pour les pull requests, la revue
