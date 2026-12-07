@@ -10,7 +10,11 @@ import { TodoomError } from "./store";
 /** Folders of keys and credentials, refused wherever they are. */
 const SECRET_FOLDERS = [".ssh", ".aws", ".gnupg"];
 /** Names of keys and environment files, refused even inside an allowed folder. */
-const SECRET_NAME = /^id_|\.(pem|key|pfx|p12|ppk|kdbx|env)$/i;
+const SECRET_EXTENSIONS = [".pem", ".key", ".pfx", ".p12", ".ppk", ".kdbx", ".env"];
+const looksSecret = (name: string) => {
+  const n = name.toLowerCase();
+  return n.startsWith(".") || n.startsWith("id_") || SECRET_EXTENSIONS.some((e) => n.endsWith(e));
+};
 
 /** Every link and junction followed; null for a path that doesn't exist. */
 const real = (path: string) => {
@@ -54,7 +58,7 @@ export function attachable(file: string, roots: string[]): string {
     throw new TodoomError(`Fichier hors des dossiers autorisés (${roots.join(", ")}) : ${file}. ${how}`);
   const secret =
     target.split(sep).some((part) => SECRET_FOLDERS.includes(part.toLowerCase())) ||
-    inside.split(sep).some((part) => part.startsWith(".") || SECRET_NAME.test(part));
+    inside.split(sep).some(looksSecret);
   if (secret) throw new TodoomError(`Fichier caché ou qui ressemble à une clé : le serveur MCP ne le joint pas (${file}).`);
   return target;
 }
