@@ -1,10 +1,11 @@
-# Dependabot keeps three things up to date, each week:
+# Dependabot keeps these up to date, each week:
 # - the GitHub Actions, pinned to a commit SHA (SHA and version comment updated
 #   together). Review what changed in an action before merging: the release
 #   workflow holds the update signing key.
 # - the npm packages (interface, todoom command) and the Rust crates (the app):
 #   minor and patch updates grouped in one pull request per ecosystem, major
-#   versions one by one, since they can break the build.
+#   versions one by one, since they can break the build;
+# - the base image of the Dockerfile.
 # Security updates (a pull request as soon as an advisory concerns a dependency)
 # come on top of this schedule, once enabled in the repository settings
 # (Settings › Code security › Dependabot alerts and security updates).
@@ -44,3 +45,11 @@ updates:
     groups:
       cargo-minor:
         update-types: [minor, patch]
+
+  # The base image of the Dockerfile, pinned by digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

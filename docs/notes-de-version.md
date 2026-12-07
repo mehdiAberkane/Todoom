@@ -7,6 +7,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Todoom dans Docker.** Avec un fichier `.env` (ton dossier de données et un mot de passe), `docker compose up -d --build` lance Todoom dans un conteneur, ouvert sur http://localhost:8080 par ton PC seulement. Le détail est dans le README.
 - **Todoom dans un navigateur (première étape de la version Docker).** La commande `todoom serve` sert la même interface dans un navigateur, sur le même dossier de données que l'application : les changements se voient des deux côtés. Elle n'écoute que sur ton PC ; l'ouvrir au réseau demande un jeton et un proxy HTTPS (voir le README). Sans panneau PR/MR ni capture rapide. L'application Windows et Mac ne change pas.
 - **Thème Forêt : les menus se lisent.** Le menu « Ordre des cartes » d'une colonne (et « ⋯ », Exporter) avait la couleur des cartes qu'il recouvre et s'y confondait. Il a maintenant un fond plus sombre, presque noir en mode sombre et gris pierre en mode clair, avec un texte plus contrasté.
 

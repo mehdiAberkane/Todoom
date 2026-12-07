@@ -1,0 +1,14 @@
+# Only what the build reads is sent to Docker: nothing local (agent/config.json,
+# .env, node_modules, build outputs) can end up in a layer.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.node.json
+!index.html
+!vite.config.ts
+!vite.cli.config.ts
+!public
+!src
+!cli
+!server

@@ -1,0 +1,33 @@
+# Todoom in a browser: http://localhost:8080 (see « Todoom dans Docker » in the
+# README). Put next to this file a .env with:
+#   TODOOM_DATA=<your Todoom data folder>
+#   TODOOM_TOKEN=<the password the browser will ask, 16 characters at least>
+services:
+  todoom:
+    build: .
+    image: todoom:local
+    ports:
+      # This computer only. Not « 8080:8080 », which would open it to the network.
+      - "127.0.0.1:8080:8080"
+    environment:
+      TODOOM_TOKEN: ${TODOOM_TOKEN:?TODOOM_TOKEN manquant (16 caractères au moins), voir le README}
+    volumes:
+      - type: bind
+        source: ${TODOOM_DATA:?TODOOM_DATA manquant (le dossier de données Todoom), voir le README}
+        target: /data
+        bind:
+          # A mistyped path is an error, not a new empty folder.
+          create_host_path: false
+      # Snapshots and this server's settings.
+      - todoom-state:/state
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  todoom-state:

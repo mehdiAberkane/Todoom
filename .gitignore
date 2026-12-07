@@ -25,3 +25,5 @@ dist-ssr
 
 dist-cli
 coverage
+# The token and data folder of compose.yaml
+.env
