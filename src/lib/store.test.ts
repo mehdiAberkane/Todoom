@@ -114,7 +114,7 @@ describe("loading the data folder", () => {
     expect(data.issues[0].reason).toEqual({ code: "bad_field", field: "id" });
   });
 
-  it("takes « __proto__ » or « constructor » in a file as a plain key, without breaking the load", () => {
+  it("ignores « __proto__ » or « constructor » used as an id, without breaking the load (TOD-153)", () => {
     const comment = (cardId: string) => JSON.stringify({ id: "m" + cardId.length, cardId, author: { host: "h" }, text: "t", createdAt: "1" });
     const data = parse(
       files({
@@ -125,7 +125,8 @@ describe("loading the data folder", () => {
       }),
     );
     expect(data.cards.b1.map((c) => c.id)).toEqual(["c1"]);
-    expect(data.comments.constructor).toHaveLength(1);
+    expect(Object.keys(data.comments)).toEqual([]);
+    expect(data.issues.map((i) => i.path)).toContain("boards/b1/comments/constructor/m.json");
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 

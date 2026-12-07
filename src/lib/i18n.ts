@@ -4,6 +4,10 @@
 
 const fr = {
   // Common
+  "crash.title": "Todoom a rencontré une erreur",
+  "crash.file": "Fichier en cause : {path}",
+  "crash.reload": "Recharger",
+  "import.refused": "Import refusé : « {name} » ne respecte pas le format de Todoom.",
   "common.close": "Fermer",
   "common.closeEsc": "Fermer (Échap)",
   "common.retry": "Réessayer",
@@ -969,6 +973,10 @@ export type Key = keyof typeof fr;
 
 const en: Record<Key, string> = {
   // Common
+  "crash.title": "Todoom ran into an error",
+  "crash.file": "File concerned: {path}",
+  "crash.reload": "Reload",
+  "import.refused": "Import refused: « {name} » doesn't fit Todoom's format.",
   "common.close": "Close",
   "common.closeEsc": "Close (Esc)",
   "common.retry": "Retry",

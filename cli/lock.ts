@@ -73,18 +73,21 @@ function deadOwner(content: string): boolean {
   }
 }
 
-/** Takes an abandoned lock away, never one taken by someone else since it was judged. */
-function takeAway(path: string, judged: string) {
+/** Takes an abandoned lock away, never one taken by someone else since it was judged; true when it did. */
+function takeAway(path: string, judged: string): boolean {
   // By renaming it: only one taker can rename a given file.
   const aside = `${path}.${process.pid}.stale`;
+  let taken = false;
   try {
     renameSync(path, aside);
     // Another's new lock, made in between: put back, unless there is one already.
-    if (read(aside) !== judged) linkSync(aside, path);
+    if (read(aside) === judged) taken = true;
+    else linkSync(aside, path);
   } catch {
     /* another taker was first */
   }
   rmSync(aside, { force: true });
+  return taken;
 }
 
 /** Errors meaning « someone else has it right now »: on Windows, a file being deleted answers EPERM. */
@@ -139,7 +142,8 @@ export function acquireLock(dataDir: string, opts: LockOptions): () => void {
     }
     if (age !== null && age > SURELY_ABANDONED_MS) {
       const content = read(path);
-      if (content !== null && deadOwner(content)) takeAway(path, content);
+      // Taken: try again at once, however long judging it took.
+      if (content !== null && deadOwner(content) && takeAway(path, content)) continue;
     }
     if (Date.now() > deadline) throw new LockBusy(`Todoom est occupé par une autre écriture (${path}) : réessaie dans un instant.`);
     sleep(pause);

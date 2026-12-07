@@ -926,6 +926,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           createdAt: at,
           updatedAt: at,
         };
+        if (boardProblem(board)) throw new Error(t("import.refused", { name: board.name }));
         setData((d) => ({ ...d, boards: sortBoards([...d.boards, board]), cards: { ...d.cards, [board.id]: [] } }));
         writeJson(boardPath(board.id), board);
         const inColumn = new Map<string, number>();
@@ -956,6 +957,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
               createdAt: at,
               updatedAt: at,
             };
+            if (cardProblem(card)) return;
             saveCard(card);
             const comments: CardComment[] = c.comments.map((m) => ({
               id: uid(),

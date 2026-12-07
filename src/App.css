@@ -1187,3 +1187,24 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
   .progress-bar { forced-color-adjust: none; background: Highlight; }
   .swatch, .palette-sample, .palette-sample *, .bg-preview { forced-color-adjust: none; }
 }
+
+/* Error screen (TOD-153), over whatever was there. */
+.crash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text);
+}
+.crash pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  color: var(--muted);
+}

@@ -7,6 +7,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Plus de fenêtre blanche.** Un fichier du dossier partagé avec une date extrême ou un identifiant piégé est maintenant listé dans « fichiers ignorés » au lieu de bloquer l'application ; en cas d'erreur, un écran l'explique avec un bouton « Recharger ». Un import Trello ou GitLab aux textes trop longs les coupe au lieu d'écrire des cartes illisibles.
 - **Déplacer une carte n'efface plus le travail d'un agent.** Si une carte ou un tableau a changé sur le disque avant que l'application l'ait relu, ton changement (glisser, action groupée…) s'ajoute à cette version au lieu de la remplacer, et un rechargement demandé pendant une écriture a lieu juste après.
 - **Écritures simultanées plus sûres.** La commande `todoom` et le serveur MCP ne prennent plus son verrou à une écriture encore en cours, même lente, ni ne retirent celui d'une autre ; si le dossier du verrou n'est pas inscriptible, ils le disent tout de suite au lieu de tourner sans fin.
 - **Agent Python : plus de carte bloquée.** Une erreur imprévue (ou l'arrêt de l'agent en plein ticket) rend la carte dans « Echec » avec l'explication, au lieu de la laisser prise dans « Agent ». Il lit les cartes sans description, ne s'arrête plus sur un fichier mal encodé, reste affiché « au travail » pendant un long ticket, et lance Claude sans tes réglages personnels ni tes serveurs MCP.

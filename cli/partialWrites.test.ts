@@ -54,7 +54,7 @@ describe("a move between boards cut short", () => {
     store.comment(card.id, "Suivi");
     const saved = json(at("a", "cards", `${card.id}.json`));
     // As left by a crash after the new card was written: both boards have it, the comments didn't follow.
-    writeFileSync(at("b", "cards", `${card.id}.json`), JSON.stringify({ ...saved, boardId: "b", columnId: "b-0", number: 7, updatedAt: "2999-01-01T00:00:00.000Z" }));
+    writeFileSync(at("b", "cards", `${card.id}.json`), JSON.stringify({ ...saved, boardId: "b", columnId: "b-0", number: 7, updatedAt: "2099-01-01T00:00:00.000Z" }));
     return card.id;
   };
 
@@ -70,7 +70,7 @@ describe("a move between boards cut short", () => {
   it("keeps what was changed on the old board since", () => {
     const id = cut();
     const path = at("a", "cards", `${id}.json`);
-    writeFileSync(path, JSON.stringify({ ...json(path), title: "Retouchée", updatedAt: "2999-06-01T00:00:00.000Z" }));
+    writeFileSync(path, JSON.stringify({ ...json(path), title: "Retouchée", updatedAt: "2099-06-01T00:00:00.000Z" }));
     expect(store.moveToBoard("ALP-1", "Beta")).toMatchObject({ title: "Retouchée", ref: "BET-7" });
   });
 

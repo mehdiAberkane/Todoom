@@ -4,6 +4,8 @@
 // get defaults); a field of the wrong type is not.
 // The same format is published for scripts in schema/*.schema.json.
 
+import { MAX_STAMP, MIN_STAMP } from "./ids";
+
 type Check = [field: string, ok: (v: unknown) => boolean];
 
 /**
@@ -50,7 +52,17 @@ const isBoolean = (v: unknown) => typeof v === "boolean";
  * (« ../x ») would lead the CLI or the agent out of the data folder.
  */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-export const isId = (v: unknown): v is string => typeof v === "string" && ID_PATTERN.test(v);
+// « __proto__ », « constructor »… index an ordinary object to something that is already there (TOD-153).
+export const isId = (v: unknown): v is string => typeof v === "string" && ID_PATTERN.test(v) && !(v in Object.prototype);
+/** A date a file may hold: text that is no date does no harm, a date out of range does. */
+const isStamp = (v: unknown) => {
+  if (typeof v !== "string") return false;
+  const at = Date.parse(v);
+  return Number.isNaN(at) ? !/^[+-]/.test(v) : at >= MIN_STAMP && at < MAX_STAMP;
+};
+/** A list whose items don't share an id. */
+const distinct = (ok: (v: unknown) => boolean) => (v: unknown) =>
+  ok(v) && (!Array.isArray(v) || new Set(v.map((x) => (x as { id?: unknown }).id)).size === v.length);
 const optional = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefined || ok(v);
 const nullable = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefined || v === null || ok(v);
 const listOf = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefined || (Array.isArray(v) && v.every(ok));
@@ -69,7 +81,7 @@ const CARD: Check[] = [
   ["labels", listOf(isString)],
   ["priority", nullable(isString)],
   ["due", nullable(isString)],
-  ["checklist", listOf(shaped([["id", isString], ["text", isString], ["done", (v) => typeof v === "boolean"], ["cardId", optional(isString)]]))],
+  ["checklist", distinct(listOf(shaped([["id", isString], ["text", isString], ["done", (v) => typeof v === "boolean"], ["cardId", optional(isString)]])))],
   ["links", listOf(shaped([["type", isString], ["cardId", isString]]))],
   ["branch", nullable(isString)],
   ["color", optional(nullable(isColor))],
@@ -78,8 +90,8 @@ const CARD: Check[] = [
   ["mergeRequest", nullable(shaped([["url", isString], ["state", (v) => v === "open" || v === "merged" || v === "closed"]]))],
   ["claimedBy", nullable(shaped([["host", isString], ["at", isString], ["agent", optional(isString)], ["conversation", optional(isString)]]))],
   ["archivedAt", nullable(isString)],
-  ["createdAt", optional(isString)],
-  ["updatedAt", optional(isString)],
+  ["createdAt", optional(isStamp)],
+  ["updatedAt", optional(isStamp)],
 ];
 
 const CARD_LIMITS: Limit[] = [
@@ -105,14 +117,14 @@ const BOARD: Check[] = [
   ["dependencyDoneAt", optional((v) => v === "review")],
   ["archivedNumber", optional((v) => typeof v === "number" && Number.isInteger(v) && v >= 0)],
   ["onMerge", optional(shaped([["action", (v) => v === "none" || v === "propose" || v === "move"], ["columnId", optional(isString)]]))],
-  ["columns", listOf(shaped([["id", isString], ["name", isString], ["collapsed", optional((v) => typeof v === "boolean")], ["limit", optional(isNumber)], ["archiveAfter", optional(isNumber)], ["sort", optional(isString)]]))],
-  ["labels", listOf(shaped([["id", isString], ["name", isString], ["color", isColor]]))],
-  ["priorities", listOf(shaped([["id", isString], ["name", isString], ["color", isColor]]))],
+  ["columns", distinct(listOf(shaped([["id", isString], ["name", isString], ["collapsed", optional((v) => typeof v === "boolean")], ["limit", optional(isNumber)], ["archiveAfter", optional(isNumber)], ["sort", optional(isString)]])))],
+  ["labels", distinct(listOf(shaped([["id", isString], ["name", isString], ["color", isColor]])))],
+  ["priorities", distinct(listOf(shaped([["id", isString], ["name", isString], ["color", isColor]])))],
   ["colorByPriority", optional((v) => typeof v === "boolean")],
   ["order", optional(isNumber)],
   ["archivedAt", nullable(isString)],
-  ["createdAt", optional(isString)],
-  ["updatedAt", optional(isString)],
+  ["createdAt", optional(isStamp)],
+  ["updatedAt", optional(isStamp)],
 ];
 
 // Base64 only: no quote or parenthesis can break out of the CSS url() it goes into.
@@ -147,7 +159,7 @@ const SETTINGS: Check[] = [
   ["readingCopy", optional(isBoolean)],
   ["weeklySummary", optional(isBoolean)],
   ["inbox", optional(isBoolean)],
-  ["updatedAt", optional(isString)],
+  ["updatedAt", optional(isStamp)],
 ];
 
 const AUTHOR = shaped([
@@ -175,7 +187,7 @@ const ATTACHMENT: Check[] = [
 
 const HISTORY: Check[] = [
   ["cardId", isId],
-  ["writer", isString],
+  ["writer", isId],
   ["events", listOf(shaped([["at", isString], ["field", isString], ["by", AUTHOR], ["from", nullable(isString)], ["to", nullable(isString)]]))],
 ];
 
@@ -238,7 +250,7 @@ const INFO_SECTIONS_CHECKS: Check[] = [
 const INFO: Check[] = [
   ["boardId", isId],
   ["sections", isObject],
-  ["updatedAt", optional(isString)],
+  ["updatedAt", optional(isStamp)],
 ];
 
 /** Why a data file can't be used; the interface turns the code into a sentence. */

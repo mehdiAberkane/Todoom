@@ -30,6 +30,7 @@ import { ColumnPreview, ColumnView } from "./ColumnView";
 import { CardBody, colorOf } from "./CardTile";
 import { ExportMenu } from "./ExportMenu";
 import { DependencyGraph } from "./DependencyGraph";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { CardModal } from "./CardModal";
 import { LabelManager } from "./LabelManager";
 import { ArchiveModal } from "./ArchiveModal";
@@ -764,56 +765,58 @@ export function BoardView({
       </div>
 
       {openCard && (
-        <CardModal
-          key={openCard.id}
-          card={openCard}
-          board={board}
-          cardRef={refOf(board, openCard)}
-          onSave={actions.saveCard}
-          onClose={() => (setOpenCardId(null), setNotice(null))}
-          notice={notice}
-          onManageLabels={() => setShowLabels(true)}
-          links={{
-            index,
-            onLink: (type, target) => actions.linkCards(openCard, type, target),
-            onUnlink: (targetId) => actions.unlinkCards(openCard, index.get(targetId)?.card, targetId),
-            onOpen: openLinked,
-          }}
-          transfer={{
-            boards: allBoards,
-            onDuplicate: (current) => {
-              const copy = actions.duplicateCard(current);
-              setTimeout(() => setOpenCardId(copy.id), 0);
-            },
-            onMoveToBoard: async (current, boardId, columnId) => {
-              const target = allBoards.find((b) => b.id === boardId);
-              if (!target) return;
-              const moved = await actions.moveCardToBoard(current, target, columnId);
-              onOpenElsewhere(target.id, moved.id);
-            },
-          }}
-          onItemToCard={(text) => {
-            // A new card at the bottom of the first column, that this one depends on.
-            const first = board.columns[0];
-            const made = actions.newCard(board, first?.id ?? openCard.columnId, text, nextOrder(first?.id ?? openCard.columnId), nextNumber(allCards));
-            actions.linkCards(openCard, "dependsOn", made);
-            return made;
-          }}
-          attachments={{
-            attachments: attachments[openCard.id] ?? [],
-            boardId: board.id,
-            onAdd: (file) => actions.addAttachment(openCard, file),
-            onRemove: (a) => actions.removeAttachment(a, board.id),
-          }}
-          activity={{
-            comments: comments[openCard.id] ?? [],
-            history: mergedHistory(history[openCard.id]),
-            onComment: (text) => actions.addComment(openCard, text),
-            onDeleteComment: (c) => actions.deleteComment(c, board.id),
-          }}
-          claim={{ onTake: () => actions.claimCard(openCard), onRelease: () => actions.releaseCard(openCard) }}
-          onRestore={openCard.archivedAt ? () => actions.restoreCard(board, openCard, allCards) : undefined}
-        />
+        <ErrorBoundary key={openCard.id} file={`boards/${openCard.boardId}/cards/${openCard.id}.json`}>
+          <CardModal
+            key={openCard.id}
+            card={openCard}
+            board={board}
+            cardRef={refOf(board, openCard)}
+            onSave={actions.saveCard}
+            onClose={() => (setOpenCardId(null), setNotice(null))}
+            notice={notice}
+            onManageLabels={() => setShowLabels(true)}
+            links={{
+              index,
+              onLink: (type, target) => actions.linkCards(openCard, type, target),
+              onUnlink: (targetId) => actions.unlinkCards(openCard, index.get(targetId)?.card, targetId),
+              onOpen: openLinked,
+            }}
+            transfer={{
+              boards: allBoards,
+              onDuplicate: (current) => {
+                const copy = actions.duplicateCard(current);
+                setTimeout(() => setOpenCardId(copy.id), 0);
+              },
+              onMoveToBoard: async (current, boardId, columnId) => {
+                const target = allBoards.find((b) => b.id === boardId);
+                if (!target) return;
+                const moved = await actions.moveCardToBoard(current, target, columnId);
+                onOpenElsewhere(target.id, moved.id);
+              },
+            }}
+            onItemToCard={(text) => {
+              // A new card at the bottom of the first column, that this one depends on.
+              const first = board.columns[0];
+              const made = actions.newCard(board, first?.id ?? openCard.columnId, text, nextOrder(first?.id ?? openCard.columnId), nextNumber(allCards));
+              actions.linkCards(openCard, "dependsOn", made);
+              return made;
+            }}
+            attachments={{
+              attachments: attachments[openCard.id] ?? [],
+              boardId: board.id,
+              onAdd: (file) => actions.addAttachment(openCard, file),
+              onRemove: (a) => actions.removeAttachment(a, board.id),
+            }}
+            activity={{
+              comments: comments[openCard.id] ?? [],
+              history: mergedHistory(history[openCard.id]),
+              onComment: (text) => actions.addComment(openCard, text),
+              onDeleteComment: (c) => actions.deleteComment(c, board.id),
+            }}
+            claim={{ onTake: () => actions.claimCard(openCard), onRelease: () => actions.releaseCard(openCard) }}
+            onRestore={openCard.archivedAt ? () => actions.restoreCard(board, openCard, allCards) : undefined}
+          />
+        </ErrorBoundary>
       )}
       {newCard && (
         <CardModal

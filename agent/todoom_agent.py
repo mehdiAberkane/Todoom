@@ -166,7 +166,8 @@ def next_updated_at(previous):
         prev = datetime.fromisoformat(previous.replace("Z", "+00:00")) if isinstance(previous, str) else None
     except ValueError:
         prev = None
-    if prev is not None and prev.tzinfo is not None:
+    # Far in the future, adding to it would overflow (TOD-153).
+    if prev is not None and prev.tzinfo is not None and prev.year < 2200:
         clock = max(clock, prev + timedelta(milliseconds=1))
     return clock.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
