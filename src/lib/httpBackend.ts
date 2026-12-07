@@ -69,6 +69,7 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     writeAttachment: (path, data) => call("writeAttachment", path, data),
     readAttachment: (path) => call<string>("readAttachment", path),
     hasAttachment: (path) => call<boolean>("hasAttachment", path),
+    putAwayConflict: (path) => call<void>("putAwayConflict", path),
     revealAttachment: async () => {},
     saveExport: downloadExport,
     listReading: () => call<string[]>("listReading"),

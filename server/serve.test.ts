@@ -198,6 +198,14 @@ describe("todoom serve (TOD-144)", () => {
     expect(existsSync(join(dataDir, "boards", "b3", "cards", "new.json"))).toBe(true);
     rmSync(join(dataDir, "boards", "b3", "cards"), { recursive: true });
     await b.deleteSnapshot("2026-12-06");
+    await b.write("boards/b3/cards/c1.json", "{}");
+    mkdirSync(join(dataDir, "boards", "b3", "cards"), { recursive: true });
+    writeFileSync(join(dataDir, "boards", "b3", "cards", "c1 (1).json"), "{}");
+    await b.putAwayConflict("boards/b3/cards/c1 (1).json");
+    expect(existsSync(join(dataDir, "boards", "b3", "cards", "c1 (1).json"))).toBe(false);
+    expect((await b.loadAll()).files.some((f) => f.path.includes("/conflicts/"))).toBe(false);
+    await expect(b.putAwayConflict("boards/b3/cards/c1.json")).rejects.toThrow(/copie de conflit/);
+    rmSync(join(dataDir, "boards", "b3", "cards"), { recursive: true });
     expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(false);
     await b.writeAttachment("boards/b3/attachments/c1/a1-photo.png", "eA==");
     expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(true);

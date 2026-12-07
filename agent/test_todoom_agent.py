@@ -400,6 +400,29 @@ class TrashTest(unittest.TestCase):
         ensure_columns.assert_not_called()
 
 
+class ConflictCopyTest(unittest.TestCase):
+    def test_the_newest_copy_becomes_the_card_and_the_others_are_put_away(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Path(tmp) / "a"
+            cards = board / "cards"
+            cards.mkdir(parents=True)
+
+            def put(name, title, updated, board_id="a"):
+                (cards / name).write_text(json.dumps(
+                    {"id": "c1", "boardId": board_id, "title": title, "updatedAt": updated}), encoding="utf-8")
+
+            put("c1.json", "Ancienne", "2026-01-02T00:00:00.000Z")
+            put("c1 (1).json", "Recente", "2026-01-03T00:00:00.000Z")
+            put("c1 (2).json", "D'un autre tableau", "2026-12-01T00:00:00.000Z", "b")
+            with mock.patch.object(agent, "BOARD_DIR", board):
+                agent.settle_conflicts()
+            self.assertEqual(json.loads((cards / "c1.json").read_text(encoding="utf-8"))["title"], "Recente")
+            self.assertEqual(sorted(p.name for p in cards.iterdir()), ["c1 (2).json", "c1.json"])
+            self.assertEqual(len(list((board / "conflicts").iterdir())), 1)
+
+
 class ConfigTest(unittest.TestCase):
     def load(self, cfg):
         with mock.patch.object(agent, "read_json", return_value=cfg):

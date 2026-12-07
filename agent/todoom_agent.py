@@ -370,6 +370,46 @@ def set_dev(card, branch, mr_url):
     return events
 
 
+CARD_FILE_RE = re.compile(r"([A-Za-z0-9_-]{1,128})(?: \([0-9]{1,4}\))?\.json")
+
+
+def settle_conflicts():
+    """Merges Drive conflict copies of cards (TOD-151), by the app's rule.
+
+    The files named after a card (<id>.json, « <id> (1).json »): the one updated
+    last is written into <id>.json, the others are moved to the board's
+    conflicts/ folder, kept but no longer read.
+    """
+    folder = BOARD_DIR / "cards"
+    copies = {}
+    for path in folder.glob("*.json"):
+        named = CARD_FILE_RE.fullmatch(path.name)
+        if named and path.stem != named.group(1):
+            copies.setdefault(named.group(1), []).append(path)
+    for card_id, paths in copies.items():
+        main = folder / f"{card_id}.json"
+        versions = []
+        # The main one first: on a tie it stays.
+        for path in [main, *sorted(paths)]:
+            try:
+                card = read_json(path)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(card, dict) and card.get("id") == card_id and card.get("boardId", BOARD_DIR.name) == BOARD_DIR.name:
+                versions.append((str(card.get("updatedAt") or ""), path, card))
+        if not versions or (main.exists() and not any(path == main for _, path, _ in versions)):
+            continue  # nothing usable, or a main file that can't be read: never written over
+        _, best, card = max(versions, key=lambda v: v[0])
+        if best != main:
+            write_json(main, card)
+        away = BOARD_DIR / "conflicts"
+        away.mkdir(exist_ok=True)
+        for _, path, _ in versions:
+            if path != main:
+                path.replace(away / f"{path.stem} {time.time_ns()}.json")
+        log.info("copie de conflit fusionnée : « %s »", card.get("title"))
+
+
 def mark_merged():
     """Open merge requests whose branch is now in the base branch are marked merged.
 
@@ -861,6 +901,8 @@ def tick(dry_run=False):
     else:
         cols = ensure_columns(board_path)
     board = read_json(board_path)
+    if not dry_run:
+        settle_conflicts()
     pending = []
     for path in (BOARD_DIR / "cards").glob("*.json"):
         try:

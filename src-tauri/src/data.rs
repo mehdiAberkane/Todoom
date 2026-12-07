@@ -297,7 +297,7 @@ const READERS: usize = 8;
 
 /// The JSON files under `dir`, from their metadata only: listing is fast even
 /// when Google Drive hasn't downloaded the files yet. A board's archive is left
-/// out: it is read only when asked (see archive.rs).
+/// out (read only when asked, see archive.rs), and its conflict copies put away.
 pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -313,7 +313,7 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
             let rel = path
                 .strip_prefix(root)
                 .map(|r| r.to_string_lossy().replace('\\', "/"));
-            if !rel.is_ok_and(|r| is_archive_dir(&r)) {
+            if !rel.is_ok_and(|r| is_archive_dir(&r) || is_conflicts_dir(&r)) {
                 list(root, &path, out);
             }
             continue;
@@ -333,6 +333,60 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
             len: meta.len(),
         });
     }
+}
+
+fn is_conflicts_dir(rel: &str) -> bool {
+    let p: Vec<&str> = rel.split('/').collect();
+    matches!(p.as_slice(), ["boards", board, "conflicts"] if is_id(board))
+}
+
+/// « <id> (n) » for « <id> (n).json »: a Google Drive conflict copy of a card.
+fn conflict_stem(name: &str) -> Option<&str> {
+    let stem = name.strip_suffix(".json")?;
+    let (id, number) = stem.strip_suffix(')')?.split_once(" (")?;
+    (is_id(id) && (1..=4).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(stem)
+}
+
+/// Moves a card's conflict copy into its board's conflicts/ folder, never over a
+/// file there (TOD-151). Nothing else can be moved.
+pub(crate) fn put_away(root: &Path, rel: &str) -> Result<(), String> {
+    let refused = || {
+        tr(
+            format!("{rel} n'est pas une copie de conflit"),
+            format!("{rel} is not a conflict copy"),
+        )
+    };
+    let p: Vec<&str> = rel.split('/').collect();
+    let ["boards", board, "cards", name] = p.as_slice() else {
+        return Err(refused());
+    };
+    let stem = conflict_stem(name)
+        .filter(|_| is_id(board))
+        .ok_or_else(refused)?;
+    let source = resolve(root, rel)?;
+    if !source.is_file() {
+        return Ok(()); // already gone
+    }
+    let millis = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let target = resolve(
+        root,
+        &format!("boards/{board}/conflicts/{stem} {millis}.json"),
+    )?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::rename(source, target).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn put_away_conflict(app: AppHandle, path: String) -> Result<(), String> {
+    blocking(app, move |app| {
+        put_away(&data_root(&app.state::<AppState>())?, &path)
+    })
+    .await
 }
 
 pub(crate) fn is_fresh(l: &Listed, cache: &HashMap<PathBuf, CachedFile>) -> bool {
@@ -690,6 +744,36 @@ pub(crate) async fn remove_path(app: AppHandle, path: String) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_conflict_copy_of_a_card_is_put_away_and_never_listed_again() {
+        let root = std::env::temp_dir().join(format!("todoom-conflicts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::write(root.join("boards/b1/cards/c1.json"), "{}").unwrap();
+        fs::write(root.join("boards/b1/cards/c1 (1).json"), "{}").unwrap();
+        put_away(&root, "boards/b1/cards/c1 (1).json").unwrap();
+        assert!(!root.join("boards/b1/cards/c1 (1).json").exists());
+        assert_eq!(
+            fs::read_dir(root.join("boards/b1/conflicts"))
+                .unwrap()
+                .count(),
+            1
+        );
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        assert_eq!(listed.len(), 1);
+        for no in [
+            "boards/b1/cards/c1.json",
+            "boards/b1/board (1).json",
+            "boards/../cards/c1 (1).json",
+            "boards/b1/cards/c1 (x).json",
+        ] {
+            assert!(put_away(&root, no).is_err(), "{no}");
+        }
+        assert!(root.join("boards/b1/cards/c1.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_data_file_too_big_is_listed_never_read_nor_overwritten() {

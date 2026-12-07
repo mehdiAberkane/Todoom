@@ -171,8 +171,10 @@ Todoom/
   L'application, la commande et l'agent ignorent tout fichier qui ne respecte pas cette
   règle, car un `../` mènerait hors du dossier.
 - **Format de chaque fichier** : [schema/](schema/) (schémas JSON).
-- **Un fichier par carte** : un conflit Drive ne touche qu'une carte, et les copies de
-  conflit (`x (1).json`) sont fusionnées.
+- **Un fichier par carte** : un conflit Drive ne touche qu'une carte. Les fichiers
+  `<id>.json` et `<id> (n).json` du dossier de son tableau sont la même carte, la plus
+  récente gagne ; l'application et l'agent fusionnent et rangent les copies dans
+  `boards/<idTableau>/conflicts/` (jamais lu). Un autre nom ou un autre tableau : ignoré.
 - **Ordre** : `order` est décimal, déplacer une carte ne réécrit qu'elle. Chaque colonne a
   un tri (`sort` dans `board.json`) :
   - `manual` : l'ordre `order` ;

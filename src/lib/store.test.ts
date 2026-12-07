@@ -68,14 +68,14 @@ describe("loading the data folder", () => {
     const data = parse(
       files({
         "boards/b1/cards/a.json": JSON.stringify({ title: "sans id" }),
-        "boards/b2/cards/b.json": card({ id: "c2" }),
-        "boards/b1/cards/c.json": card({ id: "c3", columnId: "disparue" }),
+        "boards/b2/cards/c2.json": card({ id: "c2", boardId: "b2" }),
+        "boards/b1/cards/c3.json": card({ id: "c3", columnId: "disparue" }),
       }),
     );
     expect(data.issues.map((i) => [i.path, i.reason.code])).toEqual([
       ["boards/b1/cards/a.json", "missing_id"],
-      ["boards/b1/cards/c.json", "unknown_column"],
-      ["boards/b2/cards/b.json", "missing_board"],
+      ["boards/b1/cards/c3.json", "unknown_column"],
+      ["boards/b2/cards/c2.json", "missing_board"],
     ]);
     // The unknown-column card is still shown, the others are not.
     expect(data.cards.b1.map((c) => c.id)).toEqual(["c3"]);

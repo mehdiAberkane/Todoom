@@ -293,6 +293,11 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     }
   }, [data.boards, data.cards, incomplete, actions]);
 
+  // Google Drive conflict copies of cards (TOD-151): merged once the folder is whole.
+  useEffect(() => {
+    if (!incomplete && data.conflicts.length) actions.settle(data.conflicts);
+  }, [data.conflicts, incomplete, actions]);
+
   const openBoard = (id: string) => {
     setBoardId(id);
     setPage(null);

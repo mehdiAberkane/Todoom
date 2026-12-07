@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-put-away-conflict"
+description = "Enables the put_away_conflict command without any pre-configured scope."
+commands.allow = ["put_away_conflict"]
+
+[[permission]]
+identifier = "deny-put-away-conflict"
+description = "Denies the put_away_conflict command without any pre-configured scope."
+commands.deny = ["put_away_conflict"]
