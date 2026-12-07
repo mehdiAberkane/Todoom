@@ -35,8 +35,8 @@ sinon tu le choisis au premier lancement. Pour qu'il soit synchronisé :
 
 ## Stockage
 
-Au premier lancement, choisis le dossier de données (par ex. `G:\Mon Drive\Todoom`,
-ou `~/Library/CloudStorage/GoogleDrive-…/Mon Drive/Todoom` sur Mac). Le chemin est
+Au premier lancement, choisis le dossier de données (un dossier `Todoom` dans
+ton Google Drive, là où Drive le place sur cette machine). Le chemin est
 mémorisé par machine.
 
 ```

@@ -103,9 +103,9 @@ Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tabl
 {
   "poll_seconds": 30,
   "boards": [
-    { "board_dir": "G:\\Mon Drive\\Todoom\\boards\\<id-solaris>", "repo": "C:\\projets\\solaris",
+    { "board_dir": "C:\\chemin\\vers\\Todoom\\boards\\<id-solaris>", "repo": "C:\\projets\\solaris",
       "checks": "go vet ./... et go test ./..." },
-    { "board_dir": "G:\\Mon Drive\\Todoom\\boards\\<id-luna>", "repo": "C:\\projets\\luna",
+    { "board_dir": "C:\\chemin\\vers\\Todoom\\boards\\<id-luna>", "repo": "C:\\projets\\luna",
       "tools": ["npm *", "npx *"], "checks": "npm run lint et npm test", "forge": "github" }
   ]
 }

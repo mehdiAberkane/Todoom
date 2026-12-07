@@ -9,9 +9,10 @@ liés.
 ## 1. Ce qu'est Todoom
 
 Un tableau de tickets façon Trello, en application de bureau (Windows, Mac). Aucun
-serveur : les données sont de **petits fichiers JSON dans un dossier Google Drive**
-(`G:\Mon Drive\Todoom` sur le PC, `~/Library/CloudStorage/GoogleDrive-…/Mon Drive/Todoom`
-sur le Mac), partagé par les ordinateurs de l'utilisateur. Plusieurs écrivains s'y
+serveur : les données sont de **petits fichiers JSON dans un dossier Google Drive**,
+partagé par les ordinateurs de l'utilisateur. Son chemin dépend de l'ordinateur et peut
+changer : **ne jamais le chercher ni l'écrire en dur**. La commande `todoom` et le serveur
+MCP le lisent dans la configuration de l'application (§ 3). Plusieurs écrivains s'y
 croisent :
 - l'application sur chaque ordinateur ;
 - la commande `todoom` et son serveur MCP ;
