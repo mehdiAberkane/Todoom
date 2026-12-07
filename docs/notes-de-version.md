@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Écritures interrompues et cas limites.** Un déplacement vers un autre tableau coupé en route ne perd plus la carte : relancé, il se termine. La commande `todoom` et le serveur MCP n'écrivent plus un commentaire trop long (il devenait invisible) ni une carte dont l'historique est illisible, un tableau à la corbeille ne gêne plus celui du même nom, et « la prochaine carte » tient compte des dépendances des autres tableaux.
+
 ## v0.28.0
 
 - **Copies de conflit de Google Drive.** La commande `todoom`, le serveur MCP et l'agent lisent maintenant la même version d'une carte que l'application : la plus récente. L'application et l'agent fusionnent les copies et les rangent dans le dossier `conflicts/` du tableau, sans rien perdre. Un fichier mal nommé ou venu d'un autre tableau ne masque plus une carte : il est listé dans « fichiers ignorés ».

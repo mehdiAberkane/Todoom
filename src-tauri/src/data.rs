@@ -643,7 +643,14 @@ pub(crate) fn prepare_write(root: &Path, rel: &str) -> Result<PathBuf, String> {
 pub(crate) fn write_atomic(target: &Path, content: &str) -> Result<(), String> {
     let tmp = target.with_extension("json.tmp");
     write_new(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
-    if fs::rename(&tmp, target).is_err() {
+    // Drive or an antivirus holds a file for a moment: tried again before giving up on the rename.
+    let renamed = (1..=3).any(|attempt| {
+        fs::rename(&tmp, target).is_ok() || {
+            std::thread::sleep(std::time::Duration::from_millis(40 * attempt));
+            false
+        }
+    });
+    if !renamed {
         // Some virtual drives refuse renames over existing files.
         let _ = fs::remove_file(&tmp);
         if is_link(target) {

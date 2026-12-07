@@ -338,9 +338,13 @@ export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string,
 }
 
 /** A change not yet confirmed on disk: the latest content wanted for a path, or its removal. */
+/** Whether a removal still waits for files that must be written first (TOD-156). */
+export const waits = (op: PendingOp, queue: ReadonlyMap<string, PendingOp>) => op.kind === "remove" && !!op.after?.some((p) => queue.has(p));
+
 export type PendingOp =
   | { kind: "write"; content: string }
-  | { kind: "remove" }
+  /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
+  | { kind: "remove"; after?: string[] }
   /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
   | { kind: "move"; boardId: string; cardId: string; back: boolean };
 
@@ -481,6 +485,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const failed: WriteFailure[] = [];
     try {
       for (const [path, op] of [...queue.current]) {
+        if (waits(op, queue.current)) continue;
         try {
           if (op.kind === "write") await backend.write(path, op.content);
           else if (op.kind === "remove") await backend.remove(path);
@@ -567,7 +572,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     (path: string, value: unknown) => enqueue(path, { kind: "write", content: JSON.stringify(value, null, 2) }),
     [enqueue],
   );
-  const removePath = useCallback((path: string) => enqueue(path, { kind: "remove" }), [enqueue]);
+  const removePath = useCallback((path: string, after?: string[]) => enqueue(path, { kind: "remove", after }), [enqueue]);
 
   const actions = useMemo(() => {
     /** Adds what changed to this computer's history file of the card; `agent` signs what the app did on its own. */
@@ -700,11 +705,6 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         await backend.writeAttachment(attachmentFilePath(a, target.id), data);
         writeJson(attachmentMetaPath(a, target.id), a);
       }
-      for (const c of d.comments[card.id] ?? []) writeJson(commentPath(c, target.id), c);
-      for (const [writer, events] of Object.entries(d.history[card.id] ?? {})) {
-        writeJson(historyPath(target.id, card.id, writer), { cardId: card.id, writer, events });
-      }
-
       setData((s) => ({
         ...s,
         cards: {
@@ -714,7 +714,12 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         },
       }));
       lastSaved.current.set(moved.id, moved);
+      // The card first: cut short, it is on both boards, never on none.
       writeJson(cardPath(moved), moved);
+      for (const c of d.comments[card.id] ?? []) writeJson(commentPath(c, target.id), c);
+      for (const [writer, events] of Object.entries(d.history[card.id] ?? {})) {
+        writeJson(historyPath(target.id, card.id, writer), { cardId: card.id, writer, events });
+      }
       const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
       appendHistory(moved, [
         {
@@ -726,10 +731,16 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         },
       ]);
 
-      removePath(cardPath(card));
-      removePath(commentsDir(from.id, card.id));
-      removePath(historyDir(from.id, card.id));
-      removePath(attachmentsDir(from.id, card.id));
+      // The old files go only once the new ones are written.
+      const written = [
+        cardPath(moved),
+        ...(d.comments[card.id] ?? []).map((c) => commentPath(c, target.id)),
+        ...Object.keys(dataRef.current.history[card.id] ?? {}).map((writer) => historyPath(target.id, card.id, writer)),
+        ...(d.attachments[card.id] ?? []).map((a) => attachmentMetaPath(a, target.id)),
+      ];
+      for (const old of [cardPath(card), commentsDir(from.id, card.id), historyDir(from.id, card.id), attachmentsDir(from.id, card.id)]) {
+        removePath(old, written);
+      }
     };
 
     /** Puts the card back at the bottom of its column, or of the first column if its own was deleted. */

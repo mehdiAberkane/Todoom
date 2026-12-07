@@ -51,7 +51,8 @@
         "string",
         "null"
       ],
-      "description": "Id of one of the board's priority levels (board.json priorities, or p1/p2/p3 when the board has none); null for no priority. An unknown id shows as no priority."
+      "description": "Id of one of the board's priority levels (board.json priorities, or p1/p2/p3 when the board has none); null for no priority. An unknown id shows as no priority.",
+      "maxLength": 200
     },
     "due": {
       "type": [
@@ -59,7 +60,8 @@
         "null"
       ],
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-      "description": "Due date, YYYY-MM-DD."
+      "description": "Due date, YYYY-MM-DD.",
+      "maxLength": 200
     },
     "checklist": {
       "type": "array",
@@ -137,7 +139,8 @@
       "properties": {
         "url": {
           "type": "string",
-          "description": "Web address (https://) of the merge request or pull request."
+          "description": "Web address (https://) of the merge request or pull request.",
+          "maxLength": 2000
         },
         "state": {
           "type": "string",
@@ -197,17 +200,21 @@
       "properties": {
         "host": {
           "type": "string",
-          "description": "Name of the computer."
+          "description": "Name of the computer.",
+          "maxLength": 200
         },
         "agent": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 200
         },
         "conversation": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 200
         },
         "at": {
           "type": "string",
-          "description": "ISO date when it was taken."
+          "description": "ISO date when it was taken.",
+          "maxLength": 200
         }
       }
     },

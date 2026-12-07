@@ -677,8 +677,8 @@ describe("never undoing what's on disk (TOD-89)", () => {
       writeFileSync(file, broken);
       expect(() => store.update(a.id, { title: `Renommée ${broken.length}` })).toThrow(/historique .*illisible : il n'est pas écrasé/);
       expect(readFileSync(file, "utf8")).toBe(broken);
-      // The change itself is saved, and says so.
-      expect(onDisk(a.id).title).toBe(`Renommée ${broken.length}`);
+      // Nothing is changed (TOD-156): the history is read first.
+      expect(onDisk(a.id).title).toBe("Carte");
     }
   });
 

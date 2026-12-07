@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, type PendingOp } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, type PendingOp, waits } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -259,5 +259,14 @@ describe("the trash of boards", () => {
     expect(ok.boards[0].archivedAt).toBe("2026-11-20T10:00:00Z");
     const bad = parse([{ path: "boards/b1/board.json", content: JSON.stringify({ ...board, archivedAt: true }) }]);
     expect(bad.issues[0].reason).toEqual({ code: "bad_field", field: "archivedAt" });
+  });
+});
+
+describe("a move to another board (TOD-156)", () => {
+  it("removes the old files only once the new ones are written", () => {
+    const remove: PendingOp = { kind: "remove", after: ["boards/b/cards/c.json"] };
+    expect(waits(remove, new Map<string, PendingOp>([["boards/b/cards/c.json", { kind: "write", content: "{}" }]]))).toBe(true);
+    expect(waits(remove, new Map())).toBe(false);
+    expect(waits({ kind: "remove" }, new Map([["boards/b/cards/c.json", remove]]))).toBe(false);
   });
 });

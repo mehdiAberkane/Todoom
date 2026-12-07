@@ -24,6 +24,7 @@ export const LIMITS = {
   text: 100_000,
   name: 200,
   branch: 255,
+  url: 2_000,
   items: 500,
   itemText: 2_000,
   labels: 100,
@@ -35,6 +36,9 @@ type Limit = [field: string, max: number, size: (v: unknown) => number];
 const len = (v: unknown) => (typeof v === "string" || Array.isArray(v) ? v.length : 0);
 const longest = (key: string) => (v: unknown) =>
   Array.isArray(v) ? Math.max(0, ...v.map((x) => (isObject(x) && typeof x[key] === "string" ? (x[key] as string).length : 0))) : 0;
+
+const within = (...keys: string[]) => (v: unknown) =>
+  isObject(v) ? Math.max(0, ...keys.map((k) => (typeof v[k] === "string" ? (v[k] as string).length : 0))) : 0;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isString = (v: unknown) => typeof v === "string";
@@ -86,6 +90,10 @@ const CARD_LIMITS: Limit[] = [
   ["checklist", LIMITS.itemText, longest("text")],
   ["links", LIMITS.items, len],
   ["branch", LIMITS.branch, len],
+  ["priority", LIMITS.name, len],
+  ["due", LIMITS.name, len],
+  ["mergeRequest", LIMITS.url, within("url")],
+  ["claimedBy", LIMITS.name, within("host", "agent", "conversation", "at")],
 ];
 
 const BOARD: Check[] = [
@@ -117,6 +125,9 @@ const BOARD_LIMITS: Limit[] = [
   ["columns", LIMITS.name, longest("name")],
   ["labels", LIMITS.columns, len],
   ["labels", LIMITS.name, longest("name")],
+  ["key", LIMITS.name, len],
+  ["branchFormat", LIMITS.branch, len],
+  ["repo", LIMITS.url, len],
 ];
 
 const SETTINGS: Check[] = [
