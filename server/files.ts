@@ -140,7 +140,8 @@ const isJson = (text: string) => {
   }
 };
 
-export function writeData(root: string, rel: string, content: string) {
+/** Writes a data file; with `expected`, only over the version of that updatedAt, else gives back the one there. */
+export function writeData(root: string, rel: string, content: string, expected?: string): string | null {
   if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} dépasserait 5 Mo : pas écrit.`);
   if (!allowed(rel, "write")) throw new Refused(`Écriture refusée : ${rel} n'est pas un fichier de données Todoom.`);
   const target = resolve(root, rel);
@@ -148,10 +149,18 @@ export function writeData(root: string, rel: string, content: string) {
   const size = sizeOf(target);
   if (size !== null) {
     if (size > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} est trop gros (plus de 5 Mo) : il n'est ni lu ni écrasé. Vérifie-le à la main.`);
-    if (!isJson(readFileSync(target, "utf8"))) throw new Refused(`${rel} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
+    const current = readFileSync(target, "utf8");
+    if (!isJson(current)) throw new Refused(`${rel} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
+    if (expected !== undefined && updatedAt(current) !== expected) return current;
   }
   writeAtomic(target, content);
+  return null;
 }
+
+const updatedAt = (json: string): string => {
+  const value = (JSON.parse(json) as { updatedAt?: unknown } | null)?.updatedAt;
+  return typeof value === "string" ? value : "";
+};
 
 export function removeData(root: string, rel: string) {
   if (!allowed(rel, "remove")) throw new Refused(`Suppression refusée : ${rel} n'est pas une carte ni un tableau Todoom.`);

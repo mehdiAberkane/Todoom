@@ -18,7 +18,11 @@ export interface Backend {
   hostname(): Promise<string>;
   /** Every data file; given the last revision read, only the heartbeats when nothing else changed since. */
   loadAll(since?: string): Promise<Loaded>;
-  write(path: string, content: string): Promise<void>;
+  /**
+   * Writes a data file. With `expected` (the updatedAt of the version the content was
+   * made from), writes only if the file still has it, else gives back what it holds.
+   */
+  write(path: string, content: string, expected?: string): Promise<string | null | void>;
   remove(path: string): Promise<void>;
   /** Fires when another machine changed the data folder. */
   onChange(cb: () => void): Promise<() => void>;
@@ -75,7 +79,7 @@ const tauriBackend: Backend = {
   pickFolder: () => invoke<string | null>("pick_data_dir", { title: t("setup.pickTitle") }),
   hostname: () => invoke<string>("hostname"),
   loadAll: (since) => invoke<Loaded>("load_all", { since: since ?? null }),
-  write: (path, content) => invoke("write_file", { path, content }),
+  write: (path, content, expected) => invoke("write_file", { path, content, expected }),
   remove: (path) => invoke("remove_path", { path }),
   onChange: (cb) => listen("todoom://changed", () => cb()),
   setLanguage: (lang) => invoke("set_language", { lang }),
@@ -186,7 +190,7 @@ const browserBackend: Backend = {
       .map(([path, content]) => ({ path, content })),
     pending: [],
   }),
-  write: async (path, content) => {
+  write: async (path, content, expected) => {
     const fs = readFs();
     // Same rule as the desktop backend: never overwrite a file that isn't valid JSON.
     if (path in fs) {
@@ -195,6 +199,7 @@ const browserBackend: Backend = {
       } catch {
         throw new Error(t("error.unreadable", { path }));
       }
+      if (expected !== undefined && ((JSON.parse(fs[path]) as { updatedAt?: string }).updatedAt ?? "") !== expected) return fs[path];
     }
     fs[path] = content;
     writeFs(fs);
