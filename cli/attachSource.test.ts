@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { attachable, attachRoots } from "./attachSource";
-import { createServer } from "./mcp";
+import { createServer, type McpOptions } from "./mcp";
 
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
 process.env.TODOOM_LOCAL_SETTINGS = join(mkdtempSync(join(tmpdir(), "todoom-local-")), "settings.json");
@@ -69,8 +69,8 @@ describe("what the MCP server may attach (TOD-149)", () => {
   });
 });
 
-describe("the MCP server's limits (TOD-149)", () => {
-  const connect = async (opts: { board?: string; attachFrom?: string[] }) => {
+describe("the MCP server's limits (TOD-149, TOD-150)", () => {
+  const connect = async (opts: McpOptions) => {
     const data = join(base, "data");
     mkdirSync(join(data, "boards", "b1", "cards"), { recursive: true });
     writeFileSync(
@@ -97,6 +97,31 @@ describe("the MCP server's limits (TOD-149)", () => {
     expect(refused.error).toBe(true);
     expect(refused.text).toMatch(/hors des dossiers autorisés/);
     expect(JSON.parse((await call("list_attachments", { card })).text)).toHaveLength(1);
+  });
+
+  it("does not delete for good what was just trashed or archived (TOD-150)", async () => {
+    const call = await connect({});
+    const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte" })).text).ref;
+    await call("archive_card", { card });
+    const soon = await call("delete_card", { card });
+    expect(soon.error).toBe(true);
+    expect(soon.text).toMatch(/attend 24 h/);
+    await call("trash_board", { board: "Todoom" });
+    expect((await call("purge_board", { board: "Todoom" })).text).toMatch(/attend 24 h/);
+    expect((await call("get_card", { card })).error).toBe(false);
+    expect((await call("update_settings", { snapshotKeep: 1 })).error).toBe(true);
+  });
+
+  it("deletes once the wait is over, after a snapshot, or at once when started so (TOD-150)", async () => {
+    process.env.TODOOM_SNAPSHOT_DIR = join(base, "snapshots");
+    try {
+      const call = await connect({ immediateDelete: true });
+      await call("trash_board", { board: "Todoom" });
+      expect((await call("purge_board", { board: "Todoom" })).error).toBe(false);
+      expect(readdirSync(join(base, "snapshots")).filter((f) => f.endsWith("_manual.json"))).toHaveLength(1);
+    } finally {
+      delete process.env.TODOOM_SNAPSHOT_DIR;
+    }
   });
 
   it("restricted to one board, refuses to change the settings", async () => {

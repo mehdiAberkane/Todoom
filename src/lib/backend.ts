@@ -25,6 +25,8 @@ export interface Backend {
   /** Writes an attached file once (base64), next to its card. */
   writeAttachment(path: string, base64: string): Promise<void>;
   readAttachment(path: string): Promise<string>;
+  /** Whether the attached file is there (a restored snapshot brings back only its description). */
+  hasAttachment(path: string): Promise<boolean>;
   /** Shows the attached file in the system's file manager. */
   revealAttachment(path: string): Promise<void>;
   /** Language of the messages the backend itself writes (refusals, errors). */
@@ -77,6 +79,7 @@ const tauriBackend: Backend = {
   setLanguage: (lang) => invoke("set_language", { lang }),
   writeAttachment: (path, data) => invoke("write_attachment", { path, data }),
   readAttachment: (path) => invoke<string>("read_attachment", { path }),
+  hasAttachment: (path) => invoke<boolean>("has_attachment", { path }),
   revealAttachment: (path) => invoke("reveal_attachment", { path }),
   saveExport: (fileName, content) => invoke<boolean>("save_export", { fileName, content }),
   listReading: () => invoke<string[]>("list_reading"),
@@ -219,6 +222,7 @@ const browserBackend: Backend = {
     if (data === undefined) throw new Error(`${path} introuvable`);
     return data;
   },
+  hasAttachment: async (path) => path in readAttachments(),
   revealAttachment: async () => {},
   saveExport: downloadExport,
   // Kept apart from the data files: they aren't JSON, a load would report them.

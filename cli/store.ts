@@ -48,6 +48,23 @@ import { acquireLock, type LockOptions } from "./lock";
 
 export class TodoomError extends Error {}
 
+/** What the MCP server asks before a deletion for good (TOD-150); the command typed by hand asks nothing. */
+export interface DeletionGuard {
+  /** The board must have been in the trash, the card archived, at least this long. */
+  minAgeMs?: number;
+  /** A snapshot of the data folder is made before the board is removed. */
+  snapshotFirst?: boolean;
+}
+
+/** A date that can't be read counts as just now: nothing is deleted on a doubt. */
+function refuseTooSoon(since: string, guard: DeletionGuard, what: string) {
+  if (!guard.minAgeMs) return;
+  const age = Date.now() - Date.parse(since);
+  if (age >= guard.minAgeMs) return;
+  const hours = Math.ceil((guard.minAgeMs - (Number.isFinite(age) ? Math.max(0, age) : 0)) / 3_600_000);
+  throw new TodoomError(`${what} depuis trop peu : la suppression définitive par le serveur MCP attend 24 h (encore ${hours} h). Elle reste possible depuis l'application ou la commande « todoom ».`);
+}
+
 /** The card changed on disk between its reading and its writing: the operation is done again on the fresh version. */
 class StaleCard extends Error {}
 
@@ -1102,9 +1119,11 @@ export class Store {
    * Deletes a board for good, with all its cards, comments, history and files:
    * only one already in the trash, the app's own caution.
    */
-  purgeBoard(wanted: string) {
+  purgeBoard(wanted: string, guard: DeletionGuard = {}) {
     const board = this.board(wanted);
     if (!board.archivedAt) throw new TodoomError(`Le tableau « ${board.name} » n'est pas dans la corbeille : mets-le d'abord à la corbeille (todoom board trash / trash_board).`);
+    refuseTooSoon(board.archivedAt, guard, `Le tableau « ${board.name} » est à la corbeille`);
+    if (guard.snapshotFirst) this.writeSnapshot("manual");
     const dir = this.boardDir(board.id);
     refuseLinks(this.dir, dir);
     const cards = this.cards(board).length;
@@ -2082,8 +2101,9 @@ export class Store {
    * files. Only an archived card: archiving first is the app's « are you sure ».
    * Links other cards have to it stay, as in the app, and lead nowhere.
    */
-  deleteCard(cardId: string) {
+  deleteCard(cardId: string, guard: DeletionGuard = {}) {
     const found = this.anyCard(cardId);
+    if (found.card.archivedAt) refuseTooSoon(found.card.archivedAt, guard, `${refOf(found.board, found.card) ?? found.card.id} est archivée`);
     if (found.cold) {
       // Filed away (TOD-122): its folder in the archive holds all that goes with it.
       const dir = join(this.dir, archiveDir(found.board.id, found.card.id));
@@ -2313,8 +2333,12 @@ export class Store {
   /** This computer's snapshots, newest first, as the app's Settings page lists them. */
   snapshots() {
     this.refuseScopedSnapshot();
-    if (!existsSync(this.snapshotDir)) return { dir: this.snapshotDir, snapshots: [] };
-    const list = readdirSync(this.snapshotDir, { withFileTypes: true })
+    return { dir: this.snapshotDir, snapshots: this.snapshotList() };
+  }
+
+  private snapshotList() {
+    if (!existsSync(this.snapshotDir)) return [];
+    return readdirSync(this.snapshotDir, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith(".json") && isSnapshotName(e.name.slice(0, -5)))
       .map((e) => {
         const name = e.name.slice(0, -5);
@@ -2322,7 +2346,6 @@ export class Store {
         return { name, kind, day, time, size: lstatSync(join(this.snapshotDir, e.name)).size };
       })
       .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
-    return { dir: this.snapshotDir, snapshots: list };
   }
 
   /**
@@ -2332,6 +2355,10 @@ export class Store {
    */
   takeSnapshot(kind: Exclude<SnapshotKind, "daily"> = "manual") {
     this.refuseScopedSnapshot();
+    return this.writeSnapshot(kind);
+  }
+
+  private writeSnapshot(kind: Exclude<SnapshotKind, "daily">) {
     const files: FileEntry[] = [];
     for (const rel of dataFiles(this.dir)) {
       if (!isSnapshotData(rel)) continue;
@@ -2356,14 +2383,14 @@ export class Store {
     writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
     renameSync(tmp, target);
     const keep = (this.settings().settings as Record<string, unknown>).snapshotKeep as number;
-    for (const old of toPrune(this.snapshots().snapshots.map((s) => s.name), keep)) if (old !== name) rmSync(join(this.snapshotDir, `${old}.json`), { force: true });
+    for (const old of toPrune(this.snapshotList().map((s) => s.name), keep)) if (old !== name) rmSync(join(this.snapshotDir, `${old}.json`), { force: true });
     return { name, files: Object.keys(snapshot.files).length };
   }
 
   /**
    * Puts the data files back as in the snapshot, as the app does (TOD-109): a
    * snapshot of the current state is made first (« avant restauration »), so the
-   * restore can be undone; then each file is written back and the data files made
+   * restore can be undone; then each file is written back, then the data files made
    * since are removed. Only Todoom data files are touched (not the presence files,
    * nor the agent's state, nor attached files themselves). The app picks it up.
    */
@@ -2396,15 +2423,7 @@ export class Store {
       }
     }
     const before = this.takeSnapshot("before-restore").name;
-    let removed = 0;
-    for (const rel of dataFiles(this.dir)) {
-      // The archive kept apart is written back, never emptied (TOD-122), as in the app.
-      if (!isRestorable(rel) || isCold(rel) || Object.hasOwn(files, rel)) continue;
-      const target = join(this.dir, ...rel.split("/"));
-      refuseLinks(this.dir, target);
-      rmSync(target, { force: true });
-      removed++;
-    }
+    // Written first, removed after: cut short, a restore leaves what was there.
     for (const [rel, content] of entries as [string, string][]) {
       const target = join(this.dir, ...rel.split("/"));
       // settings.json is at the top of the data folder: no folder to make for it.
@@ -2415,6 +2434,15 @@ export class Store {
       rmSync(tmp, { force: true, recursive: true });
       writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
       renameSync(tmp, target);
+    }
+    let removed = 0;
+    for (const rel of dataFiles(this.dir)) {
+      // The archive kept apart is written back, never emptied (TOD-122), as in the app.
+      if (!isRestorable(rel) || isCold(rel) || Object.hasOwn(files, rel)) continue;
+      const target = join(this.dir, ...rel.split("/"));
+      refuseLinks(this.dir, target);
+      rmSync(target, { force: true });
+      removed++;
     }
     return { restored: name, written: entries.length, removed, before };
   }

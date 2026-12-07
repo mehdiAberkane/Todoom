@@ -37,6 +37,23 @@ function useImage(a: Attachment, boardId: string): string | null {
   return src;
 }
 
+/** True once the attached file is known not to be there. */
+function useMissing(a: Attachment, boardId: string): boolean {
+  const path = attachmentFilePath(a, boardId);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    backend
+      .hasAttachment(path)
+      .then((there) => alive && setMissing(!there))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  return missing;
+}
+
 /** The card's files: images shown, the others listed; attach with the button, a paste, or a drop. */
 export function AttachmentsSection({ attachments, boardId, onAdd, onRemove, error }: AttachmentProps & { error: string | null }) {
   const input = useRef<HTMLInputElement>(null);
@@ -77,6 +94,7 @@ export function AttachmentsSection({ attachments, boardId, onAdd, onRemove, erro
 
 function AttachmentItem({ a, boardId, onZoom, onRemove }: { a: Attachment; boardId: string; onZoom: () => void; onRemove: () => void }) {
   const src = useImage(a, boardId);
+  const missing = useMissing(a, boardId);
   return (
     <li className="attachment" title={`${a.name} · ${formatSize(a.size)} · ${formatDateTime(a.createdAt)} · ${a.author.host}`}>
       {isImage(a) ? (
@@ -87,7 +105,7 @@ function AttachmentItem({ a, boardId, onZoom, onRemove }: { a: Attachment; board
         <span className="attach-icon">📄</span>
       )}
       <span className="attach-name">{a.name}</span>
-      <span className="attach-size muted">{formatSize(a.size)}</span>
+      {missing ? <span className="attach-missing">{t("attach.missing")}</span> : <span className="attach-size muted">{formatSize(a.size)}</span>}
       {isTauri && (
         <button className="icon-btn" onClick={() => backend.revealAttachment(attachmentFilePath(a, boardId)).catch(() => {})} title={t("attach.reveal")}>
           📂

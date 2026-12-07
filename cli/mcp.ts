@@ -108,12 +108,22 @@ export function strictInput(tool: string, shape: z.ZodRawShape) {
   });
 }
 
+export interface McpOptions {
+  board?: string;
+  /** Folders attach_file may read (--attach-from). */
+  attachFrom?: string[];
+  /** Deletions for good without the 24 h wait (--allow-immediate-delete). */
+  immediateDelete?: boolean;
+}
+
 /** `board`: the only board the tools see (`todoom mcp --board`), for an agent working on one project. */
-export function createServer(dir: string, opts: { board?: string; attachFrom?: string[] } = {}): McpServer {
+export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   // Changes and comments made through MCP are signed as Claude unless TODOOM_AGENT says otherwise.
   const store = new Store(dir, identity("mcp", process.env.TODOOM_AGENT ?? "Claude"));
   if (opts.board) store.restrictTo(opts.board);
   const roots = attachRoots(opts.attachFrom);
+  // A trapped card must not chain « trash then delete » in one go (TOD-150).
+  const minAgeMs = opts.immediateDelete ? 0 : 24 * 3_600_000;
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
@@ -293,11 +303,11 @@ export function createServer(dir: string, opts: { board?: string; attachFrom?: s
     {
       title: "Delete a board for good",
       description:
-        "Deletes a board already in the trash for good, with all its cards, comments, history and files: it cannot be undone. Refused for a board not in the trash. Only when the user asks for this board to be deleted.",
+        "Deletes a board already in the trash for good, with all its cards, comments, history and files: it cannot be undone. Refused for a board not in the trash, or trashed less than 24 hours ago; a snapshot of the data folder is made first (without the attached files). Only when the user asks for this board to be deleted.",
       inputSchema: { board: z.string().describe("Board name") },
       annotations: { ...writes, destructiveHint: true },
     },
-    ({ board }) => run(() => store.purgeBoard(board)),
+    ({ board }) => run(() => store.purgeBoard(board, { minAgeMs, snapshotFirst: true })),
   );
 
   const columnSettings = {
@@ -564,11 +574,11 @@ export function createServer(dir: string, opts: { board?: string; attachFrom?: s
     {
       title: "Delete a card for good",
       description:
-        "Deletes an archived card for good, with its comments, history and attached files: it cannot be undone. Refused for a card not archived (archive_card first). Only when the user asks for this card to be deleted.",
+        "Deletes an archived card for good, with its comments, history and attached files: it cannot be undone. Refused for a card not archived (archive_card first), or archived less than 24 hours ago. Only when the user asks for this card to be deleted.",
       inputSchema: { card: z.string().describe("Card short id (SOL-42) or id") },
       annotations: { ...writes, destructiveHint: true },
     },
-    ({ card }) => run(() => store.deleteCard(card)),
+    ({ card }) => run(() => store.deleteCard(card, { minAgeMs })),
   );
 
   server.registerTool(
@@ -657,7 +667,7 @@ export function createServer(dir: string, opts: { board?: string; attachFrom?: s
         "reviewNotifications.releaseStarted": z.boolean().nullable().optional(),
         "reviewNotifications.releaseFinished": z.boolean().nullable().optional(),
         boardTemplate: z.string().nullable().optional().describe("simple, dev, or the name of a board to copy"),
-        snapshotKeep: z.number().int().min(1).max(365).nullable().optional().describe("Daily snapshots kept on each computer"),
+        snapshotKeep: z.number().int().min(7).max(365).nullable().optional().describe("Daily snapshots kept on each computer (7 at least)"),
         captureBoard: z.string().nullable().optional().describe("Board (name) quick capture and the phone's ideas go to"),
         readingCopy: z.boolean().nullable().optional().describe("Text summaries for the phone (« lecture » folder)"),
         weeklySummary: z.boolean().nullable().optional().describe("A summary of each past week in « lecture »"),
@@ -996,6 +1006,6 @@ export function createServer(dir: string, opts: { board?: string; attachFrom?: s
   return server;
 }
 
-export async function serveMcp(dir: string, board?: string, attachFrom?: string[]) {
-  await createServer(dir, { board, attachFrom }).connect(new StdioServerTransport());
+export async function serveMcp(dir: string, opts: McpOptions = {}) {
+  await createServer(dir, opts).connect(new StdioServerTransport());
 }

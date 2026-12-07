@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "remove_path",
     "write_attachment",
     "read_attachment",
+    "has_attachment",
     "reveal_attachment",
     "list_snapshots",
     "save_snapshot",

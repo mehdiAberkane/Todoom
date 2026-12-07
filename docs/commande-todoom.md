@@ -144,6 +144,10 @@ sans cette option, ceux du dossier où le serveur est lancé (pour Claude Code, 
 dossier contient le dossier personnel. Jamais un fichier caché, une clé (`id_*`, `*.pem`, `*.key`…), un
 `.env`, ni rien sous `.ssh`, `.aws` ou `.gnupg`.
 
+**Suppressions définitives** : par le serveur MCP, `purge_board` et `delete_card` n'acceptent qu'un tableau
+à la corbeille ou une carte archivée depuis 24 h au moins (`--allow-immediate-delete` au lancement pour s'en
+passer), et `purge_board` fait d'abord un instantané. La commande tapée à la main ne demande pas ce délai.
+
 **Un paramètre inconnu est refusé**, jamais ignoré : l'appel échoue sans rien écrire, et l'erreur nomme le
 paramètre, celui qui était sans doute voulu, et ceux que l'outil prend. Exemple : `labels` dans `update_card`
 donne « did you mean addLabels? », `column` y donne « use move_card ». Le schéma publié aux clients le dit

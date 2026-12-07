@@ -9,6 +9,8 @@ import { isCold } from "./coldStorage";
 export const DEFAULT_KEEP = 14;
 /** Snapshots made by hand or before a restore: the last ones kept, apart from the daily ones. */
 const KEEP_OTHERS = 5;
+/** No snapshot younger than this is ever pruned, whatever the settings say (TOD-150). */
+export const KEEP_DAYS = 7;
 
 export type SnapshotKind = "daily" | "manual" | "before-restore";
 
@@ -66,12 +68,18 @@ export function parseName(name: string): { kind: SnapshotKind; day: string; time
 /** Whether today's snapshot is still to make. */
 export const needsDaily = (names: string[], today: string) => !names.includes(today);
 
-/** The snapshots to delete: past the last `keep` daily ones, and past the last few others. */
-export function toPrune(names: string[], keep = DEFAULT_KEEP): string[] {
+/**
+ * The snapshots to delete: past the last `keep` daily ones, and past the last few
+ * others. Never a recent one, nor the last made before a restore: a lowered
+ * setting and a run of new snapshots can't empty the safety net (TOD-150).
+ */
+export function toPrune(names: string[], keep = DEFAULT_KEEP, now = new Date()): string[] {
   const newestFirst = [...names].sort().reverse();
   const daily = newestFirst.filter((n) => parseName(n).kind === "daily");
   const others = newestFirst.filter((n) => parseName(n).kind !== "daily");
-  return [...daily.slice(Math.max(1, keep)), ...others.slice(KEEP_OTHERS)];
+  const recent = toISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - KEEP_DAYS + 1));
+  const undo = others.find((n) => parseName(n).kind === "before-restore");
+  return [...daily.slice(Math.max(1, keep)), ...others.slice(KEEP_OTHERS)].filter((n) => n !== undo && parseName(n).day < recent);
 }
 
 /**
