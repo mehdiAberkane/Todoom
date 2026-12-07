@@ -113,9 +113,17 @@ function writeNew(path: string, content: string | Uint8Array) {
 export function writeAtomic(target: string, content: string) {
   const tmp = target.replace(/\.json$/, "") + ".json.tmp";
   writeNew(tmp, content);
-  try {
-    renameSync(tmp, target);
-  } catch {
+  // Drive or an antivirus holds a file for a moment: tried again before giving up on the rename.
+  const renamed = [1, 2, 3].some((attempt) => {
+    try {
+      renameSync(tmp, target);
+      return true;
+    } catch {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * attempt);
+      return false;
+    }
+  });
+  if (!renamed) {
     // Some virtual drives refuse renames over existing files.
     rmSync(tmp, { force: true });
     if (isLink(target)) throw new Refused(`${target} passe par un lien : refusé.`);

@@ -3,7 +3,8 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/types";
@@ -181,11 +182,33 @@ function writeAtomic(root: string, path: string, data: unknown) {
   if (Buffer.byteLength(text) > MAX_DATA_FILE_BYTES) throw new TodoomError(`Refusé : le fichier dépasserait 5 Mo (${path}).`);
   refuseLinks(root, path);
   refuseUnreadable(root, path);
-  const tmp = `${path}.${process.pid}.tmp`;
-  // Never written through a link left there: removed (the link, not its target), then created new.
-  rmSync(tmp, { force: true, recursive: true });
-  writeFileSync(tmp, text, { encoding: "utf8", flag: "wx" });
-  renameSync(tmp, path);
+  // A name of its own, created new: never written through a link left there.
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    const fd = openSync(tmp, "wx");
+    try {
+      writeFileSync(fd, text, "utf8");
+      fsyncSync(fd); // on disk before it takes the file's place
+    } finally {
+      closeSync(fd);
+    }
+    renameRetrying(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/** Drive or an antivirus holds a file for a moment: the rename is tried again before giving up. */
+function renameRetrying(from: string, to: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return renameSync(from, to);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      if (attempt >= 5 || !["EBUSY", "EPERM", "EACCES"].includes(code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * attempt);
+    }
+  }
 }
 
 /**
@@ -551,8 +574,19 @@ export class Store {
     return boards.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
   }
 
-  board(wanted: string): Board {
-    return byName(this.boards(true), wanted, "Tableau");
+  /** A board by name or id: the ones in use go before those in the trash, unless `trashedFirst`. */
+  board(wanted: string, trashedFirst = false): Board {
+    const all = this.boards(true);
+    const w = normalize(wanted);
+    const preferred = (b: Board) => !!b.archivedAt === trashedFirst;
+    // A full name beats the start of another one, whichever of the two is in the trash.
+    const exact = all.filter((b) => normalize(b.name) === w || b.id === wanted);
+    if (exact.length) {
+      const first = exact.filter(preferred);
+      return byName(first.length ? first : exact, wanted, "Tableau");
+    }
+    const started = all.filter((b) => preferred(b) && normalize(b.name).startsWith(w));
+    return w && started.length === 1 ? started[0] : byName(all, wanted, "Tableau");
   }
 
   cards(board: Board): Card[] {
@@ -1151,7 +1185,7 @@ export class Store {
 
   /** Takes a board out of the trash. */
   restoreBoard(wanted: string) {
-    const board = this.board(wanted);
+    const board = this.board(wanted, true);
     if (board.archivedAt) {
       if (this.allBoards().some((b) => b.id !== board.id && normalize(b.name) === normalize(board.name)))
         throw new TodoomError(`Un autre tableau s'appelle déjà « ${board.name} » : renomme l'un des deux d'abord.`);
@@ -1165,7 +1199,7 @@ export class Store {
    * only one already in the trash, the app's own caution.
    */
   purgeBoard(wanted: string, guard: DeletionGuard = {}) {
-    const board = this.board(wanted);
+    const board = this.board(wanted, true);
     if (!board.archivedAt) throw new TodoomError(`Le tableau « ${board.name} » n'est pas dans la corbeille : mets-le d'abord à la corbeille (todoom board trash / trash_board).`);
     refuseTooSoon(board.archivedAt, guard, `Le tableau « ${board.name} » est à la corbeille`);
     if (guard.snapshotFirst) this.writeSnapshot("manual");
@@ -1459,6 +1493,8 @@ export class Store {
     this.beforeWrite?.(card);
     const onDisk = this.stamp(board, card.id);
     if (onDisk !== (previous ? (previous.updatedAt ?? "") : undefined)) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
+    // A history that can't be read refuses the change before anything is written.
+    this.readHistory(board, card.id);
     writeAtomic(this.dir, path, saved);
     this.putAwayCopies(board, card.id);
     this.record(board, previous, saved);
@@ -1470,24 +1506,25 @@ export class Store {
     this.appendEvents(board, next, eventsFor(changesBetween(previous, next, board), this.who.author));
   }
 
-  private appendEvents(board: Board, next: Card, events: HistoryEvent[]) {
-    if (!events.length) return;
+  /** This tool's history of a card. Only a missing file starts a new one: one that can't be read is never written over. */
+  private readHistory(board: Board, cardId: string) {
     const writer = writerName(this.who.author.host, this.who.tool);
-    const path = join(this.dir, historyPath(board.id, next.id, writer));
-    // Only a missing file starts a new history: one that can't be read is never written over.
+    const path = join(this.dir, historyPath(board.id, cardId, writer));
     const unreadable = () =>
-      new TodoomError(`Changement enregistré, mais son historique ${shown(this.dir, path)} est illisible : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
-    let earlier: HistoryEvent[] = [];
+      new TodoomError(`Rien n'est changé : l'historique ${shown(this.dir, path)} est illisible : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
     let raw: unknown;
     try {
       raw = readJson(this.dir, path);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw unreadable();
     }
-    if (raw !== undefined) {
-      if (historyProblem(raw)) throw unreadable();
-      earlier = (raw as { events: HistoryEvent[] }).events;
-    }
+    if (raw !== undefined && historyProblem(raw)) throw unreadable();
+    return { writer, path, earlier: (raw as { events: HistoryEvent[] } | undefined)?.events ?? [] };
+  }
+
+  private appendEvents(board: Board, next: Card, events: HistoryEvent[]) {
+    if (!events.length) return;
+    const { writer, path, earlier } = this.readHistory(board, next.id);
     mkdirUnder(this.dir, dirname(path));
     // Capped as in the app (TOD-92): the latest events, the creation always kept.
     writeAtomic(this.dir, path, { cardId: next.id, writer, events: capped([...earlier, ...events]) });
@@ -1605,6 +1642,8 @@ export class Store {
     const { card, board: source } = this.card(cardId);
     const found = this.board(boardName);
     if (found.archivedAt) throw new TodoomError(`Le tableau « ${found.name} » est dans la corbeille`);
+    const resumed = this.finishMove(card.id, source, found);
+    if (resumed) return resumed;
     if (found.id === source.id) return columnName ? this.move(cardId, columnName) : this.view(card, source);
     const target = this.ensureKey(found);
     const column = columnName ? this.column(target, columnName) : target.columns[0];
@@ -1636,19 +1675,22 @@ export class Store {
     for (const { kind, to } of folders) {
       if (existsSync(to)) throw new TodoomError(`Le tableau « ${target.name} » a déjà un dossier ${kind}/${card.id} : rien n'est déplacé.`);
     }
+    this.readHistory(source, card.id);
     // Read again just before moving: changed since (by the app), the operation starts over.
     this.beforeWrite?.(card);
     if (this.stamp(source, card.id) !== card.updatedAt) {
       throw new StaleCard(`La carte ${card.id} a changé pendant le déplacement : réessaie.`);
     }
+    // The new card first and the old one last: cut short, the card is on both boards, never on none.
+    mkdirUnder(this.dir, dirname(targetPath));
+    writeAtomic(this.dir, targetPath, saved);
     const done: { from: string; to: string }[] = [];
     try {
       for (const { from, to } of folders) {
         mkdirUnder(this.dir, dirname(to));
-        renameSync(from, to);
+        renameRetrying(from, to);
         done.push({ from, to });
       }
-      writeAtomic(this.dir, targetPath, saved);
     } catch (e) {
       // Put back what already moved: the card stays whole on its board.
       for (const { from, to } of done.reverse()) {
@@ -1658,15 +1700,67 @@ export class Store {
           /* left where it is: the error says what failed */
         }
       }
+      rmSync(targetPath, { force: true });
       throw e;
     }
     this.putAwayCopies(source, card.id);
     rmSync(sourcePath, { force: true });
-    const columnName0 = source.columns.find((c) => c.id === card.columnId)?.name ?? "?";
-    this.appendEvents(target, saved, [
-      { at: new Date().toISOString(), by: this.who.author, field: "board", from: `${source.name} / ${columnName0}`, to: `${target.name} / ${column.name}` },
-    ]);
+    this.recordMove(card, source, saved, target);
     return this.view(saved, target);
+  }
+
+  private recordMove(before: Card, source: Board, after: Card, target: Board) {
+    const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
+    this.appendEvents(target, after, [
+      { at: new Date().toISOString(), by: this.who.author, field: "board", from: `${source.name} / ${column(source, before.columnId)}`, to: `${target.name} / ${column(target, after.columnId)}` },
+    ]);
+  }
+
+  /**
+   * A move to `target` cut short (crash, folder held by Drive) leaves the card on both
+   * boards: asked again, it is finished. Null when there is nothing of the kind.
+   */
+  private finishMove(cardId: string, found: Board, target: Board): CardView | null {
+    const source = found.id !== target.id ? found : this.boards(true).find((b) => b.id !== target.id && this.cardFiles(b, cardId).size);
+    if (!source || !this.cardFiles(target, cardId).size || !this.cardFiles(source, cardId).size) return null;
+    const old = this.readCard(source, cardId);
+    const there = this.readCard(target, cardId);
+    // Same id, created at another moment: two cards, not one move.
+    if (old.createdAt !== there.createdAt) return null;
+    let kept = there;
+    // Changed on its old board since the move was cut: that content is the latest.
+    if ((old.updatedAt ?? "") > (there.updatedAt ?? "")) {
+      kept = { ...old, ...mapByName(old, source, target), boardId: target.id, columnId: there.columnId, order: there.order, number: there.number, updatedAt: nextUpdatedAt(old.updatedAt) };
+      checkCard(kept);
+      writeAtomic(this.dir, join(this.boardDir(target.id), "cards", `${cardId}.json`), kept);
+    }
+    for (const kind of ["comments", "history", "attachments"]) {
+      this.carry(join(this.boardDir(source.id), kind, cardId), join(this.boardDir(target.id), kind, cardId), kind === "history");
+    }
+    this.putAwayCopies(source, cardId);
+    rmSync(join(this.boardDir(source.id), "cards", `${cardId}.json`), { force: true });
+    this.recordMove(old, source, kept, target);
+    return this.view(kept, target);
+  }
+
+  /** Moves what a folder still holds into the other one, which keeps its own files; two histories of one writer are joined. */
+  private carry(from: string, to: string, history: boolean) {
+    refuseLinks(this.dir, from);
+    refuseLinks(this.dir, to);
+    if (!existsSync(from)) return;
+    mkdirUnder(this.dir, to);
+    for (const name of readdirSync(from)) {
+      const [source, dest] = [join(from, name), join(to, name)];
+      if (!existsSync(dest)) {
+        renameRetrying(source, dest);
+      } else if (history && name.endsWith(".json")) {
+        const [a, b] = [readJson(this.dir, source), readJson(this.dir, dest)] as { events: HistoryEvent[] }[];
+        if (historyProblem(a) || historyProblem(b)) continue;
+        const events = [...new Map([...a.events, ...b.events].map((e) => [JSON.stringify(e), e])).values()].sort((x, y) => x.at.localeCompare(y.at));
+        writeAtomic(this.dir, dest, { ...b, events: capped(events) });
+      }
+    }
+    rmSync(from, { recursive: true, force: true });
   }
 
   archive(cardId: string): CardView {
@@ -1881,13 +1975,15 @@ export class Store {
    */
   next(boardName: string, opts: { column?: string } = {}) {
     const board = this.board(boardName);
-    const column = opts.column ? this.column(board, opts.column) : (board.columns.find((c) => normalize(c.name) === "a faire") ?? board.columns[0]);
-    if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
+    const column = opts.column ? this.column(board, opts.column) : board.columns.find((c) => normalize(c.name) === "a faire");
+    if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a pas de colonne « À faire » : donne la colonne (--column, ou column).`);
+    // A dependency counts wherever it is, even outside the board an agent is limited to: only its state is read.
+    const everywhere = this.allBoards(true);
     const blocked = (card: Card) =>
       card.links.some((l) => {
         if (l.type !== "dependsOn") return false;
         try {
-          const other = this.card(l.cardId);
+          const other = this.card(l.cardId, everywhere);
           return !blocksNoMore(other.card, other.board);
         } catch {
           return false; // a card gone blocks nothing
@@ -2094,6 +2190,9 @@ export class Store {
     if (!text.trim()) throw new TodoomError("Le commentaire est vide");
     const { card, board } = this.card(cardId);
     const comment: CardComment = { id: uid(), cardId: card.id, createdAt: new Date().toISOString(), author: this.who.author, text: text.trim() };
+    // One the readers would refuse would be written, then never shown.
+    const problem = commentProblem(comment);
+    if (problem) throw new TodoomError(refusal("Commentaire", problem));
     const path = join(this.dir, commentPath(comment, board.id));
     mkdirUnder(this.dir, dirname(path));
     writeAtomic(this.dir, path, comment);
