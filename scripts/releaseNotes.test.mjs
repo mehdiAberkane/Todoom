@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { nameNext, sectionOf } from "./releaseNotes.mjs";
 
@@ -18,5 +19,13 @@ describe("release notes (TOD-125)", () => {
     expect(sectionOf(named, "v0.20.0")).toBe("- Réglages.");
     expect(nameNext("## Prochaine version\n", "0.21.0")).toBeNull();
     expect(nameNext("# Notes\n", "0.21.0")).toBeNull();
+  });
+});
+
+describe("the published Docker image (TOD-147)", () => {
+  it("is run by compose.yaml in the version of the app, which release.mjs keeps in step", () => {
+    const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    const { version } = JSON.parse(read("package.json"));
+    expect(read("compose.yaml")).toContain(`image: ghcr.io/mehdiaberkane/todoom:${version}`);
   });
 });
