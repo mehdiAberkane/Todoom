@@ -26,6 +26,10 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
 
 - **Mises à jour** : chaque mise à jour est signée ; une installation n'accepte que
   les mises à jour signées par la clé du projet ([docs/cle-de-signature.md](docs/cle-de-signature.md)).
+- **`todoom serve`** : écoute sur 127.0.0.1 par défaut ; toute autre adresse demande un jeton,
+  et du HTTPS par un proxy inverse. Les en-têtes `Host` et `Origin` sont vérifiés, et l'API
+  refuse les requêtes sans son en-tête, contre les pages web tierces. Un seul utilisateur :
+  qui a le jeton a tout le dossier.
 - **Dossier de données** : quiconque peut écrire dans le dossier Todoom (par exemple
   le dossier Google Drive partagé) peut modifier les tableaux. Les fichiers au format
   inattendu sont signalés et ne sont jamais écrasés ([schema/](schema/)). L'application,

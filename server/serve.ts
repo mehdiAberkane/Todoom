@@ -1,0 +1,252 @@
+// `todoom serve`: Todoom in a browser (TOD-144). Serves the built interface and
+// an API that is the app's Backend interface over HTTP, on the same data folder.
+//
+// Security: listens on this computer only; any other address needs a token (and
+// HTTPS from a reverse proxy). A web page the user visits can reach 127.0.0.1,
+// so the Host and Origin of every request are checked (DNS rebinding, cross-site
+// requests), and the API only answers requests carrying its own header.
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { hostname, homedir } from "node:os";
+import { extname, join } from "node:path";
+import * as files from "./files";
+
+export interface ServeOptions {
+  /** The data folder. */
+  dataDir: string;
+  /** The built interface (npm run build). */
+  staticDir: string;
+  /** Snapshots and this server's settings: never in the data folder. */
+  stateDir: string;
+  /** Address to listen on. */
+  host: string;
+  port: number;
+  /** Password asked by the browser (any user name). Required outside this computer. */
+  token?: string;
+  /** Host names accepted besides this computer's own, for a reverse proxy. */
+  allowedHosts?: string[];
+  /** The name this server signs with: never the desktop app's, they would write the same files. */
+  name?: string;
+  /** How often the folder is looked at, for changes made elsewhere. */
+  pollMs?: number;
+}
+
+export const MIN_TOKEN = 16;
+const LOOPBACK = ["127.0.0.1", "::1", "localhost"];
+export const isLoopback = (host: string) => LOOPBACK.includes(host);
+
+export function defaultStateDir(): string {
+  const app = "fr.devsecopsforce.todoom";
+  if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), app, "server");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", app, "server");
+  return join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), app, "server");
+}
+
+export const defaultName = () => `${hostname()}-web`;
+
+export const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'";
+
+const HEADERS = {
+  "Content-Security-Policy": CSP,
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/** HTTP Basic: the browser asks, and sends it with the page, the API and the events. */
+function authorized(req: IncomingMessage, token: string): boolean {
+  const [scheme, value] = (req.headers.authorization ?? "").split(" ");
+  if (scheme !== "Basic" || !value) return false;
+  const decoded = Buffer.from(value, "base64").toString("utf8");
+  return timingSafeEqual(digest(decoded.slice(decoded.indexOf(":") + 1)), digest(token));
+}
+
+/** The host name of a Host header, without its port. */
+const hostOf = (header: string) => (header.startsWith("[") ? header.slice(1, header.indexOf("]")) : header.split(":")[0]).toLowerCase();
+
+function body(req: IncomingMessage, limit: number): Promise<string> {
+  return new Promise((done, fail) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        fail(new files.Refused("Requête trop grosse"));
+        req.destroy();
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", fail);
+  });
+}
+
+const MB = 1024 * 1024;
+// A JSON string may double a file's size once escaped; snapshots and attachments are bigger.
+const LIMITS: Record<string, number> = { saveSnapshot: 2 * files.MAX_SNAPSHOT_BYTES, writeAttachment: 15 * MB };
+const DEFAULT_LIMIT = 12 * MB;
+
+type Method = { run: (args: unknown[]) => unknown; changes?: boolean };
+
+const str = (v: unknown): string => {
+  if (typeof v !== "string") throw new files.Refused("Argument invalide");
+  return v;
+};
+const optional = (v: unknown) => (v === null || v === undefined ? undefined : str(v));
+
+function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>): Record<string, Method> {
+  const root = o.dataDir;
+  const state = o.stateDir;
+  const changed = <T>(result: T) => (loader.forget(), result);
+  return {
+    getDataDir: { run: () => root },
+    hostname: { run: () => o.name ?? defaultName() },
+    loadAll: { run: ([since]) => loader.load(optional(since)) },
+    write: { run: ([path, content]) => changed(files.writeData(root, str(path), str(content))), changes: true },
+    remove: { run: ([path]) => changed(files.removeData(root, str(path))), changes: true },
+    writeAttachment: { run: ([path, data]) => files.writeAttachment(root, str(path), str(data)), changes: true },
+    readAttachment: { run: ([path]) => files.readAttachment(root, str(path)) },
+    listReading: { run: () => files.listReading(root) },
+    writeReading: { run: ([name, content]) => files.writeReading(root, str(name), str(content)) },
+    removeReading: { run: ([name]) => files.removeReading(root, str(name)) },
+    listInbox: { run: () => files.listInbox(root) },
+    readInbox: { run: ([name]) => files.readInbox(root, str(name)) },
+    removeInbox: { run: ([name]) => files.removeInbox(root, str(name)), changes: true },
+    localSettings: { run: () => files.readLocalSettings(state) },
+    saveLocalSettings: { run: ([content]) => files.saveLocalSettings(state, str(content)) },
+    listSnapshots: { run: () => files.listSnapshots(state) },
+    saveSnapshot: { run: ([name, content]) => files.saveSnapshot(state, str(name), str(content)) },
+    deleteSnapshot: { run: ([name]) => files.deleteSnapshot(state, str(name)) },
+    restoreSnapshot: { run: ([name]) => changed(files.restoreSnapshot(root, state, str(name))), changes: true },
+    readArchive: { run: ([board]) => files.readArchive(root, optional(board)) },
+    archiveCardFiles: { run: ([board, card, back]) => changed(files.archiveCardFiles(root, str(board), str(card), back === true)), changes: true },
+  };
+}
+
+export function createTodoomServer(o: ServeOptions): Server {
+  if (!isLoopback(o.host) && !o.token) throw new Error(`Écouter sur ${o.host} ouvre Todoom au réseau : un jeton est obligatoire (TODOOM_TOKEN).`);
+  if (o.token && o.token.length < MIN_TOKEN) throw new Error(`Jeton trop court : ${MIN_TOKEN} caractères au moins.`);
+  const index = join(o.staticDir, "index.html");
+  if (!existsSync(index)) throw new Error(`Interface introuvable : ${index}. Lance « npm run build » d'abord.`);
+
+  const api = methods(o, files.createLoader(o.dataDir));
+  const hosts = new Set([...LOOPBACK, ...(o.allowedHosts ?? []).map((h) => h.toLowerCase())]);
+
+  // The open pages, told when the folder changes under them.
+  const clients = new Map<ServerResponse, string>();
+  let seen = "";
+  let poll: NodeJS.Timeout | undefined;
+  const tell = (except?: string) => {
+    for (const [res, id] of clients) if (id !== except) res.write("data: changed\n\n");
+  };
+  const look = () => {
+    try {
+      const now = files.folderState(o.dataDir);
+      if (now !== seen) {
+        seen = now;
+        tell();
+      }
+    } catch {
+      /* the folder is unreachable for now: next time */
+    }
+  };
+
+  function events(req: IncomingMessage, res: ServerResponse, id: string) {
+    res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    res.write(": open\n\n");
+    if (!clients.size) {
+      seen = files.folderState(o.dataDir);
+      // Looked at on a timer rather than watched: file events are not reliable on a mounted Drive folder.
+      poll = setInterval(look, o.pollMs ?? 3000);
+    }
+    clients.set(res, id);
+    req.on("close", () => {
+      clients.delete(res);
+      if (!clients.size) clearInterval(poll);
+    });
+  }
+
+  const send = (res: ServerResponse, status: number, value: unknown) => {
+    res.writeHead(status, { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(value));
+  };
+
+  async function call(req: IncomingMessage, res: ServerResponse, name: string) {
+    // A custom header and a JSON type: another site can't send them without a preflight, which gets no leave.
+    const client = req.headers["x-todoom"];
+    if (typeof client !== "string" || !req.headers["content-type"]?.startsWith("application/json")) return send(res, 403, { error: "Requête refusée" });
+    const method = Object.hasOwn(api, name) ? api[name] : undefined;
+    if (!method) return send(res, 404, { error: "Méthode inconnue" });
+    try {
+      const args: unknown = JSON.parse(await body(req, LIMITS[name] ?? DEFAULT_LIMIT));
+      if (!Array.isArray(args)) throw new files.Refused("Argument invalide");
+      const result = await method.run(args);
+      if (method.changes) {
+        // The page that wrote knows already; the others are told now, not at the next look.
+        if (clients.size) seen = files.folderState(o.dataDir);
+        tell(client);
+      }
+      send(res, 200, { result: result ?? null });
+    } catch (e) {
+      if (!res.headersSent) send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  function asset(res: ServerResponse, path: string) {
+    // Plain names only: no « .. », nothing hidden.
+    const parts = path.split("/").filter(Boolean);
+    if (parts.some((p) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(p))) return send(res, 404, { error: "Introuvable" });
+    const file = parts.length ? join(o.staticDir, ...parts) : index;
+    if (!existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: "Introuvable" });
+    let content: Buffer | string = readFileSync(file);
+    // How the page knows it is served by this server (backend.ts).
+    if (file === index) content = content.toString("utf8").replace("<head>", '<head>\n    <meta name="todoom-server" content="1" />');
+    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": file === index ? "no-store" : "max-age=3600" });
+    res.end(content);
+  }
+
+  function handle(req: IncomingMessage, res: ServerResponse) {
+    const host = req.headers.host ?? "";
+    if (!hosts.has(hostOf(host))) return send(res, 421, { error: "Nom d'hôte refusé (voir TODOOM_HOSTS)" });
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin.replace(/^https?:\/\//, "").toLowerCase() !== host.toLowerCase()) return send(res, 403, { error: "Origine refusée" });
+    const url = new URL(req.url ?? "/", "http://todoom");
+    // For a container's health check: says nothing about the data.
+    if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
+    if (o.token && !authorized(req, o.token)) {
+      res.writeHead(401, { ...HEADERS, "WWW-Authenticate": 'Basic realm="Todoom", charset="UTF-8"' });
+      return res.end();
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/api/")) return void call(req, res, url.pathname.slice(5));
+    if (req.method !== "GET") return send(res, 405, { error: "Méthode refusée" });
+    if (url.pathname === "/api/events") return events(req, res, url.searchParams.get("client") ?? "");
+    asset(res, url.pathname);
+  }
+
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch {
+      // A malformed address, a file gone or locked: this request fails, the server stays.
+      if (res.headersSent) res.destroy();
+      else send(res, 400, { error: "Requête impossible" });
+    }
+  });
+  server.on("close", () => clearInterval(poll));
+  return server;
+}

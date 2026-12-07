@@ -16,6 +16,7 @@ croisent :
 - l'application sur chaque ordinateur ;
 - la commande `todoom` et son serveur MCP ;
 - l'agent Python ;
+- `todoom serve`, l'interface dans un navigateur ;
 - le téléphone, par le dossier `boîte de réception`.
 
 ---
@@ -197,6 +198,7 @@ Todoom/
 | `src/lib/i18n.ts` | Tous les textes, en français puis en anglais : chaque clé ajoutée l'est dans les deux. |
 | `src/App.css`, `src/themes.css` | Le style. Toute couleur, police ou ombre passe par une variable du haut d'`App.css` : un thème (`themes.css`) n'est qu'un bloc de ces variables, déclaré aussi dans `PALETTES` (`src/lib/appearance.ts`). |
 | `cli/` | La commande `todoom` et le serveur MCP (`store.ts`, `mcp.ts`, `todoom.ts`). |
+| `server/` | `todoom serve` : l'interface dans un navigateur (`serve.ts`) et les règles de fichiers de `data.rs` en Node (`files.ts`). Une règle changée d'un côté l'est de l'autre. |
 | `agent/` | L'agent Python qui traite les tickets « En cours » ([agent/README.md](agent/README.md)). |
 | `schema/` | Schémas JSON des fichiers, à tenir à jour avec `validate.ts`. |
 | `.github/workflows/` | `ci.yml` (vérifications), `release.yml` (compilation et publication), `codeql.yml`. |

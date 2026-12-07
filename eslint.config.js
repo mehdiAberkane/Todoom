@@ -24,7 +24,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["cli/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
+    files: ["cli/**/*.ts", "server/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: { globals: globals.node },
     rules: { "@typescript-eslint/no-unused-vars": unused },

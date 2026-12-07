@@ -12,6 +12,7 @@ import { TrashModal } from "./TrashModal";
 import type { UpdateState } from "../lib/updater";
 import { t, tn } from "../lib/i18n";
 import type { IssueReason } from "../lib/validate";
+import { backend } from "../lib/backend";
 
 /** A loading problem, in the current language. */
 export const issueText = (reason: IssueReason) =>
@@ -226,7 +227,7 @@ export function Sidebar(props: Props) {
             <span className="dot" /> {error ? t("status.readError") : t(`status.${status}`)}
           </div>
         )}
-        <button className="data-dir" onClick={onSettings} title={t("sidebar.changeDataDir")}>
+        <button className="data-dir" onClick={onSettings} title={t(backend.kind === "http" ? "settings.dataDirServed" : "sidebar.changeDataDir")}>
           📁 <span>{dataDir}</span>
         </button>
         {props.trashed.length > 0 && (

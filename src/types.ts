@@ -244,3 +244,15 @@ export interface Presence {
   host: string;
   at: string;
 }
+
+/** A load of the data folder: the files read, and those not available yet (Google Drive still downloading them). */
+export interface Loaded {
+  /** Data files over MAX_DATA_FILE_BYTES: not read, listed as ignored (absent from older app versions). */
+  tooBig?: { path: string; size: number }[];
+  files: FileEntry[];
+  pending: string[];
+  /** The state of the data files but the heartbeats (absent from the browser backend, which always sends everything). */
+  revision?: string;
+  /** Nothing but heartbeats changed since the revision asked from: `files` holds the heartbeats only. */
+  unchanged?: boolean;
+}
