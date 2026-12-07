@@ -20,8 +20,20 @@ const INBOX_MAX_BYTES = 64 * 1024;
 export const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
 const FOLLOWERS = ["comments", "history", "attachments"];
 
-/** A request the rules refuse: its message is shown to the user. */
-export class Refused extends Error {}
+/** A request the rules refuse: its reason, written by Todoom, is shown to the user. */
+export class Refused extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+function noLink(root: string, path: string) {
+  try {
+    refuseLinks(root, path);
+  } catch {
+    throw new Refused(`${path.slice(root.length + 1).split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
+  }
+}
 
 export type Access = "write" | "remove";
 
@@ -86,7 +98,7 @@ export function resolve(root: string, rel: string): string {
   const parts = rel.split("/");
   if (!rel || parts.some((x) => !x || x === "." || x === ".." || x.includes("\\") || x.includes(":") || x.includes("\0"))) throw new Refused(`Chemin invalide : ${rel}`);
   const target = join(root, ...parts);
-  refuseLinks(root, target);
+  noLink(root, target);
   return target;
 }
 
@@ -290,7 +302,7 @@ const isInboxName = (n: string) => n.length > 0 && n.length <= 255 && !n.startsW
 function subFile(root: string, dir: string, name: string, valid: (n: string) => boolean): string {
   if (!valid(name)) throw new Refused(`Fichier refusé : ${name}`);
   const target = join(root, dir, name);
-  refuseLinks(root, target);
+  noLink(root, target);
   return target;
 }
 
@@ -314,7 +326,7 @@ export const removeReading = (root: string, name: string) => rmSync(subFile(root
 
 export function listInbox(root: string, create = true): InboxFile[] {
   const dir = join(root, INBOX_DIR);
-  refuseLinks(root, dir);
+  noLink(root, dir);
   if (create) mkdirSync(dir, { recursive: true });
   return names(dir)
     .filter(isInboxName)

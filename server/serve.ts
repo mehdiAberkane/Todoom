@@ -8,7 +8,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { hostname, homedir } from "node:os";
 import { extname, join } from "node:path";
 import * as files from "./files";
@@ -203,7 +203,9 @@ export function createTodoomServer(o: ServeOptions): Server {
       }
       send(res, 200, { result: result ?? null });
     } catch (e) {
-      if (!res.headersSent) send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      // Only Todoom's own refusals go to the page; anything else stays in the server's log.
+      if (!(e instanceof files.Refused)) console.error(`${name} :`, e);
+      if (!res.headersSent) send(res, 400, { error: e instanceof files.Refused ? e.reason : "Erreur du serveur Todoom (voir son journal)" });
     }
   }
 
@@ -212,8 +214,12 @@ export function createTodoomServer(o: ServeOptions): Server {
     const parts = path.split("/").filter(Boolean);
     if (parts.some((p) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(p))) return send(res, 404, { error: "Introuvable" });
     const file = parts.length ? join(o.staticDir, ...parts) : index;
-    if (!existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: "Introuvable" });
-    let content: Buffer | string = readFileSync(file);
+    let content: Buffer | string;
+    try {
+      content = readFileSync(file); // a folder or a missing file throws
+    } catch {
+      return send(res, 404, { error: "Introuvable" });
+    }
     // How the page knows it is served by this server (backend.ts).
     if (file === index) content = content.toString("utf8").replace("<head>", '<head>\n    <meta name="todoom-server" content="1" />');
     res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": file === index ? "no-store" : "max-age=3600" });
