@@ -19,10 +19,15 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-cli/todoom.mjs ./todoom.mjs
 # Inside the container the server listens to every address, so it demands
 # TODOOM_TOKEN; what the host publishes is chosen in compose.yaml.
+# The filesystem is read-only: the `todoom` command, run inside the container,
+# keeps its locks in /state, and shares the server's snapshots and settings.
 ENV NODE_ENV=production \
     TODOOM_DIR=/data \
     TODOOM_STATIC=/app/dist \
     TODOOM_STATE_DIR=/state \
+    XDG_CONFIG_HOME=/state \
+    TODOOM_SNAPSHOT_DIR=/state/snapshots \
+    TODOOM_LOCAL_SETTINGS=/state/settings.json \
     TODOOM_HOST=0.0.0.0 \
     TODOOM_PORT=8080 \
     TODOOM_HOSTNAME=docker
