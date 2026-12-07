@@ -217,8 +217,8 @@ jobs:
           expect() { [ "$1" = "$2" ] || { echo "::error::$3 : $1 au lieu de $2"; exit 1; }; }
           expect "$(status "$url/")" 401 "page sans mot de passe"
           expect "$(status -u "$auth" "$url/")" 200 "page avec mot de passe"
-          expect "$(api --data '["boards/ci/board.json","{\"id\":\"ci\"}"]' "$url/api/write")" 200 "écriture"
-          expect "$(cat "$RUNNER_TEMP/data/boards/ci/board.json")" '{"id":"ci"}' "fichier sur l'hôte"
+          expect "$(api --data '["boards/ci/board.json","{\"id\":\"ci\",\"name\":\"CI\",\"columns\":[]}"]' "$url/api/write")" 200 "écriture"
+          expect "$(cat "$RUNNER_TEMP/data/boards/ci/board.json")" '{"id":"ci","name":"CI","columns":[]}' "fichier sur l'hôte"
           # Recreated, the container finds the data again.
           docker compose up --detach --force-recreate --wait --wait-timeout 90
           curl -sf -u "$auth" -H 'Content-Type: application/json' -H 'X-Todoom: ci' --data '[]' "$url/api/loadAll" | grep -q 'boards/ci/board.json'
