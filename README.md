@@ -105,6 +105,34 @@ Dans le navigateur il manque ce qui n'existe que dans l'application : le choix d
 capture rapide, l'icône de la barre des tâches, la mise à jour automatique, « montrer dans
 l'explorateur » et le panneau PR/MR (pas de `gh` ni de `glab`). Les exports se téléchargent.
 
+## Todoom dans Docker
+
+La même chose dans un conteneur, sans Node sur la machine. Depuis le dépôt, crée un fichier
+`.env` à côté de `compose.yaml` (il est ignoré par git) :
+
+```
+TODOOM_DATA=C:/chemin/vers/Mon Drive/Todoom
+TODOOM_TOKEN=<un mot de passe d'au moins 16 caractères>
+```
+
+puis `docker compose up -d --build`, et ouvre http://localhost:8080. Le navigateur demande un
+mot de passe : celui de `TODOOM_TOKEN`, avec n'importe quel nom d'utilisateur. Le mettre à jour :
+`git pull`, puis la même commande. L'arrêter : `docker compose down`.
+
+- **Les données** restent dans ton dossier Todoom, monté sur `/data` : recréer le conteneur n'en
+  perd aucune. Le dossier doit déjà exister et contenir `boards/` (celui de l'application) ; un
+  chemin faux est une erreur, pas un dossier vide créé à côté. Les instantanés du conteneur sont
+  dans le volume `todoom-state`.
+- **Sécurité** : publié sur 127.0.0.1 seulement ; conteneur sans privilège, système de fichiers en
+  lecture seule, utilisateur non root. Pour y accéder depuis le réseau, garde ce port et mets un
+  proxy HTTPS devant, avec son nom public dans `TODOOM_HOSTS`.
+- **Docker Desktop sous Windows** : un dossier Google Drive est monté à travers WSL, qui peut
+  être lent et voir les changements avec du retard (le serveur relit le dossier toutes les
+  quelques secondes). Drive doit garder les fichiers disponibles hors connexion.
+- **Linux** : le conteneur écrit avec l'utilisateur 1000. Si le tien a un autre numéro, ajoute
+  `user: "<uid>:<gid>"` au service (les instantanés demandent alors un volume à ce même
+  utilisateur).
+
 ## Commande `todoom` et serveur MCP
 
 Pour les scripts, l'agent et Claude : `todoom cards Todoom --column "à faire"`,
