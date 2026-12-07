@@ -834,6 +834,7 @@ export class Store {
    * computer follows the shared ones for again.
    */
   setSettings(changes: Record<string, unknown>, opts: { shared?: boolean; reset?: string[] } = {}) {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les réglages valent pour tous les tableaux.");
     const keys = Object.keys(changes);
     const reset = opts.reset ?? [];
     const known = SETTINGS.map((x) => x.key).join(", ");

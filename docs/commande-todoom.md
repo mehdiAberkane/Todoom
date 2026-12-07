@@ -136,7 +136,13 @@ section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sh
 `duplicate_card`, `delete_card` (carte archivée seulement), `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
-l'import et les instantanés sont refusés (ils valent pour tout le dossier).
+l'import, les instantanés et `update_settings` sont refusés (ils valent pour tout le dossier).
+
+**Pièces jointes** : `attach_file` copie un fichier de cet ordinateur dans le dossier partagé. Il n'accepte
+que les fichiers des dossiers donnés au lancement avec `todoom mcp --attach-from <dossier>` (répétable) ;
+sans cette option, ceux du dossier où le serveur est lancé (pour Claude Code, celui du projet), sauf si ce
+dossier contient le dossier personnel. Jamais un fichier caché, une clé (`id_*`, `*.pem`, `*.key`…), un
+`.env`, ni rien sous `.ssh`, `.aws` ou `.gnupg`.
 
 **Un paramètre inconnu est refusé**, jamais ignoré : l'appel échoue sans rien écrire, et l'erreur nomme le
 paramètre, celui qui était sans doute voulu, et ceux que l'outil prend. Exemple : `labels` dans `update_card`
