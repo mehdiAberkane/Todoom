@@ -283,6 +283,10 @@ export function writeAttachment(root: string, rel: string, base64: string) {
   renameSync(tmp, target);
 }
 
+export function hasAttachment(root: string, rel: string): boolean {
+  return sizeOf(attachmentTarget(root, rel)) !== null;
+}
+
 export function readAttachment(root: string, rel: string): string {
   const target = attachmentTarget(root, rel);
   const size = sizeOf(target);
@@ -391,16 +395,17 @@ export function restoreSnapshot(root: string, state: string, name: string): { wr
     if (!restorable(rel)) throw new Refused(`Instantané refusé : ${rel} n'est pas un fichier de données Todoom.`);
     if (typeof content !== "string" || !isJson(content)) throw new Refused(`Instantané abîmé : ${rel}`);
   }
+  // Written first, removed after: cut short, a restore leaves what was there.
+  for (const [rel, content] of entries) {
+    const target = resolve(root, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    writeAtomic(target, content as string);
+  }
   let removed = 0;
   for (const l of list(root)) {
     if (!restorable(l.rel) || Object.hasOwn(files, l.rel)) continue;
     rmSync(l.path);
     removed++;
-  }
-  for (const [rel, content] of entries) {
-    const target = resolve(root, rel);
-    mkdirSync(dirname(target), { recursive: true });
-    writeAtomic(target, content as string);
   }
   return { written: entries.length, removed };
 }

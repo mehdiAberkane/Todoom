@@ -93,6 +93,17 @@ pub(crate) async fn read_attachment(app: AppHandle, path: String) -> Result<Stri
     .await
 }
 
+/// Whether the file of an attachment is there: a restored snapshot brings back
+/// descriptions, not files (TOD-150).
+#[tauri::command]
+pub(crate) async fn has_attachment(app: AppHandle, path: String) -> Result<bool, String> {
+    blocking(app, move |app| {
+        refuse_attachment(&path)?;
+        Ok(resolve(&data_root(&app.state::<AppState>())?, &path)?.is_file())
+    })
+    .await
+}
+
 /// Shows the attached file in the system's file manager. Attachments are never
 /// opened from Todoom: one could be a program.
 #[tauri::command]

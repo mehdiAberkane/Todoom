@@ -129,7 +129,7 @@ pub(crate) struct Restored {
 }
 
 /// Puts the data files back as in the snapshot: each one written (even over a
-/// file that became unreadable), and the data files made since removed. Only
+/// file that became unreadable), then the data files made since removed (TOD-150). Only
 /// paths the UI may write are touched; the presence files are left alone.
 pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Restored, String> {
     for (rel, content) in &snapshot.files {
@@ -146,6 +146,14 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
             )
         })?;
     }
+    // Written first, removed after: cut short, a restore leaves what was there.
+    for (rel, content) in &snapshot.files {
+        let target = resolve(root, rel)?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        write_atomic(&target, content)?;
+    }
     let mut listed = Vec::new();
     list(root, root, &mut listed);
     let mut removed = 0;
@@ -158,13 +166,6 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
         }
         fs::remove_file(&l.path).map_err(|e| e.to_string())?;
         removed += 1;
-    }
-    for (rel, content) in &snapshot.files {
-        let target = resolve(root, rel)?;
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        write_atomic(&target, content)?;
     }
     Ok(Restored {
         written: snapshot.files.len(),
@@ -274,6 +275,14 @@ mod tests {
             root.join("boards/b1/cards/old.json").exists(),
             "a refused snapshot changes nothing"
         );
+        // Cut short (a folder where a file goes), a restore removes nothing (TOD-150).
+        fs::create_dir_all(root.join("boards/b1/cards/blocked.json")).unwrap();
+        let cut = SnapshotFile {
+            files: HashMap::from([("boards/b1/cards/blocked.json".to_string(), "{}".to_string())]),
+        };
+        assert!(restore_into(&root, &cut).is_err());
+        assert!(root.join("boards/b1/cards/old.json").exists());
+        assert!(root.join("boards/b1/board.json").exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

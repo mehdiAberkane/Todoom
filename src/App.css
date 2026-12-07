@@ -622,6 +622,7 @@ textarea { resize: vertical; }
 /* Card changed elsewhere while being edited */
 .external-banner { background: color-mix(in srgb, var(--accent-2) 12%, transparent); border: 1px solid var(--accent-2); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
 .external-conflict { color: var(--danger-text); font-weight: 600; }
+.attach-missing { color: var(--warn-text); font-size: 12px; font-weight: 600; }
 .conflict-modal { width: min(620px, 100%); }
 .conflict-modal > p { margin: 0 0 12px; font-size: 13px; }
 .conflict { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }

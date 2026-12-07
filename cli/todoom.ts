@@ -137,7 +137,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               serveur MCP (stdio) pour Claude ; --board limite
                                               ses outils à ce seul tableau ; il ne joint que des
                                               fichiers des dossiers --attach-from (répétable),
-                                              sinon de celui où il est lancé
+                                              sinon de celui où il est lancé ; il ne supprime pour
+                                              de bon que 24 h après la corbeille ou l'archivage,
+                                              sauf avec --allow-immediate-delete
 
 Tableaux, colonnes et étiquettes se désignent par leur nom : casse et accents
 ignorés, un début de nom suffit s'il est unique. Une carte se désigne par son
@@ -193,6 +195,7 @@ export async function main(argv: string[]): Promise<number> {
       move: { type: "string" },
       board: { type: "string" },
       "attach-from": { type: "string", multiple: true },
+      "allow-immediate-delete": { type: "boolean" },
       conversation: { type: "string" },
       force: { type: "boolean" },
       shared: { type: "boolean" },
@@ -282,7 +285,7 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "mcp":
-      await serveMcp(findDataDir(o.dir), o.board, o["attach-from"]);
+      await serveMcp(findDataDir(o.dir), { board: o.board, attachFrom: o["attach-from"], immediateDelete: !!o["allow-immediate-delete"] });
       return 0;
 
     case "boards":

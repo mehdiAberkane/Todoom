@@ -48,6 +48,13 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   caché, une clé ou un `.env` ; `import_board`, qui ne tire des cartes que d'un export
   Trello ou GitLab. Avec `--board`, les réglages, communs à tous les tableaux, ne
   peuvent pas être changés. La commande `todoom` tapée à la main joint tout fichier.
+- **Suppressions par un agent** : le serveur MCP ne supprime pour de bon qu'un tableau à
+  la corbeille, ou une carte archivée, depuis 24 h au moins (sauf s'il est lancé avec
+  `--allow-immediate-delete`), et fait un instantané avant de supprimer un tableau. Il
+  ne descend pas sous 7 instantanés quotidiens gardés, et aucun instantané de moins de
+  7 jours, ni le dernier fait avant une restauration, n'est jamais élagué. Une
+  restauration écrit avant de retirer : interrompue, elle ne perd rien. Les instantanés
+  ne contiennent pas les fichiers joints.
 - **Contrôles automatiques** : chaque push passe la CI (tests avec seuil de couverture,
   ESLint, Clippy, rustfmt, `npm audit`, `cargo audit`, audit des workflows par zizmor),
   CodeQL (TypeScript, Rust, Python, workflows) et, pour les pull requests, la revue

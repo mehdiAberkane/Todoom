@@ -1554,6 +1554,17 @@ describe("snapshots (TOD-109)", () => {
       expect(isRestorable(no), no).toBe(false);
   });
 
+  it("removes nothing when a restore is cut short (TOD-150)", () => {
+    mkdirSync(store.snapshotDir, { recursive: true });
+    writeFileSync(join(store.snapshotDir, "2020-02-01.json"), JSON.stringify({ version: 1, files: { "boards/b1/cards/blocked.json": "{}" } }));
+    // A folder where the file goes: its writing fails.
+    mkdirSync(join(cardsDir(), "blocked.json"), { recursive: true });
+    const before = readdirSync(cardsDir()).sort();
+    expect(() => store.restoreSnapshot("2020-02-01")).toThrow();
+    expect(readdirSync(cardsDir()).filter((f) => !f.endsWith(".tmp")).sort()).toEqual(before);
+    expect(existsSync(join(dir, "boards", "b1", "board.json"))).toBe(true);
+  });
+
   it("is not for a store restricted to one board", () => {
     store.restrictTo("Todoom");
     expect(() => store.snapshots()).toThrow(/Limité à un tableau/);

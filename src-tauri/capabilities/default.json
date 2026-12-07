@@ -39,6 +39,7 @@
     "allow-remove-path",
     "allow-write-attachment",
     "allow-read-attachment",
+    "allow-has-attachment",
     "allow-reveal-attachment",
     "allow-list-snapshots",
     "allow-save-snapshot",

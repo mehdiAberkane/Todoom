@@ -190,6 +190,17 @@ describe("todoom serve (TOD-144)", () => {
     expect((await b.restoreSnapshot("2026-12-07")).written).toBe(1);
     expect(readFileSync(join(dataDir, "boards", "b3", "board.json"), "utf8")).toContain('"v":1');
     expect(existsSync(join(dataDir, "boards", "b3", "cards", "new.json"))).toBe(false);
+    // Cut short (a folder where a file goes), a restore removes nothing (TOD-150).
+    await b.write("boards/b3/cards/new.json", "{}");
+    mkdirSync(join(dataDir, "boards", "b3", "cards", "blocked.json"), { recursive: true });
+    await b.saveSnapshot("2026-12-06", JSON.stringify({ files: { "boards/b3/cards/blocked.json": "{}" } }));
+    await expect(b.restoreSnapshot("2026-12-06")).rejects.toThrow();
+    expect(existsSync(join(dataDir, "boards", "b3", "cards", "new.json"))).toBe(true);
+    rmSync(join(dataDir, "boards", "b3", "cards"), { recursive: true });
+    await b.deleteSnapshot("2026-12-06");
+    expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(false);
+    await b.writeAttachment("boards/b3/attachments/c1/a1-photo.png", "eA==");
+    expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(true);
     await b.saveSnapshot("bad", JSON.stringify({ files: { "../out.json": "{}" } }));
     await expect(b.restoreSnapshot("bad")).rejects.toThrow(/refusé/);
     await b.deleteSnapshot("bad");
