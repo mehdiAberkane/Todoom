@@ -117,6 +117,11 @@ l'historique de la carte, comme celles faites dans l'application. `show` et
 ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), et
 `TODOOM_CONVERSATION` pour la conversation.
 
+## Todoom dans un navigateur
+
+`todoom serve [--port 8080] [--host 127.0.0.1]` sert l'interface sur le même dossier de
+données : voir « Todoom dans un navigateur » du README (jeton, proxy HTTPS, variables).
+
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,

@@ -73,6 +73,38 @@ ignorés ») avec la raison, et Todoom ne l'écrase jamais.
   taille de départ, supprimer ce fichier, l'app fermée. Une fenêtre qui tomberait hors
   de vue, par exemple sur un écran débranché, revient au centre de l'écran principal.
 
+## Todoom dans un navigateur
+
+Sans installer l'application, ou depuis un serveur : `todoom serve` sert la même interface
+dans un navigateur, sur le même dossier de données (Node 22 ou plus).
+
+```bash
+npm ci
+npm run build
+npm run build:cli
+node dist-cli/todoom.mjs serve --dir "<dossier Todoom>"
+```
+
+Puis ouvre http://127.0.0.1:8080. Options et variables :
+
+| | |
+|---|---|
+| `--dir` / `TODOOM_DIR` | le dossier de données (par défaut, celui choisi dans l'application) |
+| `--port` / `TODOOM_PORT` | 8080 par défaut |
+| `--host` / `TODOOM_HOST` | 127.0.0.1 par défaut : ce PC seulement |
+| `TODOOM_TOKEN` | mot de passe demandé par le navigateur (nom d'utilisateur libre), 16 caractères au moins ; **obligatoire** hors de 127.0.0.1 |
+| `TODOOM_HOSTS` | noms d'hôte acceptés en plus (derrière un proxy), séparés par des virgules |
+| `TODOOM_HOSTNAME` | le nom sous lequel il signe (par défaut `<PC>-web`) ; jamais celui d'un PC où tourne l'application |
+| `TODOOM_STATE_DIR` | ses instantanés et réglages, hors du dossier de données |
+
+**Depuis le réseau** : le serveur ne fait pas de HTTPS. Mets-le derrière un proxy inverse qui
+le fait (Caddy, nginx, Traefik), avec `TODOOM_TOKEN` et le nom public dans `TODOOM_HOSTS`.
+Sans proxy HTTPS, le mot de passe passe en clair.
+
+Dans le navigateur il manque ce qui n'existe que dans l'application : le choix du dossier, la
+capture rapide, l'icône de la barre des tâches, la mise à jour automatique, « montrer dans
+l'explorateur » et le panneau PR/MR (pas de `gh` ni de `glab`). Les exports se téléchargent.
+
 ## Commande `todoom` et serveur MCP
 
 Pour les scripts, l'agent et Claude : `todoom cards Todoom --column "à faire"`,

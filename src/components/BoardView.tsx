@@ -129,6 +129,8 @@ export function BoardView({
   // The project sheet (TOD-129), in place of the columns.
   const [showSheet, setShowSheet] = useState(false);
   // The pull/merge request panel: open or not is remembered on this computer.
+  // Served in a browser (todoom serve), there is no gh or glab behind: no PR/MR panel.
+  const hasReviews = backend.kind !== "http";
   const [showReviews, setShowReviews] = useState(() => localGet("todoom-reviews-open") === "1");
   const toggleReviews = () =>
     setShowReviews((open) => {
@@ -630,9 +632,11 @@ export function BoardView({
           <button className={`btn-ghost ${showSheet ? "on" : ""}`} onClick={() => setShowSheet((v) => !v)} title={t("sheet.buttonTitle")} aria-pressed={showSheet}>
             {t("sheet.button")}
           </button>
-          <button className={`btn-ghost ${showReviews ? "on" : ""}`} onClick={toggleReviews} title={t("reviews.buttonTitle")} aria-pressed={showReviews}>
-            {t("reviews.button")}
-          </button>
+          {hasReviews && (
+            <button className={`btn-ghost ${showReviews ? "on" : ""}`} onClick={toggleReviews} title={t("reviews.buttonTitle")} aria-pressed={showReviews}>
+              {t("reviews.button")}
+            </button>
+          )}
           <ExportMenu board={board} cards={cards} info={info} boards={allBoards} />
           <button className="btn-ghost" onClick={() => setShowGraph(true)} title={t("graph.buttonTitle")}>
             {t("graph.button")}
@@ -748,7 +752,7 @@ export function BoardView({
         </DragOverlay>
       </DndContext>
       )}
-      {showReviews && (
+      {hasReviews && showReviews && (
         <ReviewsPanel
           board={board}
           cards={cards}

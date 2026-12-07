@@ -16,6 +16,7 @@ import type { SettingsLayers } from "../lib/settingsLayers";
 import { LOCAL_KEYS } from "../lib/localSettings";
 import { DangerButton } from "./ui";
 import { issueText } from "./Sidebar";
+import { backend } from "../lib/backend";
 
 interface Props {
   settings: AppSettings;
@@ -84,6 +85,8 @@ export function SettingsPage({
   const watched = (name: string) => notify.columns.some((c) => plain(c) === plain(name));
   const saveNotify = (change: Partial<typeof notify>) =>
     onSave({ ...settings, backgroundDim: dim, notifications: { ...notify, ...change } });
+  // Served in a browser (todoom serve): the folder is the server's, and there is no PR/MR popup.
+  const served = backend.kind === "http";
   const prNotify = reviewNotifySettings(settings);
   const savePrNotify = (change: Partial<typeof prNotify>) =>
     onSave({ ...settings, backgroundDim: dim, reviewNotifications: { ...prNotify, ...change } });
@@ -309,6 +312,8 @@ export function SettingsPage({
           </div>
         </div>
 
+        {!served && (
+          <>
         <h3 className="settings-sub">{t("settings.prNotify")}</h3>
         <p className="hint">{t("settings.prNotifyHint")}</p>
         <label className="settings-check">
@@ -324,6 +329,8 @@ export function SettingsPage({
             </label>
           ))}
         </div>
+          </>
+        )}
       </section>
 
       <section className="settings-section">
@@ -377,7 +384,7 @@ export function SettingsPage({
 
       <section className="settings-section">
         <h2>{t("capture.title")}</h2>
-        <p className="muted">{t("capture.intro")}</p>
+        <p className="muted">{t(served ? "capture.servedIntro" : "capture.intro")}</p>
         <div className="settings-row">
           <span className="muted">{t("capture.board")}</span>
           {mark("captureBoard")}
@@ -446,10 +453,13 @@ export function SettingsPage({
         <h2>{t("settings.dataDir")}</h2>
         <div className="settings-row">
           <code className="settings-path">{dataDir}</code>
-          <button className="btn-ghost" onClick={onChangeDataDir}>
-            {t("settings.change")}
-          </button>
+          {!served && (
+            <button className="btn-ghost" onClick={onChangeDataDir}>
+              {t("settings.change")}
+            </button>
+          )}
         </div>
+        {served && <p className="hint">{t("settings.dataDirServed")}</p>}
       </section>
 
       {version && (

@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges } from "./store";
 import { serveMcp } from "./mcp";
+import { createTodoomServer, defaultStateDir, isLoopback } from "../server/serve";
+import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
@@ -56,6 +58,10 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               dernier ; retiré : ses cartes n'ont plus de priorité)
   todoom priority move <tableau> <nom> <position>
                                               1 = la plus haute
+  todoom serve [--port 8080] [--host 127.0.0.1] [--static <dossier>]
+                                              Todoom dans un navigateur, sur le même dossier
+                                              (TODOOM_TOKEN obligatoire hors de ce PC,
+                                              TODOOM_HOSTS pour un proxy, TODOOM_HOSTNAME)
   todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]
                                               nouveau tableau (modèle « dev » par défaut)
   todoom cards <tableau> [--column <nom>] [--search <texte>] [--archived | --waiting]
@@ -227,6 +233,9 @@ export async function main(argv: string[]): Promise<number> {
       set: { type: "string" },
       replace: { type: "boolean" },
       guide: { type: "boolean" },
+      host: { type: "string" },
+      port: { type: "string" },
+      static: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -241,6 +250,33 @@ export async function main(argv: string[]): Promise<number> {
   const store = () => new Store(findDataDir(o.dir), identity("cli", o.as));
 
   switch (command) {
+    case "serve": {
+      const host = o.host ?? process.env.TODOOM_HOST ?? "127.0.0.1";
+      const port = Number(o.port ?? process.env.TODOOM_PORT ?? 8080);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TodoomError("--port : un numéro de port");
+      const dataDir = findDataDir(o.dir);
+      let server;
+      try {
+        server = createTodoomServer({
+          dataDir,
+          staticDir: o.static ?? process.env.TODOOM_STATIC ?? fileURLToPath(new URL("../dist", import.meta.url)),
+          stateDir: process.env.TODOOM_STATE_DIR ?? defaultStateDir(),
+          host,
+          port,
+          token: process.env.TODOOM_TOKEN || undefined,
+          allowedHosts: process.env.TODOOM_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean),
+          name: process.env.TODOOM_HOSTNAME || undefined,
+        });
+      } catch (e) {
+        throw new TodoomError((e as Error).message);
+      }
+      await new Promise<void>((ready, fail) => server.once("error", fail).listen(port, host, ready));
+      console.error(`Todoom : http://${host.includes(":") ? `[${host}]` : host}:${port} (dossier ${dataDir})`);
+      if (!isLoopback(host)) console.error("Ouvert au réseau : sans proxy HTTPS devant, le jeton passe en clair.");
+      await new Promise((done) => server.once("close", done));
+      return 0;
+    }
+
     case "mcp":
       await serveMcp(findDataDir(o.dir), o.board);
       return 0;

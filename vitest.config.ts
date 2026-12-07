@@ -10,7 +10,7 @@ export default defineConfig((env) =>
     test: {
       coverage: {
         provider: "v8",
-        include: ["src/lib/**", "cli/**"],
+        include: ["src/lib/**", "cli/**", "server/**"],
         exclude: ["**/*.test.ts"],
         reporter: ["text-summary", "html"],
         thresholds: { statements: 58, branches: 60, functions: 58, lines: 56 },

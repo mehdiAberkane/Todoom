@@ -4,24 +4,13 @@ import { t } from "./i18n";
 import { restorePlan, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
+import { createHttpBackend, downloadExport } from "./httpBackend";
 
-import type { FileEntry } from "../types";
-export type { FileEntry };
-
-/** A load of the data folder: the files read, and those not available yet (Google Drive still downloading them). */
-export interface Loaded {
-  /** Data files over MAX_DATA_FILE_BYTES: not read, listed as ignored (absent from older app versions). */
-  tooBig?: { path: string; size: number }[];
-  files: FileEntry[];
-  pending: string[];
-  /** The state of the data files but the heartbeats (absent from the browser backend, which always sends everything). */
-  revision?: string;
-  /** Nothing but heartbeats changed since the revision asked from: `files` holds the heartbeats only. */
-  unchanged?: boolean;
-}
+import type { FileEntry, Loaded } from "../types";
+export type { FileEntry, Loaded };
 
 export interface Backend {
-  kind: "tauri" | "browser";
+  kind: "tauri" | "browser" | "http";
   getDataDir(): Promise<string | null>;
   setDataDir(path: string): Promise<void>;
   suggestDataDir(): Promise<string | null>;
@@ -231,15 +220,7 @@ const browserBackend: Backend = {
     return data;
   },
   revealAttachment: async () => {},
-  saveExport: async (fileName, content) => {
-    const url = URL.createObjectURL(new Blob([content], { type: fileName.endsWith(".csv") ? "text/csv" : "text/markdown" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
-  },
+  saveExport: downloadExport,
   // Kept apart from the data files: they aren't JSON, a load would report them.
   listReading: async () => Object.keys(readReading()),
   writeReading: async (name, content) => localStorage.setItem(READING_KEY, JSON.stringify({ ...readReading(), [name]: content })),
@@ -317,4 +298,7 @@ const browserBackend: Backend = {
 // Outside a browser (the tests, the todoom command) there is no window: not Tauri.
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-export const backend: Backend = isTauri ? tauriBackend : browserBackend;
+// A page served by `todoom serve` says so in its head (server/serve.ts).
+export const isServed = typeof document !== "undefined" && document.querySelector('meta[name="todoom-server"]') !== null;
+
+export const backend: Backend = isTauri ? tauriBackend : isServed ? createHttpBackend() : browserBackend;
