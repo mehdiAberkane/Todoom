@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.28.0
 
 - **Copies de conflit de Google Drive.** La commande `todoom`, le serveur MCP et l'agent lisent maintenant la même version d'une carte que l'application : la plus récente. L'application et l'agent fusionnent les copies et les rangent dans le dossier `conflicts/` du tableau, sans rien perdre. Un fichier mal nommé ou venu d'un autre tableau ne masque plus une carte : il est listé dans « fichiers ignorés ».
 - **Garde-fous contre les suppressions.** Un agent ne supprime plus pour de bon un tableau ou une carte tout juste mis à la corbeille ou archivé (24 h d'attente), et un instantané est fait avant. Les instantanés de moins de 7 jours et le dernier « avant restauration » ne sont plus jamais élagués, une restauration interrompue ne perd rien, et une pièce jointe sans son fichier est marquée « fichier manquant ».
