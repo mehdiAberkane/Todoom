@@ -362,13 +362,15 @@ class LinksTest(unittest.TestCase):
 
 class UpdatedAtTest(unittest.TestCase):
     def test_updated_at_always_moves_forward(self):
-        ahead = "2999-01-01T00:00:00.000Z"
-        self.assertEqual(agent.next_updated_at(ahead), "2999-01-01T00:00:00.001Z")
+        ahead = "2099-01-01T00:00:00.000Z"
+        self.assertEqual(agent.next_updated_at(ahead), "2099-01-01T00:00:00.001Z")
         late = agent.next_updated_at("2020-01-01T00:00:00.000Z")
         self.assertGreater(late, "2026-01-01")
         self.assertTrue(late.endswith("Z") and len(late) == 24, late)
         for broken in (None, "", "pas une date", 42):
             self.assertGreater(agent.next_updated_at(broken), "2026-01-01")
+        # Out of range, it would overflow: dated now (TOD-153).
+        self.assertLess(agent.next_updated_at("9999-12-31T23:59:59.999Z"), "2200")
 
 
 class ForgeTest(unittest.TestCase):

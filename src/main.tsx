@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ZoomIndicator } from "./components/ZoomIndicator";
 import { CaptureWindow } from "./components/CaptureWindow";
 import { PrPopupWindow } from "./components/PrPopupWindow";
@@ -35,17 +36,19 @@ const DEMO: PrNotice[] = [
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {reviewsDemo ? (
-      <ReviewsDemo />
-    ) : prPopup ? (
-      <PrPopupWindow demo={demo ? DEMO : undefined} />
-    ) : capture ? (
-      <CaptureWindow />
-    ) : (
-      <>
-        <App />
-        <ZoomIndicator />
-      </>
-    )}
+    <ErrorBoundary>
+      {reviewsDemo ? (
+        <ReviewsDemo />
+      ) : prPopup ? (
+        <PrPopupWindow demo={demo ? DEMO : undefined} />
+      ) : capture ? (
+        <CaptureWindow />
+      ) : (
+        <>
+          <App />
+          <ZoomIndicator />
+        </>
+      )}
+    </ErrorBoundary>
   </React.StrictMode>,
 );

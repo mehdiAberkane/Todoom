@@ -1434,11 +1434,14 @@ describe("import (TOD-109)", () => {
     expect(() => store.importBoard(file("taken.json", JSON.stringify({ ...trello, name: "todoom" })))).toThrow(/existe déjà/);
     expect(() => store.importBoard(join(dir, "nope.json"))).toThrow(/introuvable/);
     expect(() => store.importBoard(dir)).toThrow(/Pas un fichier/);
-    // One card refused: no board at all, not half of one.
-    const long = { ...trello, cards: [...trello.cards, { id: "C4", name: "x".repeat(600), idList: "L1" }] };
-    expect(() => store.importBoard(file("long.json", JSON.stringify(long)))).toThrow(/rien n'est importé/);
     expect(boardCount()).toBe(before);
     expect(readdirSync(join(dir, "boards"))).toEqual(["b1"]);
+  });
+
+  it("cuts a text over its limit rather than writing a card nobody would read (TOD-153)", () => {
+    const long = { ...trello, cards: [...trello.cards, { id: "C4", name: "x".repeat(600), idList: "L1" }] };
+    const { name } = store.importBoard(file("long.json", JSON.stringify(long)));
+    expect(store.cards(store.board(name)).some((c) => c.title === "x".repeat(500))).toBe(true);
   });
 
   it("refuses a file over 20 MB", () => {

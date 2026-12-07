@@ -1,6 +1,7 @@
 // Boards from elsewhere: a Trello board exported as JSON, or GitLab issues
 // (the CSV of « Export as CSV », or the JSON of the issues API). The result
 // is a plain description, turned into a new board by the store.
+import { LIMITS } from "./validate";
 import { LABEL_COLORS } from "./utils";
 
 export interface ImportedCard {
@@ -50,6 +51,27 @@ interface TrelloBoard {
   actions?: { type?: string; date?: string; data?: { card?: { id?: string }; text?: string }; memberCreator?: { fullName?: string; username?: string } }[];
 }
 
+/** Cut to what Todoom reads back: a field over its limit would have the whole card ignored (TOD-153). */
+function fit(board: ImportedBoard): ImportedBoard {
+  const cut = (text: string, max: number) => text.slice(0, max);
+  return {
+    ...board,
+    name: cut(board.name, LIMITS.name),
+    columns: board.columns.slice(0, LIMITS.columns).map((c) => cut(c, LIMITS.name)),
+    labels: board.labels.slice(0, LIMITS.columns).map((l) => ({ ...l, name: cut(l.name, LIMITS.name) })),
+    cards: board.cards.map((c) => ({
+      ...c,
+      title: cut(c.title, LIMITS.title),
+      description: cut(c.description, LIMITS.text),
+      column: cut(c.column, LIMITS.name),
+      labels: c.labels.slice(0, LIMITS.labels).map((l) => cut(l, LIMITS.name)),
+      checklist: c.checklist.slice(0, LIMITS.items).map((i) => ({ ...i, text: cut(i.text, LIMITS.itemText) })),
+      // Room left for the line saying who wrote it and where it comes from.
+      comments: c.comments.map((m) => ({ ...m, author: cut(m.author, LIMITS.name), text: cut(m.text, LIMITS.text - 2 * LIMITS.name) })),
+    })),
+  };
+}
+
 /** A Trello board, from « Menu › Print, export and share › Export as JSON ». */
 export function fromTrello(raw: unknown): ImportedBoard {
   const b = raw as TrelloBoard;
@@ -87,7 +109,7 @@ export function fromTrello(raw: unknown): ImportedBoard {
       comments,
     };
   });
-  return { name: str(b.name).trim() || "Trello", source: "trello", columns: columns.length ? columns : ["…"], labels: labels.map(({ name, color }) => ({ name, color })), cards };
+  return fit({ name: str(b.name).trim() || "Trello", source: "trello", columns: columns.length ? columns : ["…"], labels: labels.map(({ name, color }) => ({ name, color })), cards });
 }
 
 /** Splits CSV text into rows: quoted cells may hold separators, quotes ("") and line breaks. */
@@ -148,7 +170,7 @@ function gitlabBoard(name: string, issues: GitlabIssue[]): ImportedBoard {
   const has = (issue: GitlabIssue, wanted: string[]) => issue.labels.some((l) => wanted.includes(l.toLowerCase()));
   const workflow = [...DOING_LABELS, ...REVIEW_LABELS];
   const labelNames = [...new Set(issues.flatMap((i) => i.labels.filter((l) => !workflow.includes(l.toLowerCase()))))];
-  return {
+  return fit({
     name,
     source: "gitlab",
     columns,
@@ -163,7 +185,7 @@ function gitlabBoard(name: string, issues: GitlabIssue[]): ImportedBoard {
       archived: false,
       comments: [],
     })),
-  };
+  });
 }
 
 /** GitLab issues: the CSV of « Issues › Export as CSV », or the JSON of /projects/:id/issues. */
