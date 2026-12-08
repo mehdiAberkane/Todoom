@@ -1530,6 +1530,8 @@ export class Store {
     if (onDisk !== (previous ? (previous.updatedAt ?? "") : undefined)) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
     // A history that can't be read refuses the change before anything is written.
     this.readHistory(board, card.id);
+    // A board the app has just made has no cards folder yet (TOD-167).
+    mkdirUnder(this.dir, dirname(path));
     writeAtomic(this.dir, path, saved);
     this.putAwayCopies(board, card.id);
     this.record(board, previous, saved);
