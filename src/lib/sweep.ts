@@ -7,7 +7,7 @@ export const SWEEP_MS = 60_000;
 export const SWEEP_RETRY_MS = 5_000;
 
 /**
- * The board to show after the current one: the next in the list, going round, that has at least one card.
+ * The board to show after the current one: the next in the list, going round, that has work left (TOD-174).
  * Null when no other board has any (the sweep would stay where it is).
  */
 export function nextSweepBoard(boardIds: string[], counts: Record<string, number>, currentId: string | undefined): string | null {

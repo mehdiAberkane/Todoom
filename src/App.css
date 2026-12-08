@@ -204,6 +204,8 @@ textarea { resize: vertical; }
   color: var(--text);
 }
 .board-link:hover { background: var(--panel); }
+/* Nothing left to do on it (TOD-174): still there, but no longer catching the eye. */
+.board-link.done { color: var(--muted); }
 .board-link.active { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 3px 0 0 var(--accent); }
 .board-link.dragging { position: relative; z-index: 2; background: var(--card-hover); box-shadow: 0 8px 20px rgb(var(--shadow-rgb) / 0.45); cursor: grabbing; }
 .board-link-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

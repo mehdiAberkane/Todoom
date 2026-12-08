@@ -41,7 +41,8 @@ import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
 import { agenda, dueCards } from "./lib/calendar";
-import { isAsleep, nextOfRoutine, pendingRepeats } from "./lib/recurring";
+import { nextOfRoutine, pendingRepeats } from "./lib/recurring";
+import { workLeftByBoard } from "./lib/workLeft";
 import { dueForArchive } from "./lib/autoArchive";
 import { dueForColdStorage } from "./lib/coldStorage";
 import { parseCold } from "./lib/coldRead";
@@ -395,11 +396,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     return now.overdue.length + now.today.length;
   }, [activeBoards, data.cards, today]);
 
-  const counts = useMemo(
-    // The cards on each board: not archived, not a routine's next card still waiting.
-    () => Object.fromEntries(Object.entries(data.cards).map(([id, cards]) => [id, cards.filter((c) => !c.archivedAt && !isAsleep(c, today)).length])),
-    [data.cards, today],
-  );
+  // The work left on each board (TOD-174): a board where all is done is dimmed, and the sweep skips it.
+  const counts = useMemo(() => workLeftByBoard(activeBoards, data.cards, today), [activeBoards, data.cards, today]);
   sweepNow.current = { ids: activeBoards.map((b) => b.id), counts, page };
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 
