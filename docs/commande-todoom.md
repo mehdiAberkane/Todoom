@@ -106,7 +106,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom snapshots` | les instantanés que l'application garde **sur cet ordinateur**, hors du dossier Drive (`%LOCALAPPDATA%\fr.devsecopsforce.todoom\snapshots` sur Windows, `~/Library/Application Support/fr.devsecopsforce.todoom/snapshots` sur Mac ; `TODOOM_SNAPSHOT_DIR` pour un autre) : du jour, à la main, avant restauration |
 | `todoom snapshot` | en fait un maintenant, comme « Faire un instantané » ; les plus anciens au-delà du réglage `snapshotKeep` sont supprimés |
 | `todoom snapshot restore <nom>` | remet tout le dossier comme dans l'instantané (tableaux, cartes, commentaires, historique, réglages ; pas les fichiers joints eux-mêmes), pour tous les ordinateurs, et supprime ce qui a été fait depuis. Fait d'abord un instantané « avant restauration », qui permet de revenir en arrière |
-| `todoom mcp [--board <tableau>]` | lance le serveur MCP ; avec `--board`, ses outils ne voient que ce tableau |
+| `todoom mcp [--board <tableau>] [--read-only] [--no-destructive]` | lance le serveur MCP ; avec `--board`, ses outils ne voient que ce tableau ; `--read-only` n'annonce que les outils de lecture ; `--no-destructive` retire la suppression définitive (tableau, carte, étiquette, commentaire, pièce jointe), la restauration d'instantané, l'import, la réparation, `force` et les réglages communs à tous les ordinateurs. Un outil retiré appelé quand même répond par un refus |
 
 - **Noms** : tableaux, colonnes, étiquettes et priorités se désignent par leur nom. Casse et
   accents sont ignorés, et un début de nom suffit s'il est unique :

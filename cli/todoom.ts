@@ -147,6 +147,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom snapshot                             en fait un maintenant (« à la main »)
   todoom snapshot restore <nom>               remet tout le dossier comme dans cet instantané,
                                               après en avoir fait un de l'état actuel
+  todoom mcp [--read-only] [--no-destructive]  serveur MCP : lecture seule, ou sans suppression,
+                                              restauration, import, force ni réglages partagés
   todoom mcp [--board <tableau>] [--attach-from <dossier>]...
                                               serveur MCP (stdio) pour Claude ; --board limite
                                               ses outils à ce seul tableau ; il ne joint que des
@@ -222,6 +224,8 @@ export async function main(argv: string[]): Promise<number> {
       board: { type: "string" },
       "attach-from": { type: "string", multiple: true },
       "allow-immediate-delete": { type: "boolean" },
+      "read-only": { type: "boolean" },
+      "no-destructive": { type: "boolean" },
       conversation: { type: "string" },
       claimed: { type: "string" },
       since: { type: "string" },
@@ -321,7 +325,7 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "mcp":
-      await serveMcp(findDataDir(o.dir), { board: o.board, attachFrom: o["attach-from"], immediateDelete: !!o["allow-immediate-delete"] });
+      await serveMcp(findDataDir(o.dir), { board: o.board, attachFrom: o["attach-from"], immediateDelete: !!o["allow-immediate-delete"], readOnly: o["read-only"], noDestructive: o["no-destructive"] });
       return 0;
 
     case "boards":
