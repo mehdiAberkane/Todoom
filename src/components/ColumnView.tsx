@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Card, Column, Label, Priority } from "../types";
@@ -40,6 +40,9 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
   });
+
+  // A new list at each render would redraw every tile through dnd-kit's context.
+  const ids = useMemo(() => cards.map((c) => `card:${c.id}`), [cards]);
 
   const over = column.limit !== undefined && total > column.limit;
 
@@ -88,7 +91,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
           🗑
         </DangerButton>
       </header>
-      <SortableContext items={cards.map((c) => `card:${c.id}`)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <div className="card-list">
           {cards.map((c) => (
             <CardTile

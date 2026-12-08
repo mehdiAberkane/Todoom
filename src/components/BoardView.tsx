@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   closestCenter,
   closestCorners,
   DndContext,
   DragOverlay,
-  MeasuringStrategy,
   pointerWithin,
   type CollisionDetection,
   type DragEndEvent,
@@ -49,6 +48,8 @@ import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
 import { ReviewsPanel } from "./ReviewsPanel";
 import { ProjectSheet } from "./ProjectSheet";
+import { useStable } from "../lib/useStable";
+import { sameItems } from "../lib/same";
 import { projectLife } from "../lib/sheetFields";
 import type { BoardInfo } from "../lib/boardInfo";
 
@@ -153,7 +154,7 @@ export function BoardView({
   useEffect(() => {
     saveFilter(board.id, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter });
   }, [board.id, query, labelFilter, priorityFilter, dueFilter]);
-  const priorities = prioritiesOf(board);
+  const priorities = useMemo(() => prioritiesOf(board), [board]);
   const [openCardId, setOpenCardId] = useState<string | null>(initialOpenCardId);
   // A card asked for while this board is already shown (search, palette, link): open it too.
   useEffect(() => {
@@ -177,8 +178,15 @@ export function BoardView({
 
   const doneItems = useMemo(() => new Map(cards.map((c) => [c.id, checklistDone(c, index)])), [cards, index]);
 
+  // Only the blocked cards: an empty list made anew each time would redraw their tiles.
   const blockers = useMemo(
-    () => new Map(cards.map((c) => [c.id, openBlockers(c, index).map((b) => b.card.title)])),
+    () =>
+      new Map(
+        cards.flatMap((c) => {
+          const open = openBlockers(c, index).map((b) => b.card.title);
+          return open.length ? [[c.id, open] as const] : [];
+        }),
+      ),
     [cards, index],
   );
 
@@ -187,8 +195,11 @@ export function BoardView({
     else onOpenElsewhere(boardId, cardId);
   };
 
+  // The box shows what is typed at once; the columns follow when the browser has time.
+  const sought = useDeferredValue(query);
+
   const computed = useMemo<Lists>(() => {
-    const q = query.trim().toLowerCase();
+    const q = sought.trim().toLowerCase();
     // « 42 » or « SOL-42 » finds the card by its number.
     const ref = parseRef(q) ?? (/^\d+$/.test(q) ? { key: board.key ?? "", number: Number(q) } : null);
     const byRef = (c: Card) => !!ref && c.number === ref.number && (!board.key || ref.key === board.key);
@@ -211,9 +222,23 @@ export function BoardView({
       lists[column.id] = orderColumn(lists[column.id].map((id) => byId.get(id)!), column, board).map((c) => c.id);
     }
     return lists;
-  }, [cards, board, query, labelFilter, priorityFilter, dueFilter]);
+  }, [cards, board, sought, labelFilter, priorityFilter, dueFilter]);
 
   const lists = dragLists ?? computed;
+  // A column keeps the same list while its cards stay the same: a new one would make
+  // dnd-kit redraw each of its tiles.
+  const lastColumnCards = useRef(new Map<string, Card[]>());
+  const columnCards = useMemo(() => {
+    const next = new Map(
+      board.columns.map((col) => {
+        const list = (lists[col.id] ?? []).map((id) => cardById.get(id)!).filter(Boolean);
+        return [col.id, sameItems(lastColumnCards.current.get(col.id), list)];
+      }),
+    );
+    lastColumnCards.current = next;
+    return next;
+  }, [board, lists, cardById]);
+  const columnIds = useMemo(() => board.columns.map((c) => COL + c.id), [board]);
   const listsRef = useRef(lists);
   listsRef.current = lists;
 
@@ -436,18 +461,20 @@ export function BoardView({
   const boardOrder = board.columns.flatMap((c) => lists[c.id] ?? []);
   // Cards archived or gone elsewhere drop out of the selection.
   const selected = cards.filter((c) => selection.has(c.id));
-  const selectCard = (id: string, range: boolean) => {
-    setSelection((s) => (range ? withRange(s, boardOrder, anchor.current, id) : toggled(s, id)));
+  const selectCard = useStable((id: string, range: boolean) => {
+    // Read now: React may run the update below only after the anchor has moved.
+    const from = anchor.current;
+    setSelection((s) => (range ? withRange(s, boardOrder, from, id) : toggled(s, id)));
     anchor.current = id;
-  };
+  });
   const clearSelection = () => {
     setSelection(new Set());
     anchor.current = null;
   };
-  const openFromBoard = (id: string) => {
+  const openFromBoard = useStable((id: string) => {
     clearSelection();
     setOpenCardId(id);
-  };
+  });
   useEffect(() => {
     if (!selection.size) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".modal") && clearSelection();
@@ -685,19 +712,18 @@ export function BoardView({
       <DndContext
         sensors={sensors}
         collisionDetection={collision}
-        measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
         onDragCancel={endDrag}
       >
         <div className="columns">
-          <SortableContext items={board.columns.map((c) => COL + c.id)} strategy={horizontalListSortingStrategy}>
+          <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
             {board.columns.map((col) => (
               <ColumnView
                 key={col.id}
                 column={col}
-                cards={(lists[col.id] ?? []).map((id) => cardById.get(id)!).filter(Boolean)}
+                cards={columnCards.get(col.id)!}
                 labels={board.labels}
                 priorities={priorities}
                 blockers={blockers}

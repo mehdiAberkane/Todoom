@@ -329,8 +329,11 @@ export async function freshOutcomes(
   fresh: () => Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null>,
   key: string,
   sets: RepoChanges,
+  /** The cards as already read: nothing to change on them, the folder isn't read again (TOD-158). */
+  known?: { boards: Board[]; cards: Record<string, Card[]> },
 ): Promise<(MergeOutcome & { board: Board })[]> {
   if (!sets.merged.length && !sets.closed.length) return [];
+  if (known && !repoOutcomes(known.boards, known.cards, key, sets).length) return [];
   const now = await fresh();
   return now ? repoOutcomes(now.boards, now.cards, key, sets) : [];
 }

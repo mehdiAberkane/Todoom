@@ -18,6 +18,16 @@ const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 const RANK: Record<MatchField, number> = { ref: 0, title: 1, description: 2, checklist: 3, comment: 4 };
 const SNIPPET = 90;
 
+/** A card's own text, normalised once: the same object is the same text (see parse). */
+const ownText = new WeakMap<Card, { ref: string | null; text: string }>();
+function plainCard(card: Card, ref: string | null): string {
+  const known = ownText.get(card);
+  if (known && known.ref === ref) return known.text;
+  const text = plain([`${ref ?? ""} ${card.title}`, card.description, card.checklist.map((i) => i.text).join(" · ")].join("\n"));
+  ownText.set(card, { ref, text });
+  return text;
+}
+
 /** A short piece of `text` around the first of `words`, on one line. */
 function snippet(text: string, words: string[]): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -60,7 +70,8 @@ export function searchCards(
         ["checklist", card.checklist.map((i) => i.text).join(" · ")],
         ["comment", (comments[card.id] ?? []).map((c) => c.text).join(" · ")],
       ];
-      const all = plain(fields.map(([, text]) => text).join("\n"));
+      const said = fields[3][1];
+      const all = said ? `${plainCard(card, cardRef)}\n${plain(said)}` : plainCard(card, cardRef);
       if (!words.every((w) => all.includes(w))) continue;
       // The first field holding one of the words says where the card was found.
       const [field, text] = fields.find(([, t]) => words.some((w) => plain(t).includes(w)))!;

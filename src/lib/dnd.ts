@@ -48,17 +48,19 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
   return rect ? { x: rect.left, y: rect.top } : undefined;
 };
 
+// Constants: new options at each render would give new sensors, and dnd-kit would
+// then redraw every card (TOD-158).
+const POINTER = { activationConstraint: { distance: 5 } };
+const KEYBOARD = {
+  coordinateGetter: keyboardCoordinates,
+  keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+};
+
 /**
  * Mouse and keyboard drag and drop. Mouse: a 5 px move starts a drag, so a plain
  * click still opens or selects. Keyboard: Space picks up, arrows move, Space or
  * Enter drops, Escape cancels; Enter alone stays free to open a card.
  */
 export function useDragSensors() {
-  return useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: keyboardCoordinates,
-      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
-    }),
-  );
+  return useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD));
 }

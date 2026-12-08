@@ -253,6 +253,19 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
       expect(reads).toBe(0);
     });
 
+    it("reads the folder again only when a card already read has something to change (TOD-158)", async () => {
+      let reads = 0;
+      const fresh = async () => {
+        reads++;
+        return { boards: [repoBoard()], cards: { b: [seenAtStart] } };
+      };
+      const marked = { ...seenAtStart, mergeRequest: { url: url(1), state: "merged" as const } };
+      expect(await freshOutcomes(fresh, key, merged, { boards: [repoBoard()], cards: { b: [marked] } })).toEqual([]);
+      expect(reads).toBe(0);
+      expect(await freshOutcomes(fresh, key, merged, { boards: [repoBoard()], cards: { b: [seenAtStart] } })).toHaveLength(1);
+      expect(reads).toBe(1);
+    });
+
     it("leaves a card changed since the decision for the next look", async () => {
       const [o] = await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [seenAtStart] } }), key, merged);
       expect(stillToWrite([o], () => seenAtStart)).toEqual([o]);

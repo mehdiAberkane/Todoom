@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Attachment } from "../types";
 import { backend, isTauri } from "../lib/backend";
+import { textCache } from "../lib/lru";
 import { attachmentFilePath, formatSize, isImage } from "../lib/attachments";
 import { formatDateTime } from "../lib/utils";
 import { t } from "../lib/i18n";
@@ -14,7 +15,8 @@ export interface AttachmentProps {
 }
 
 // Images already read, by path: reopening a card doesn't read them again.
-const loaded = new Map<string, string>();
+// Bounded: pictures are large, and the app stays open for days.
+const loaded = textCache(40_000_000);
 
 function useImage(a: Attachment, boardId: string): string | null {
   const path = attachmentFilePath(a, boardId);
