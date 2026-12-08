@@ -73,6 +73,9 @@ class StaleCard extends Error {}
 
 const APP_ID = "fr.devsecopsforce.todoom";
 
+/** The app's « board.untitled »: the command speaks French. */
+const UNTITLED = "Sans nom";
+
 /** Where the app keeps its config.json on this system. */
 export function appConfigPath(): string {
   if (process.platform === "win32") return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), APP_ID, "config.json");
@@ -597,7 +600,8 @@ export class Store {
         // The id is also the folder name: one that differs (« ../x ») would lead out of the data folder.
         if (boardProblem(raw) || (raw as Board).id !== id) continue;
         const b = raw as Board;
-        if (includeTrashed || !b.archivedAt) boards.push({ ...b, columns: b.columns ?? [], labels: b.labels ?? [] });
+        // A board without a name is named as the app names it (TOD-170).
+        if (includeTrashed || !b.archivedAt) boards.push({ ...b, name: b.name ?? UNTITLED, columns: b.columns ?? [], labels: b.labels ?? [] });
       } catch {
         /* unreadable: reported by the app */
       }
