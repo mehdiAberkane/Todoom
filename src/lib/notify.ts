@@ -67,6 +67,23 @@ export function dueOn(data: Snapshot, today: string): { card: Card; board: Board
   return live(data).filter(({ card, board }) => card.due?.slice(0, 10) === today && !isFinished(card, board));
 }
 
+/** A reminder older than this is no longer worth a notification (the app was closed). */
+const REMINDER_LASTS = 7 * 24 * 3600 * 1000;
+
+/** The unfinished cards whose reminder has rung by `now`. A key per card and time: a new time rings again. */
+export function ringing(data: Snapshot, now: Date): { card: Card; board: Board; key: string }[] {
+  return live(data).flatMap(({ card, board }) => {
+    if (!card.remindAt || isFinished(card, board)) return [];
+    // Without a time zone, a date and time is read in this computer's own.
+    const since = now.getTime() - new Date(card.remindAt).getTime();
+    return since >= 0 && since < REMINDER_LASTS ? [{ card, board, key: `${card.id}@${card.remindAt}` }] : [];
+  });
+}
+
+/** One notification per reminder that rang. */
+export const reminderNotices = (rung: { card: Card; board: Board }[]): Notice[] =>
+  rung.map(({ card, board }) => ({ title: t("notify.remind"), body: `${label(card, board)}\n${board.name}` }));
+
 /** Due cards already notified today on this computer; a new day starts over. */
 export interface DueMemory {
   day: string;

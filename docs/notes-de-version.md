@@ -12,6 +12,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Liens non chiffrés.** L'application demande confirmation avant d'ouvrir une adresse en `http://`.
 - **Au clavier.** Une fenêtre ouverte garde le focus et le rend à la carte en se fermant. Dans le calendrier, Maj + flèches change une échéance, et les notices de PR répondent à Entrée et Espace.
 - **En anglais.** Les tailles de fichiers, les noms des touches et les heures de l'activité ne restent plus en français.
+- **Vues enregistrées.** Donne un nom à un filtre (« ☆ Enregistrer la vue »), pour un tableau ou pour tous, et retrouve-le d'un clic dans la barre de gauche. Les vues restent sur cet ordinateur.
+- **Début, estimation et rappel.** Une carte peut avoir une date de début (le calendrier la montre jusqu'à son échéance), une durée estimée en heures (additionnée par colonne) et un rappel à une heure donnée.
 
 ## v0.28.2
 

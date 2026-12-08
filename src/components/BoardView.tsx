@@ -21,7 +21,9 @@ import { mergedHistory } from "../lib/activity";
 import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
 import type { CardComment, HistoryEvent } from "../types";
-import { cleanKey, nextNumber, parseRef, refOf } from "../lib/shortid";
+import { cleanKey, nextNumber, refOf } from "../lib/shortid";
+import { viewOf, type SavedView } from "../lib/views";
+import { SaveView } from "./SaveView";
 import { useDragSensors } from "../lib/dnd";
 import { t, tn } from "../lib/i18n";
 import { TRASH_DAYS } from "../lib/store";
@@ -42,7 +44,7 @@ import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
 import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
-import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
+import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
 import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
@@ -67,6 +69,7 @@ export function BoardView({
   onOpenElsewhere,
   onOpenMetrics,
   initialOpenCardId = null,
+  onSaveView,
   otherKeys,
   comments,
   history,
@@ -87,6 +90,7 @@ export function BoardView({
   onOpenMetrics: () => void;
   /** Card to open when the board shows, after following a link from another board. */
   initialOpenCardId?: string | null;
+  onSaveView: (view: SavedView) => void;
   /** Keys of the other boards, which this one can't take. */
   otherKeys: string[];
   /** Comments by card id. */
@@ -199,12 +203,8 @@ export function BoardView({
   const sought = useDeferredValue(query);
 
   const computed = useMemo<Lists>(() => {
-    const q = sought.trim().toLowerCase();
-    // « 42 » or « SOL-42 » finds the card by its number.
-    const ref = parseRef(q) ?? (/^\d+$/.test(q) ? { key: board.key ?? "", number: Number(q) } : null);
-    const byRef = (c: Card) => !!ref && c.number === ref.number && (!board.key || ref.key === board.key);
     const visible = (c: Card) =>
-      (!q || byRef(c) || c.title.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)) &&
+      matchesQuery(board, c, sought) &&
       labelFilter.every((l) => c.labels.includes(l)) &&
       (!priorityFilter.length || (!!c.priority && priorityFilter.includes(c.priority))) &&
       matchesDue(c, dueFilter);
@@ -652,10 +652,17 @@ export function BoardView({
               </button>
             ))}
             {filtering && (
+              <>
+              <SaveView
+                onSave={(name, everyBoard) =>
+                  onSaveView(viewOf(uid(), name, board, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter }, everyBoard))
+                }
+              />
               <button className="btn-ghost small" onClick={() => (setQuery(""), setLabelFilter([]), setPriorityFilter([]), setDueFilter(""))}
                 title={t("board.filterSaved")}>
                 {t("board.clearFilters")}
               </button>
+              </>
             )}
           </div>
           <button className="btn-ghost" onClick={() => setShowLabels(true)}>

@@ -20,6 +20,7 @@ import { claimLabel } from "../lib/claim";
 import { checklistDone, isFinished, withLink, withoutLink, type Located } from "../lib/links";
 import { isEmptyNew, onBoard, type NewCardExtras } from "../lib/newCard";
 import { formatSize, MAX_ATTACHMENT_BYTES } from "../lib/attachments";
+import { isEstimate, isMoment, MAX_ESTIMATE } from "../lib/validate";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
 import { datesOf, formatDuration, staysOf, timeByColumn } from "../lib/timeline";
@@ -616,6 +617,32 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
             )}
           </div>
 
+          <h4>{t("field.start")}</h4>
+          <input type="date" value={draft.start ?? ""} max={draft.due ?? undefined} onChange={(e) => set({ start: e.target.value || null })} />
+
+          <h4>{t("field.estimate")}</h4>
+          <input
+            type="number"
+            min="0.25"
+            max={MAX_ESTIMATE}
+            step="0.25"
+            placeholder={t("cardModal.hours")}
+            value={draft.estimate ?? ""}
+            onChange={(e) => {
+              const hours = Number(e.target.value);
+              set({ estimate: isEstimate(hours) ? hours : null });
+            }}
+          />
+
+          <h4>{t("field.remindAt")}</h4>
+          <input type="datetime-local" value={draft.remindAt ?? ""} onChange={(e) => set({ remindAt: isMoment(e.target.value) ? e.target.value : null })} />
+          <div className="due-shortcuts">
+            <button className="btn-ghost small" onClick={() => set({ remindAt: `${addDays(1)}T09:00` })}>{t("cardModal.tomorrowNine")}</button>
+            {draft.remindAt && (
+              <button className="btn-ghost small" onClick={() => set({ remindAt: null })}>{t("cardModal.remove")}</button>
+            )}
+          </div>
+
           <h4>{t("field.repeat")}</h4>
           <select
             className="repeat-select"
@@ -875,6 +902,12 @@ function describe(field: Field, card: Card, board: Board): string {
       return card.labels.map((id) => board.labels.find((l) => l.id === id)?.name).filter(Boolean).join(", ") || t("describe.none");
     case "due":
       return card.due ? formatDue(card.due) : t("describe.none");
+    case "start":
+      return card.start ? formatDue(card.start) : t("describe.none");
+    case "estimate":
+      return card.estimate ? t("card.estimate", { n: card.estimate }) : t("describe.none");
+    case "remindAt":
+      return card.remindAt ? formatDateTime(card.remindAt) : t("describe.none");
     case "priority":
       return priorityOf(board, card)?.name ?? t("describe.none");
     case "branch":

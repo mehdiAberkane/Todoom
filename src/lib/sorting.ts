@@ -3,6 +3,7 @@
 import type { Board, Card, Column } from "../types";
 import { isDoneName, isReviewName } from "./links";
 import { prioritiesOf } from "./priority";
+import { parseRef } from "./shortid";
 import { addDays, localGet, localSet, toISODate } from "./utils";
 
 export type SortKey = "priority" | "due" | "created" | "updated";
@@ -94,6 +95,15 @@ export function matchesDue(card: Pick<Card, "due">, filter: DueFilter, today = t
     case "none":
       return !card.due;
   }
+}
+
+/** The filter bar's text: in the title or description, or the card's number (« 42 », « SOL-42 »). */
+export function matchesQuery(board: Pick<Board, "key">, card: Pick<Card, "number" | "title" | "description">, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const ref = parseRef(q) ?? (/^\d+$/.test(q) ? { key: board.key ?? "", number: Number(q) } : null);
+  if (ref && card.number === ref.number && (!board.key || ref.key === board.key)) return true;
+  return card.title.toLowerCase().includes(q) || card.description.toLowerCase().includes(q);
 }
 
 /** What a board's filter bar holds; kept per board on this computer, so it is there again next time. */

@@ -491,6 +491,12 @@ export interface CardChanges {
   priority?: string | null;
   /** YYYY-MM-DD, or null to remove it. */
   due?: string | null;
+  /** The day the work starts (YYYY-MM-DD), or null. */
+  start?: string | null;
+  /** Hours of work, or null. */
+  estimate?: number | null;
+  /** A reminder (YYYY-MM-DDTHH:MM, local time), or null. */
+  remindAt?: string | null;
   /** Git branch name, or null to remove it. */
   branch?: string | null;
   /** Web address of the merge request, or null to remove it. */
@@ -1472,6 +1478,9 @@ export class Store {
       priority: priorityOf(board, card)?.name ?? null,
       color: card.color ?? null,
       due: card.due,
+      ...(card.start ? { start: card.start } : {}),
+      ...(card.estimate ? { estimate: card.estimate } : {}),
+      ...(card.remindAt ? { remindAt: card.remindAt } : {}),
       checklist: card.checklist,
       links: card.links,
       branch: card.branch,
@@ -1647,6 +1656,9 @@ export class Store {
       labels,
       priority: changes.priority !== undefined ? this.priorityId(board, changes.priority) : card.priority,
       due: changes.due !== undefined ? changes.due : card.due,
+      ...(changes.start !== undefined ? { start: changes.start } : {}),
+      ...(changes.estimate !== undefined ? { estimate: changes.estimate } : {}),
+      ...(changes.remindAt !== undefined ? { remindAt: changes.remindAt } : {}),
       branch: changes.branch !== undefined ? changes.branch?.trim() || null : card.branch,
       mergeRequest: mergeRequestAfter(card.mergeRequest, changes),
       ...(changes.repeat !== undefined ? { repeat: repeatOf(changes.repeat) } : {}),

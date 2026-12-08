@@ -72,6 +72,12 @@ const shaped = (checks: Check[]) => (v: unknown) => isObject(v) && checks.every(
 // picker make them) or #rgb only, so nothing else can be written there.
 const isColor = (v: unknown) => isString(v) && /^#([0-9a-fA-F]{3}){1,2}$/.test(v);
 
+const isDay = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/** A day and a time of day, without a time zone: the reader's own clock. */
+export const isMoment = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(v);
+export const MAX_ESTIMATE = 10_000;
+export const isEstimate = (v: unknown) => typeof v === "number" && v > 0 && v <= MAX_ESTIMATE;
+
 const CARD: Check[] = [
   ["number", optional(isNumber)],
   ["title", optional(isString)],
@@ -81,6 +87,9 @@ const CARD: Check[] = [
   ["labels", listOf(isString)],
   ["priority", nullable(isString)],
   ["due", nullable(isString)],
+  ["start", nullable(isDay)],
+  ["estimate", nullable(isEstimate)],
+  ["remindAt", nullable(isMoment)],
   ["checklist", distinct(listOf(shaped([["id", isString], ["text", isString], ["done", (v) => typeof v === "boolean"], ["cardId", optional(isString)]])))],
   ["links", listOf(shaped([["type", isString], ["cardId", isString]]))],
   ["branch", nullable(isString)],

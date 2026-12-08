@@ -3,7 +3,8 @@
 // time something is to be shown; a refusal is remembered by the system.
 import { isTauri } from "./backend";
 import type { Data } from "./store";
-import { arrivals, dueOn, freshDue, noticesFor, notifySettings, type DueMemory, type Notice } from "./notify";
+import type { AppSettings } from "../types";
+import { arrivals, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
 import { toISODate } from "./utils";
 
 // Due cards already notified today, on this computer only.
@@ -38,6 +39,29 @@ export function notifyChanges(prev: Data, next: Data, prevComplete: boolean) {
     writeMemory(result.memory);
   }
   show(noticesFor(arrived, due)).catch(() => {});
+}
+
+// Reminders already notified, on this computer only.
+const RUNG_KEY = "todoom.notifiedReminders";
+
+/** Notifies the reminders that have rung and not been shown here yet (TOD-166). */
+export function ringReminders(data: Snapshot & { settings: AppSettings }, now = new Date()) {
+  if (!notifySettings(data.settings).enabled) return;
+  let seen: string[] = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(RUNG_KEY) ?? "[]");
+    if (Array.isArray(saved)) seen = saved;
+  } catch {
+    /* at worst, notified again */
+  }
+  const fresh = ringing(data, now).filter((r) => !seen.includes(r.key));
+  if (!fresh.length) return;
+  try {
+    localStorage.setItem(RUNG_KEY, JSON.stringify([...seen, ...fresh.map((r) => r.key)].slice(-500)));
+  } catch {
+    /* at worst, notified again */
+  }
+  show(reminderNotices(fresh)).catch(() => {});
 }
 
 export type NotifyPermission = "granted" | "denied" | "default" | "unsupported";

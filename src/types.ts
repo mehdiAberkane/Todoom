@@ -99,6 +99,12 @@ export interface Card {
   priority: string | null;
   /** YYYY-MM-DD */
   due: string | null;
+  /** The day the work starts (YYYY-MM-DD): the calendar shows the card from there to its due date. */
+  start?: string | null;
+  /** How long the work should take, in hours; the columns add them up. */
+  estimate?: number | null;
+  /** A reminder, in the time of the computer that reads it (YYYY-MM-DDTHH:MM). */
+  remindAt?: string | null;
   checklist: ChecklistItem[];
   /** Links to other cards; each link is also stored, reversed, on the other card. */
   links: CardLink[];

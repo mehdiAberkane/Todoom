@@ -73,6 +73,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom update <carte> [--title <texte>] [--description <texte>] [--append <texte>]
                 [--label <nom>]... [--create-labels] [--unlabel <nom>]... [--priority <nom> | --no-priority]
                 [--due AAAA-MM-JJ | --no-due] [--branch <nom> | --no-branch]
+                [--start AAAA-MM-JJ | --no-start] [--estimate <heures> | --no-estimate]
+                [--remind "AAAA-MM-JJ HH:MM" | --no-remind]
                 [--mr <adresse>] [--mr-state open|merged|closed] [--no-mr]
                 [--repeat day|week|month | --no-repeat] [--color <couleur> | --no-color]
                                               --color : une couleur de carte de l'app (#3a86ff…)
@@ -201,6 +203,12 @@ export async function main(argv: string[]): Promise<number> {
       shared: { type: "boolean" },
       due: { type: "string" },
       "no-due": { type: "boolean" },
+      start: { type: "string" },
+      "no-start": { type: "boolean" },
+      estimate: { type: "string" },
+      "no-estimate": { type: "boolean" },
+      remind: { type: "string" },
+      "no-remind": { type: "boolean" },
       repeat: { type: "string" },
       "no-repeat": { type: "boolean" },
       "no-color": { type: "boolean" },
@@ -568,6 +576,9 @@ export async function main(argv: string[]): Promise<number> {
         mrUrl: o["no-mr"] ? null : o.mr,
         mrState: o["mr-state"],
         due: o["no-due"] ? null : o.due,
+        start: o["no-start"] ? null : o.start,
+        estimate: o["no-estimate"] ? null : o.estimate === undefined ? undefined : Number(o.estimate.replace(",", ".")),
+        remindAt: o["no-remind"] ? null : o.remind?.replace(" ", "T"),
         repeat: o["no-repeat"] ? null : o.repeat,
         color: o["no-color"] ? null : o.color,
       };

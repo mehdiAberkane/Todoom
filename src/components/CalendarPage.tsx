@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, Card } from "../types";
-import { addMonths, agenda, byDay, dueCards, monthGrid, shift, type DueCard } from "../lib/calendar";
+import { addMonths, agenda, dueCards, monthGrid, shift, spread, type DueCard } from "../lib/calendar";
 import { refOf } from "../lib/shortid";
 import { cardColor } from "../lib/priority";
 import { formatDue, toISODate } from "../lib/utils";
@@ -24,9 +24,9 @@ export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props)
   const [[year, month], setMonth] = useState<[number, number]>(() => [new Date().getFullYear(), new Date().getMonth()]);
   const [over, setOver] = useState<string | null>(null);
   const list = useMemo(() => dueCards(boards, cards), [boards, cards]);
-  const days = useMemo(() => byDay(list), [list]);
   const now = agenda(list, today);
-  const weeks = monthGrid(year, month);
+  const weeks = useMemo(() => monthGrid(year, month), [year, month]);
+  const days = useMemo(() => spread(list, weeks[0][0], weeks[weeks.length - 1][6]), [list, weeks]);
   const monthName = new Date(year, month, 1).toLocaleDateString(locale(), { month: "long", year: "numeric" });
   // Monday to Sunday (1 January 2024 was a Monday).
   const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" }));
@@ -121,10 +121,10 @@ export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props)
                     {items.map((d) => (
                       <button
                         key={d.card.id}
-                        className={`day-card ${d.due < today ? "late" : ""}`}
+                        className={`day-card ${d.due < today ? "late" : ""} ${d.before ? "span" : ""}`}
                         style={cardColor(d.board, d.card) ? ({ "--card-color": cardColor(d.board, d.card) } as React.CSSProperties) : undefined}
                         draggable
-                        data-due-card={d.card.id}
+                        data-due-card={d.before ? undefined : d.card.id}
                         onKeyDown={(e) => nudge(e, d)}
                         onDragStart={(e) => {
                           e.dataTransfer.setData(DRAG_TYPE, `${d.board.id}/${d.card.id}`);

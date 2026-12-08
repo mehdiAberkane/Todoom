@@ -7,7 +7,7 @@ import { expiredBoards, useTodoom } from "./lib/store";
 import { indexCards } from "./lib/links";
 import { archivedNumber, deriveKey, numbering } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
-import { notifyChanges } from "./lib/notifier";
+import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
 import { useSettingsLayers } from "./lib/settingsLayers";
 import { getLang, setLang, systemLang, t } from "./lib/i18n";
@@ -24,6 +24,10 @@ import { MetricsPage } from "./components/MetricsPage";
 import { CalendarPage } from "./components/CalendarPage";
 import { UndoToast } from "./components/UndoToast";
 import { ActivityPage } from "./components/ActivityPage";
+import { ViewPage } from "./components/ViewPage";
+import { rescheduled } from "./lib/calendar";
+import { filterFor, loadViews, saveViews, type SavedView } from "./lib/views";
+import { saveFilter } from "./lib/sorting";
 import { RoutineToast, type RoutineNotice } from "./components/RoutineToast";
 import { CaptureForm } from "./components/QuickCapture";
 import { Modal } from "./components/ui";
@@ -94,12 +98,20 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   useCloseGuard(unsaved.length, retryNow);
   const [boardId, setBoardId] = useState(() => localGet("todoom-board"));
   // The page shown in place of a board, if any; the metrics page carries its scope ("all" or a board id).
-  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string }>(null);
+  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string } | { view: string }>(null);
+  // Saved views (TOD-166). `viewRound` redraws a board whose filter a view has just changed.
+  const [views, setViews] = useState(loadViews);
+  const [viewRound, setViewRound] = useState(0);
+  const changeViews = (next: SavedView[]) => {
+    saveViews(next);
+    setViews(next);
+  };
   const showSettings = page === "settings";
   const showMyWork = page === "myWork";
   const showCalendar = page === "calendar";
   const showActivity = page === "activity";
-  const metrics = page && typeof page === "object" ? page.metrics : null;
+  const metrics = page && typeof page === "object" && "metrics" in page ? page.metrics : null;
+  const shownView = page && typeof page === "object" && "view" in page ? views.find((v) => v.id === page.view) : undefined;
   const openMetrics = (scope: string) => setPage({ metrics: scope });
   const [showSearch, setShowSearch] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -159,6 +171,15 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
     const id = window.setInterval(() => setHourTick((n) => n + 1), 3_600_000);
     return () => window.clearInterval(id);
   }, []);
+  // Reminders (TOD-166) ring on the clock, not on a change: looked at twice a minute.
+  const latest = useRef(data);
+  latest.current = data;
+  useEffect(() => {
+    const ring = () => ringReminders(latest.current);
+    ring();
+    const id = window.setInterval(ring, 30_000);
+    return () => window.clearInterval(id);
+  }, [status]);
   useEffect(() => {
     if (incomplete) return;
     actions.untracked(() => {
@@ -409,6 +430,16 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         onOpenMetrics={() => openMetrics("all")}
         myWorkCount={myWorkCount}
         onOpenMyWork={() => setPage("myWork")}
+        views={views}
+        openViewId={shownView?.id}
+        onDeleteView={(id) => changeViews(views.filter((v) => v.id !== id))}
+        onOpenView={(view) => {
+          const target = view.boardId ? activeBoards.find((b) => b.id === view.boardId) : undefined;
+          if (!target) return setPage({ view: view.id });
+          saveFilter(target.id, filterFor(target, view));
+          setViewRound((n) => n + 1);
+          openBoard(target.id);
+        }}
         onOpenSearch={() => setShowSearch(true)}
         onShowKeys={() => setShowHelp(true)}
         onMove={(movedId, ids) => actions.moveBoard(activeBoards, movedId, ids)}
@@ -429,14 +460,25 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         onInstallUpdate={updater.install}
       />
       <main className="main">
-        {showActivity ? (
+        {shownView ? (
+          <ViewPage
+            view={shownView}
+            boards={activeBoards}
+            cards={data.cards}
+            onOpenCard={openElsewhere}
+            onDelete={() => {
+              changeViews(views.filter((v) => v.id !== shownView.id));
+              setPage(null);
+            }}
+          />
+        ) : showActivity ? (
           <ActivityPage boards={activeBoards} cards={data.cards} history={data.history} comments={data.comments} onOpenCard={openElsewhere} />
         ) : showCalendar ? (
           <CalendarPage
             boards={activeBoards}
             cards={data.cards}
             onOpenCard={openElsewhere}
-            onReschedule={(card, due) => actions.saveCard({ ...card, due })}
+            onReschedule={(card, due) => actions.saveCard(rescheduled(card, due))}
           />
         ) : metrics ? (
           <MetricsPage
@@ -479,7 +521,8 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
           />
         ) : board ? (
           <BoardView
-            key={board.id}
+            key={`${board.id} ${viewRound}`}
+            onSaveView={(view) => changeViews([...views, view])}
             board={board}
             cards={data.cards[board.id] ?? []}
             actions={actions}
