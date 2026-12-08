@@ -70,8 +70,42 @@ struct Config {
 }
 
 fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
+    write_config(&config_path(app)?, cfg)
+}
+
+/// The last good config.json, kept beside it.
+fn backup_of(path: &Path) -> PathBuf {
+    path.with_extension("json.bak")
+}
+
+fn read_config(path: &Path) -> Option<Config> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+/// Writes config.json through a temp file, after keeping the one it replaces
+/// when that one reads: a cut at the wrong moment must not lose the data folder.
+fn write_config(path: &Path, cfg: &Config) -> Result<(), String> {
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    fs::write(config_path(app)?, json).map_err(|e| e.to_string())
+    if read_config(path).is_some() {
+        let _ = fs::copy(path, backup_of(path));
+    }
+    write_atomic(path, &json)
+}
+
+/// The settings of config.json, else those of its backup, which is then written
+/// back: the todoom command reads the data folder there too.
+fn restore_config(path: &Path) -> Config {
+    if let Some(cfg) = read_config(path) {
+        return cfg;
+    }
+    let Some(cfg) = read_config(&backup_of(path)) else {
+        return Config::default();
+    };
+    log::warn!("config.json illisible : reprise de sa copie");
+    if let Err(e) = write_config(path, &cfg) {
+        log::warn!("config.json non réécrit : {e}");
+    }
+    cfg
 }
 
 /// Paths we touched recently: (when, whether it covers everything below it).
@@ -117,9 +151,7 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn load_config(app: &AppHandle) -> Config {
     config_path(app)
-        .ok()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .map(|p| restore_config(&p))
         .unwrap_or_default()
 }
 
@@ -131,6 +163,11 @@ fn hostname() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First of the plugins: starting Todoom again only brings the running window
+        // forward, so two windows never write the same folder.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
         // Journal in the app's log folder (%LOCALAPPDATA%\fr.devsecopsforce.todoom\logs on
         // Windows, ~/Library/Logs/fr.devsecopsforce.todoom on macOS), one old file kept.
         .plugin(
@@ -240,5 +277,32 @@ mod tests {
         let cfg: Config = serde_json::from_str(r#"{"data_dir":"G:\\Mon Drive\\Todoom"}"#).unwrap();
         assert!(cfg.forge_hosts.is_empty());
         assert!(cfg.data_dir.is_some());
+    }
+
+    #[test]
+    fn a_cut_config_file_keeps_the_data_folder() {
+        let dir = std::env::temp_dir().join(format!("todoom-config-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        assert!(restore_config(&path).data_dir.is_none());
+        let mut cfg = Config {
+            data_dir: Some("first".into()),
+            ..Config::default()
+        };
+        write_config(&path, &cfg).unwrap();
+        cfg.forge_hosts.insert("git.example.org".into(), true);
+        write_config(&path, &cfg).unwrap();
+        fs::write(&path, "{\"data_dir\":\"fi").unwrap();
+        assert_eq!(restore_config(&path).data_dir.as_deref(), Some("first"));
+        // Written back, whole, for the todoom command.
+        assert_eq!(
+            read_config(&path).unwrap().data_dir.as_deref(),
+            Some("first")
+        );
+        // A file gone altogether is found again the same way.
+        fs::remove_file(&path).unwrap();
+        assert_eq!(restore_config(&path).data_dir.as_deref(), Some("first"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

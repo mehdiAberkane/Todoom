@@ -352,8 +352,9 @@ export const listReading = (root: string) => names(join(root, READING_DIR)).filt
 
 export function writeReading(root: string, name: string, content: string) {
   const target = subFile(root, READING_DIR, name, isReadingName);
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`Résumé trop gros, non écrit : ${name}`);
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
+  writeAtomic(target, content);
 }
 
 export const removeReading = (root: string, name: string) => rmSync(subFile(root, READING_DIR, name, isReadingName), { force: true });

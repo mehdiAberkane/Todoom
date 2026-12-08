@@ -221,6 +221,19 @@ pub(crate) fn find_tool(name: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
+/// More than any list of PRs/MRs: a tool that writes beyond it is not believed.
+const MAX_TOOL_OUTPUT: u64 = 8 * 1024 * 1024;
+
+/// Reads a pipe to its end, so the tool is never blocked, keeping at most `max`
+/// bytes. True with the text when there was more.
+fn read_capped(mut pipe: impl std::io::Read, max: u64) -> (String, bool) {
+    use std::io::Read;
+    let mut kept = Vec::new();
+    let _ = (&mut pipe).take(max).read_to_end(&mut kept);
+    let more = std::io::copy(&mut pipe, &mut std::io::sink()).unwrap_or(0) > 0;
+    (String::from_utf8_lossy(&kept).into_owned(), more)
+}
+
 /// Runs the tool and returns its output, or an error code the interface explains:
 /// "missing:<tool>", "auth:<tool>", "notfound", or "failed:<message>".
 pub(crate) fn run_review_tool(tool: &str, host: &str, args: &[String]) -> Result<String, String> {
@@ -246,22 +259,10 @@ pub(crate) fn run_review_tool(tool: &str, host: &str, args: &[String]) -> Result
     }
     let mut child = cmd.spawn().map_err(|e| format!("failed:{e}"))?;
     // Read both pipes on threads, so a full pipe never blocks the tool.
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out = thread::spawn(move || {
-        let mut s = String::new();
-        if let Some(p) = out_pipe.as_mut() {
-            let _ = std::io::Read::read_to_string(p, &mut s);
-        }
-        s
-    });
-    let err = thread::spawn(move || {
-        let mut s = String::new();
-        if let Some(p) = err_pipe.as_mut() {
-            let _ = std::io::Read::read_to_string(p, &mut s);
-        }
-        s
-    });
+    let out_pipe = child.stdout.take();
+    let err_pipe = child.stderr.take();
+    let out = thread::spawn(move || out_pipe.map(|p| read_capped(p, MAX_TOOL_OUTPUT)));
+    let err = thread::spawn(move || err_pipe.map(|p| read_capped(p, MAX_TOOL_OUTPUT)));
     let started = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|e| format!("failed:{e}"))? {
@@ -274,9 +275,12 @@ pub(crate) fn run_review_tool(tool: &str, host: &str, args: &[String]) -> Result
         }
         thread::sleep(Duration::from_millis(100));
     };
-    let stdout = out.join().unwrap_or_default();
-    let stderr = err.join().unwrap_or_default();
+    let (stdout, too_long) = out.join().ok().flatten().unwrap_or_default();
+    let (stderr, _) = err.join().ok().flatten().unwrap_or_default();
     if status.success() {
+        if too_long {
+            return Err(format!("failed:{tool} output too long"));
+        }
         return Ok(stdout);
     }
     Err(review_error(tool, &stderr))
@@ -364,6 +368,14 @@ pub(crate) async fn set_forge_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_output_is_cut_at_its_limit_and_read_to_the_end() {
+        assert_eq!(read_capped(&b"abc"[..], 3), ("abc".to_string(), false));
+        let mut long = std::io::Cursor::new(vec![b'a'; 10_000]);
+        assert_eq!(read_capped(&mut long, 4), ("aaaa".to_string(), true));
+        assert_eq!(long.position(), 10_000);
+    }
 
     #[test]
     fn review_commands_take_only_plain_repositories() {
