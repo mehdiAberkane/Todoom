@@ -122,7 +122,15 @@ pub(crate) fn start_watcher(app: &AppHandle, state: &AppState) {
     let debouncer = new_debouncer(
         Duration::from_millis(500),
         move |res: DebounceEventResult| {
-            let Ok(events) = res else { return };
+            let events = match res {
+                Ok(DebouncedEventBatch::Events(events)) => events,
+                // Events were missed: what changed is unknown, so load again.
+                Ok(_) => {
+                    let _ = handle.emit(CHANGED_EVENT, ());
+                    return;
+                }
+                Err(_) => return,
+            };
             let mut recent = recent.lock().unwrap();
             recent.retain(|_, (t, _)| t.elapsed() < SELF_WRITE_GRACE);
             let ours = |p: &Path| {

@@ -12,7 +12,7 @@ use std::{
 };
 
 use notify_debouncer_mini::{
-    DebounceEventResult, Debouncer, new_debouncer,
+    DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer,
     notify::{RecommendedWatcher, RecursiveMode},
 };
 use serde::{Deserialize, Serialize};
