@@ -142,6 +142,13 @@ function kindOf(parts: string[]): Kind | null {
 }
 
 /**
+ * The cards and boards read last, by path: a file with the same content gives the
+ * same object, so a change to one card doesn't check and redraw all the others
+ * (TOD-158). They are never changed in place.
+ */
+const lastRead = new Map<string, { content: string; value: unknown }>();
+
+/**
  * Turns the folder listing into app state. Drive conflict copies such as
  * "board (1).json" carry the same id, so the most recently updated one wins.
  * Files that can't be used are listed in `issues` rather than dropped silently.
@@ -169,9 +176,11 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     const parts = file.path.split("/");
     const kind = kindOf(parts);
     if (!kind) continue;
+    const known = lastRead.get(file.path);
+    const same = known?.content === file.content ? known.value : undefined;
     let raw;
     try {
-      raw = JSON.parse(file.content);
+      raw = same ?? JSON.parse(file.content);
     } catch {
       // Heartbeats are rewritten every minute; a half-synced one isn't worth a warning.
       if (kind !== "presence") issues.push({ path: file.path, reason: { code: "invalid_json" } });
@@ -181,8 +190,9 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       if (raw?.host && raw?.at) presence.push(raw);
       continue;
     }
-    const why =
-      kind === "card"
+    const why = same
+      ? null
+      : kind === "card"
         ? cardProblem(raw)
         : kind === "board"
           ? boardProblem(raw)
@@ -243,7 +253,8 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
         issues.push({ path: file.path, reason: { code: "bad_field", field: "id" } });
         continue;
       }
-      const board = normalizeBoard(raw);
+      const board = (same as Board | undefined) ?? normalizeBoard(raw);
+      lastRead.set(file.path, { content: file.content, value: board });
       const prev = boards.get(board.id);
       if (!prev || board.updatedAt > prev.updatedAt) boards.set(board.id, board);
     } else {
@@ -253,7 +264,8 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
         issues.push({ path: file.path, reason: { code: "bad_field", field: wrong } });
         continue;
       }
-      const card = normalizeCard(raw, parts[1]);
+      const card = (same as Card | undefined) ?? normalizeCard(raw, parts[1]);
+      lastRead.set(file.path, { content: file.content, value: card });
       const where = `${parts[1]}/${card.id}`;
       const found = { name: parts[3], path: file.path, content: file.content, updatedAt: card.updatedAt };
       (filesOfCard.get(where) ?? filesOfCard.set(where, []).get(where)!).push(found);

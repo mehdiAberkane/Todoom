@@ -127,7 +127,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
             const boardCards = boards.flatMap((b) => cards[b.id] ?? []);
             // The cards of every board on this repository whose PR/MR was merged or closed,
             // as they are now: gh took a while, an agent may have moved them meanwhile (TOD-113).
-            const outcomes = merge ? await freshOutcomes(merge.fresh, w.key, sets) : [];
+            const outcomes = merge ? await freshOutcomes(merge.fresh, w.key, sets, { boards, cards }) : [];
             if (outcomes.length) latest.current.merge?.apply(outcomes);
             for (const e of allowed(result.events, reviewNotifySettings(settings))) {
               const m = "review" in e ? outcomes.find((o) => sameUrl(o.review.url, e.review.url)) : undefined;

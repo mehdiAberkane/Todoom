@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Card, Label, MergeRequestState, Priority } from "../types";
@@ -14,12 +15,15 @@ export function colorOf(color: string | null | undefined): { className: string; 
   return color ? { className: "colored", style: { "--card-color": color } as React.CSSProperties } : { className: "", style: {} };
 }
 
-export function CardBody({
+const NONE: string[] = [];
+
+// Memoised: a drag or a keystroke redraws only the tiles whose card changed (TOD-158).
+export const CardBody = memo(function CardBody({
   card,
   cardRef,
   labels,
   priorities,
-  blockers = [],
+  blockers = NONE,
   commentCount = 0,
   attachmentCount = 0,
   checklistDone,
@@ -130,7 +134,7 @@ export function CardBody({
       )}
     </>
   );
-}
+});
 
 /**
  * The card's merge request (pull request on GitHub): a click opens it in the
@@ -158,7 +162,7 @@ function MrBadge({ url, state }: { url: string; state: MergeRequestState }) {
   );
 }
 
-export function CardTile({
+export const CardTile = memo(function CardTile({
   card,
   color,
   cardRef,
@@ -222,4 +226,4 @@ export function CardTile({
       <CardBody card={card} cardRef={cardRef} labels={labels} priorities={priorities} blockers={blockers} commentCount={commentCount} attachmentCount={attachmentCount} checklistDone={checklistDone} />
     </article>
   );
-}
+});
