@@ -6,7 +6,7 @@
 services:
   todoom:
     # The release script sets the version (scripts/release.mjs).
-    image: ghcr.io/mehdiaberkane/todoom:0.29.1
+    image: ghcr.io/mehdiaberkane/todoom:0.29.2
     ports:
       # This computer only. Not « 8080:8080 », which would open it to the network.
       - "127.0.0.1:8080:8080"
