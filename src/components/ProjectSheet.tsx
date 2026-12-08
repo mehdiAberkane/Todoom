@@ -1,3 +1,4 @@
+import { openExternal } from "../lib/open";
 import { useState } from "react";
 import type { Author, Board } from "../types";
 import { INFO_SECTIONS, type BoardInfo, type CheckState, type InfoSection } from "../lib/boardInfo";
@@ -178,7 +179,14 @@ function Cell({ value, col, boardName }: { value: string; col: Col; boardName: (
   if (col.board) return <>{boardName(value)}</>;
   if (isUrl(value))
     return (
-      <a href={value} target="_blank" rel="noreferrer noopener">
+      <a
+        href={value}
+        rel="noreferrer noopener"
+        onClick={(e) => {
+          e.preventDefault();
+          openExternal(value);
+        }}
+      >
         {value}
       </a>
     );

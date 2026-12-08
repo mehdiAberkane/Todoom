@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from "react";
-import { parseMarkdown, type Block, type Inline } from "../lib/markdown";
+import { parseMarkdown, type Block, type Inline, disguisedHost } from "../lib/markdown";
 import { openExternal } from "../lib/open";
 import { t } from "../lib/i18n";
 
@@ -131,6 +131,7 @@ function Inlines({ nodes }: { nodes: Inline[] }) {
                 }}
               >
                 <Inlines nodes={n.c} />
+                {disguisedHost(n.c, n.href) && <span className="md-real-host"> (→ {disguisedHost(n.c, n.href)})</span>}
               </a>
             );
         }

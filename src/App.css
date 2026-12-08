@@ -1208,3 +1208,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
   white-space: pre-wrap;
   color: var(--muted);
 }
+
+/* The real target of a link that shows another address. */
+.md-real-host {
+  color: var(--muted);
+}

@@ -31,16 +31,44 @@ export type Block =
 
 // Earliest match wins; groups: 1 code, 2-3 link, 4 bare address, 5-6 bold, 7-8 italic, 9 file path.
 const INLINE =
-  /(`[^`\n]+`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)|([A-Za-z]:\\[^\s"'<>|*?]+|(?:\.{1,2}\/|~\/)?[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z0-9]{1,8}\b)/g;
+  /(`[^`\n]+`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)|([A-Za-z]:\\[^\s"'<>|*?]+|(?<![\w./-])(?:\.{1,2}\/|~\/)?[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z0-9]{1,8}\b)/g;
+
+/** A longer line is shown as it is: looking for formatting in it could freeze the window. */
+const MAX_FORMATTED_LINE = 8_000;
+
+const textOf = (nodes: Inline[]): string => nodes.map((n) => ("v" in n ? n.v : textOf(n.c))).join("");
+
+/** A link's text holds no link of its own: a click on it goes where the link goes. */
+const unlinked = (nodes: Inline[]): Inline[] =>
+  nodes.flatMap((n): Inline[] => (n.t === "link" ? unlinked(n.c) : "c" in n ? [{ ...n, c: unlinked(n.c) }] : [n]));
+
+/**
+ * The real host of a link whose text shows the address of another site
+ * (« [https://github.com/…](https://elsewhere/…) »), else null.
+ */
+export function disguisedHost(shown: Inline[], href: string): string | null {
+  const text = textOf(shown).trim();
+  if (!/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)*\.(com|org|net|io|fr|dev|app)(\/|$)/i.test(text)) return null;
+  const host = (address: string) => {
+    try {
+      return new URL(/^https?:/i.test(address) ? address : `https://${address}`).hostname.replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+  };
+  const real = host(href);
+  return real && host(text.split(/\s/)[0]) !== real ? real : null;
+}
 
 export function parseInline(text: string): Inline[] {
+  if (text.length > MAX_FORMATTED_LINE) return [{ t: "text", v: text }];
   const out: Inline[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
     const at = m.index!;
     if (at > last) out.push({ t: "text", v: text.slice(last, at) });
     if (m[1]) out.push({ t: "code", v: m[1].slice(1, -1) });
-    else if (m[2]) out.push({ t: "link", href: m[3], c: parseInline(m[2]) });
+    else if (m[2]) out.push({ t: "link", href: m[3], c: unlinked(parseInline(m[2])) });
     else if (m[4]) out.push({ t: "link", href: m[4], c: [{ t: "text", v: m[4] }] });
     else if (m[5] ?? m[6]) out.push({ t: "strong", c: parseInline((m[5] ?? m[6])!) });
     else if (m[7] ?? m[8]) out.push({ t: "em", c: parseInline((m[7] ?? m[8])!) });

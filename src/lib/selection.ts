@@ -74,3 +74,19 @@ export function blockOrders(list: string[], block: string[], orderOf: (id: strin
   if (!(step > 1e-6)) return numberAll();
   return ids.map((id, i) => [id, before + step * (i + 1)]);
 }
+
+/**
+ * The whole column with the cards `moved` placed as in `shown`, the list a filter
+ * may have shortened: after the card shown just before them, else before the one
+ * just after, else at the end.
+ */
+export function withHidden(whole: string[], shown: string[], moved: string[]): string[] {
+  const block = shown.filter((id) => moved.includes(id));
+  if (!block.length) return whole;
+  const rest = whole.filter((id) => !moved.includes(id));
+  const at = shown.indexOf(block[0]);
+  const before = shown[at - 1];
+  const after = shown[at + block.length];
+  const index = before !== undefined ? rest.indexOf(before) + 1 : after !== undefined ? rest.indexOf(after) : rest.length;
+  return [...rest.slice(0, index), ...block, ...rest.slice(index)];
+}

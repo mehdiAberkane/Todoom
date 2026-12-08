@@ -9,6 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Agents plus rapides et moins bavards.** Le serveur MCP ne relit plus les fichiers qui n'ont pas changé, et `list_cards`, `search_cards` et `activity` répondent par pages au lieu de tout envoyer d'un coup.
 - **Gros tableaux plus fluides.** La frappe dans la recherche, la sélection et la relecture après le changement d'un agent ne redessinent plus toutes les cartes. Maj + clic sélectionne toujours toute la plage.
+- **Corrections d'interface.** Déplacer une carte pendant qu'un filtre en cache d'autres ne brouille plus leur ordre ; une carte tirée d'une checklist ne reprend plus un numéro archivé ; un très long texte ne fige plus l'ouverture d'une carte ; Ctrl + Entrée n'agit plus sur la carte restée dessous ; une routine ne se dédouble plus vers minuit ; un lien qui affiche l'adresse d'un autre site montre sa vraie destination.
 
 ## v0.28.1
 

@@ -652,6 +652,10 @@ class OrderTest(unittest.TestCase):
         board = {"priorities": [{"id": "p3"}, {"id": "p1"}]}
         self.assertEqual(ids({"name": "En cours", "sort": "priority"}, board)[:3], ["late", "low", "high-soon"])
 
+    def test_the_same_position_is_settled_by_id(self):
+        cards = [self.card("b", order=1), self.card("a", order=1)]
+        self.assertEqual([c["id"] for c in agent.ordered(cards, {"name": "À faire"}, {})], ["a", "b"])
+
     def test_a_due_date_written_wrong_counts_as_none(self):
         # As in the app (TOD-94): « 0000-00-00 » isn't late, « abc » doesn't sort after real dates.
         cards = [

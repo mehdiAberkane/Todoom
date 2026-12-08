@@ -2,6 +2,7 @@
 // data folder's « lecture » subfolder, which the Google Drive app opens as raw
 // text. So no Markdown that only shows when rendered (bold, links, code):
 // short headings, dashes, addresses written out.
+import { byOrder } from "./sorting";
 import type { Board, Card } from "../types";
 import { prioritiesOf } from "./priority";
 import { refOf } from "./shortid";
@@ -59,7 +60,7 @@ export function boardReading(board: Board, cards: Card[]): string {
   const live = cards.filter((c) => !c.archivedAt);
   const out = [`TODOOM · ${board.name}`, `${tn("reading.cards", live.length)} · ${t("reading.updated", { when: when(latest(live, board.updatedAt)) })}`, ""];
   for (const column of board.columns) {
-    const list = live.filter((c) => c.columnId === column.id).sort((a, b) => a.order - b.order);
+    const list = live.filter((c) => c.columnId === column.id).sort(byOrder);
     out.push(`== ${column.name} (${list.length}) ==`, "");
     for (const card of list) {
       out.push(line(board, card));

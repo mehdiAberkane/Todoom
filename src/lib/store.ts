@@ -14,6 +14,7 @@ import { duplicateOf, mapByName } from "./transfer";
 import { nextNumber } from "./shortid";
 import { writeOver } from "./writeOver";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
+import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
 import { readAsBase64 } from "./fileData";
 import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
@@ -566,6 +567,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     [flush],
   );
 
+  // Files left by cards deleted before the app was last closed, once the folder is read in full.
+  const swept = useRef(false);
+  useEffect(() => {
+    if (swept.current || status !== "synced" || pending.length) return;
+    swept.current = true;
+    for (const { boardId, cardId } of takeDeleted(data.cards)) enqueue(attachmentsDir(boardId, cardId), { kind: "remove" });
+  }, [status, pending, data.cards, enqueue]);
+
   /** Retries now, skipping the wait; resolves once the attempt is over. */
   const retryNow = useCallback(() => {
     attempt.current = 0;
@@ -642,7 +651,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
     /** The attachments of deleted cards stay on disk while the deletion can be undone. */
     const forget = (group: UndoGroup) => {
-      for (const e of group.entries) if (e.kind === "card" && !e.after && e.before) removePath(attachmentsDir(e.before.boardId, e.id));
+      for (const e of group.entries) {
+        if (e.kind !== "card" || e.after || !e.before) continue;
+        removePath(attachmentsDir(e.before.boardId, e.id));
+        forgetDeleted(e.id);
+      }
     };
 
     /** Keeps a change of the user's in the current action, for undo. */
@@ -703,11 +716,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       removePath(commentsDir(card.boardId, card.id));
       removePath(historyDir(card.boardId, card.id));
       // Attached files can't be written back from memory: kept until the deletion can't be undone.
-      if (!undoable) removePath(attachmentsDir(card.boardId, card.id));
+      if (undoable) rememberDeleted(card.boardId, card.id);
+      else removePath(attachmentsDir(card.boardId, card.id));
     };
 
     /** Writes a deleted card back, with its comments and history, as it was. */
     const recreateCard = (card: Card, extra: Deleted | undefined) => {
+      forgetDeleted(card.id);
       const saved = { ...card, updatedAt: nextUpdatedAt(card.updatedAt) };
       const comments = extra?.comments ?? [];
       const history = extra?.history ?? {};

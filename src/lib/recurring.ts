@@ -96,13 +96,23 @@ export function nextOfRoutine(card: Card, board: Board, today: string, order: nu
 }
 
 /**
+ * The day the card was finished, as its file says: two computers looking on either
+ * side of midnight then find the same next date, and make one card, not two.
+ */
+function finishedOn(card: Pick<Card, "updatedAt">, today: string): string {
+  const at = new Date(card.updatedAt);
+  const day = Number.isNaN(at.getTime()) ? today : toISODate(at);
+  return day < today ? day : today;
+}
+
+/**
  * The next card of a routine: same title, description, labels, priority, color
  * and checklist (unticked), in the board's first column, due one period later;
  * the repetition goes with it. Not its links, branch, merge request or taker.
  * It waits off the board until a few days before it is due (wakeOn).
  */
 export function successorOf(card: Card, board: Board, today: string, order: number, at = new Date().toISOString()): Card {
-  const due = nextDue(card.due, card.repeat!, today);
+  const due = nextDue(card.due, card.repeat!, finishedOn(card, today));
   const { number: _number, ...rest } = card;
   return {
     ...rest,
