@@ -736,5 +736,41 @@ class ContextTest(unittest.TestCase):
         self.assertIn("{context}Ticket", agent.PROMPT)
 
 
+class AttemptsAndOneCardTest(RobustTicketTest):
+    """A limit of failures per card, and one card asked for by its short id (TOD-164)."""
+
+    def report(self, name, status, by="todoom-agent"):
+        folder = self.board / "comments" / "x"
+        folder.mkdir(parents=True, exist_ok=True)
+        author = {"host": "pc", **({"agent": by} if by else {})}
+        text = f"--- Agent ({status}, 01/01 10:00) ---" if status else "Essaie autrement"
+        agent.write_json(folder / f"{name}.json", {"id": name, "cardId": "x", "createdAt": name if "-" in name else f"2000-01-0{name}", "author": author, "text": text})
+
+    def test_a_card_that_failed_too_often_is_left_in_echec_until_a_remark(self):
+        self.card()
+        for name in ("1", "2", "3"):
+            self.report(name, "ÉCHEC")
+        card = agent.read_json(self.path)
+        self.assertEqual(agent.failures(card), 3)
+        cols = agent.ensure_columns(self.board / "board.json")
+        with mock.patch.object(agent, "git", return_value=""), mock.patch.object(agent, "work") as work:
+            self.assertTrue(agent.process(self.path, card, cols))
+        work.assert_not_called()
+        self.assertEqual(agent.read_json(self.path)["columnId"], "c4")
+        self.assertIn("LIMITE", agent.comments_of(card)[-1]["text"])
+        self.report("9999-remark", None, by=None)
+        self.assertEqual(agent.failures(card), 0)
+
+    def test_only_the_card_asked_for_is_taken(self):
+        self.card(number=12)
+        agent.write_json(self.board / "cards" / "y.json", {"id": "y", "title": "Autre", "columnId": "c1", "number": 3})
+        with mock.patch.object(agent, "process", return_value=True) as process, \
+                mock.patch.object(agent, "write_status"), mock.patch.object(agent, "settle_conflicts"), \
+                mock.patch.object(agent, "recover"):
+            self.assertTrue(agent.tick(only=12))
+            self.assertFalse(agent.tick(only=99))
+        self.assertEqual([c.args[1]["id"] for c in process.call_args_list], ["x"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@
   "remote": "origin",
   "poll_seconds": 30,
   "ticket_timeout_minutes": 45,
+  "max_attempts": 3,
   "sandbox": [],
   "env_keep": []
 }

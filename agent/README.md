@@ -98,8 +98,11 @@ Copier `config.example.json` en `config.json` et le remplir :
 | `base_branch` | branche de départ de chaque ticket et cible des merge requests |
 | `remote` | dépôt distant où pousser (`origin` par défaut) |
 | `poll_seconds`, `ticket_timeout_minutes` | rythme de surveillance et durée maximale d'un ticket |
+| `max_attempts` | échecs de suite sur une carte avant que l'agent la laisse dans « Echec » avec un commentaire (3 par défaut, 0 : sans limite) ; un commentaire écrit à la main relance le compte |
 | `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) |
 | `env_keep` | variables d'environnement à passer en plus à Claude, par leur nom (vide par défaut). Par exemple `["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]` derrière un proxy, ou `["DOCKER_HOST"]` pour `sandbox` |
+
+Traiter une carte précise, une seule fois : `python agent/todoom_agent.py --card TOD-12`. Elle suit les mêmes règles que les autres : dans « En cours », libre et non archivée.
 
 Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tableau prend ses propres clés, sinon celles du haut du fichier, sinon les valeurs par défaut. `poll_seconds`, `ticket_timeout_minutes`, `sandbox` et `env_keep` valent pour tous. L'ancien format, un seul tableau en haut du fichier, marche toujours.
 
