@@ -218,15 +218,17 @@ export function BoardView({
     const lists: Lists = Object.fromEntries(board.columns.map((c) => [c.id, []]));
     const fallback = board.columns[0]?.id;
     for (const c of [...cards].sort(byOrder)) {
-      if (!visible(c)) continue;
       // Cards whose column was deleted on another machine land in the first column.
       const col = lists[c.columnId] ? c.columnId : fallback;
       if (col) lists[col].push(c.id);
     }
-    // Each column in its own order: kept sorted (priority…), or by hand.
+    // Each column in its own order: kept sorted (priority…), or by hand. The whole column
+    // is ordered before the filters: a hidden card still holds those that wait on it.
     const byId = new Map(cards.map((c) => [c.id, c]));
     for (const column of board.columns) {
-      lists[column.id] = orderColumn(lists[column.id].map((id) => byId.get(id)!), column, board).map((c) => c.id);
+      lists[column.id] = orderColumn(lists[column.id].map((id) => byId.get(id)!), column, board)
+        .filter(visible)
+        .map((c) => c.id);
     }
     return lists;
   }, [cards, board, sought, labelFilter, priorityFilter, dueFilter]);

@@ -16,9 +16,14 @@ interface Props {
 /** A view of every board (TOD-166): its cards, board by board and column by column. */
 export function ViewPage({ view, boards, cards, onOpenCard, onDelete }: Props) {
   const found = boards.flatMap((board) => {
-    const shown = viewCards(board, cards[board.id] ?? [], view);
-    // Each column in the order the board shows it.
-    const ordered = board.columns.flatMap((column) => orderColumn(shown.filter((c) => c.columnId === column.id), column, board).map((card) => ({ card, column })));
+    const all = cards[board.id] ?? [];
+    const shown = new Set(viewCards(board, all, view).map((c) => c.id));
+    // Each column in the order the board shows it: ordered whole, then narrowed to the view.
+    const ordered = board.columns.flatMap((column) =>
+      orderColumn(all.filter((c) => c.columnId === column.id && !c.archivedAt), column, board)
+        .filter((c) => shown.has(c.id))
+        .map((card) => ({ card, column })),
+    );
     return ordered.length ? [{ board, ordered }] : [];
   });
   const total = found.reduce((n, b) => n + b.ordered.length, 0);
