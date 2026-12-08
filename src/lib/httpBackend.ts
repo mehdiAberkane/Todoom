@@ -91,6 +91,7 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     deleteSnapshot: (name) => call("deleteSnapshot", name),
     restoreSnapshot: (name) => call<{ written: number; removed: number }>("restoreSnapshot", name),
     readArchive: (boardId) => call<FileEntry[]>("readArchive", boardId ?? null),
+    readConflicts: () => call<FileEntry[]>("readConflicts"),
     archiveCardFiles: (boardId, cardId, back) => call("archiveCardFiles", boardId, cardId, back),
   };
 }

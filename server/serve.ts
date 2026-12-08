@@ -136,6 +136,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     deleteSnapshot: { run: ([name]) => files.deleteSnapshot(state, str(name)) },
     restoreSnapshot: { run: ([name]) => changed(files.restoreSnapshot(root, state, str(name))), changes: true },
     readArchive: { run: ([board]) => files.readArchive(root, optional(board)) },
+    readConflicts: { run: () => files.readConflicts(root) },
     archiveCardFiles: { run: ([board, card, back]) => changed(files.archiveCardFiles(root, str(board), str(card), back === true)), changes: true },
   };
 }

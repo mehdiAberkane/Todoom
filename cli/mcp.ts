@@ -837,6 +837,40 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   );
 
   server.registerTool(
+    "check_folder",
+    {
+      title: "Check the data folder",
+      description: "What is wrong in the data folder: ignored files and why, conflict copies, duplicate numbers, links to missing cards, folders without a card, temporary files, cards held for long or left in « Agent ». Changes nothing.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.checkFolder()),
+  );
+
+  server.registerTool(
+    "repair_folder",
+    {
+      title: "Repair the data folder",
+      description:
+        "Only when the user explicitly asks to repair. Merges card conflict copies (the others are put away, not erased) and removes old temporary files, after taking a snapshot; the rest is only reported.",
+      inputSchema: {},
+      annotations: { ...writes, destructiveHint: true },
+    },
+    () => run(() => store.repairFolder()),
+  );
+
+  server.registerTool(
+    "unstick_card",
+    {
+      title: "Unstick a card",
+      description: "Only when the user asks: releases a card whoever holds it and, if it was left in « Agent », moves it to « Echec » (or « À faire »).",
+      inputSchema: { card: z.string().describe("Card short id (SOL-42) or id") },
+      annotations: writes,
+    },
+    ({ card }) => run(() => store.unstick(card)),
+  );
+
+  server.registerTool(
     "my_cards",
     {
       title: "My cards",

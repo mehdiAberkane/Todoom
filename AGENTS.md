@@ -62,6 +62,7 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
 - `list_cards`, `get_card`, `create_card`, `create_cards` (en lot, tout ou rien), `update_card`, `move_card` (aussi avant / après une carte) ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux, aussi dans les commentaires et checklists, avec filtres), `my_cards` (cartes prises ici) ;
+- `check_folder` (ce qui cloche dans le dossier, sans rien changer), `repair_folder` et `unstick_card` (seulement si l'utilisateur le demande) ;
 - `wait_for_change` : attendre qu'une carte d'un tableau bouge, au lieu de relire en boucle ;
 - `get_settings`, `update_settings` : réglages (langue, notifications, popups PR/MR, résumés, boîte de réception…). Ils viennent de la base partagée (`settings.json` dans Drive), sous ceux changés sur cet ordinateur, gardés hors de Drive ; `get_settings` donne l'origine de chacun (`computer`, `shared`, `default`). `update_settings` change cet ordinateur, la base avec `shared: true`, et `reset` revient à la base. `readingCopy`, `weeklySummary` et `inbox` valent pour tout le dossier : toujours dans la base ;
 - en lecture, les pages de l'application : `activity` (qui a fait quoi, prises oubliées), `dependency_graph` (cartes prêtes, chaîne, cycles), `due_cards` (en retard, à venir), `board_metrics` ;

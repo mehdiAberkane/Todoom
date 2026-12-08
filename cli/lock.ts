@@ -90,6 +90,18 @@ function takeAway(path: string, judged: string): boolean {
   return taken;
 }
 
+/** The lock file of a data folder left by a process that is gone, if any (TOD-162). */
+export function abandonedLock(dataDir: string, dir: string): string | null {
+  const path = lockPath(dataDir, dir);
+  const content = read(path);
+  if (content === null) return null;
+  try {
+    return Date.now() - statSync(path).mtimeMs > SURELY_ABANDONED_MS && deadOwner(content) ? path : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Errors meaning « someone else has it right now »: on Windows, a file being deleted answers EPERM. */
 const BUSY = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 

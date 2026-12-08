@@ -11,6 +11,8 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/types";
 import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
+import { diagnose, findingText, FOLLOWERS, type Finding, type Follower } from "../src/lib/doctor";
+import { parse } from "../src/lib/loadFolder";
 import { cardFileId, isNewerFile } from "../src/lib/conflicts";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
@@ -47,7 +49,7 @@ import { agenda, dueCards, type DueCard } from "../src/lib/calendar";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../src/lib/metrics";
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
 import { CARD_COLORS, LABEL_COLORS, reorder, toISODate, validDue } from "../src/lib/utils";
-import { acquireLock, type LockOptions } from "./lock";
+import { acquireLock, type LockOptions, abandonedLock } from "./lock";
 
 export class TodoomError extends Error {}
 
@@ -553,6 +555,8 @@ type Change = { card: Card; change: "created" | "updated" | "removed" | "comment
 /** The longest a wait for a change lasts, and how often the folder is looked at: Drive is not to be hammered. */
 export const MAX_WAIT_SECONDS = 3600;
 const WATCH_EVERY_MS = 5000;
+/** A temporary file this old is not a write under way. */
+const OLD_TMP_MS = 10 * 60_000;
 
 function batchSize(list: unknown[]) {
   if (!list.length) throw new TodoomError("Liste vide");
@@ -2773,6 +2777,108 @@ export class Store {
     if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les instantanés valent pour tout le dossier.");
   }
 
+  /** Everything wrong in the data folder, judged as the app does; nothing is changed (TOD-162). */
+  checkFolder() {
+    const { findings, data } = this.examine();
+    setLang(this.language());
+    const find = (id: string) => Object.values(data.cards).flat().find((c) => c.id === id);
+    const board = (id: string) => data.boards.find((b) => b.id === id);
+    const names = {
+      board: (id: string) => board(id)?.name ?? id,
+      card: (id: string) => {
+        const card = find(id);
+        const its = card && board(card.boardId);
+        return card && its ? `${refOf(its, card) ?? card.id} « ${card.title} »` : id;
+      },
+    };
+    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })) };
+  }
+
+  private examine() {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : la vérification vaut pour tout le dossier.");
+    const files: FileEntry[] = [];
+    const tooBig: { path: string; size: number }[] = [];
+    const copies: string[] = [];
+    for (const rel of dataFiles(this.dir)) {
+      // The archive is read on demand, put-away copies and snapshots never.
+      if (/^boards\/[^/]+\/(archive|conflicts)\//.test(rel)) continue;
+      if (/ \(\d{1,4}\)\.json$/.test(rel) && !/^boards\/[^/]+\/cards\//.test(rel)) copies.push(rel);
+      const path = join(this.dir, ...rel.split("/"));
+      try {
+        const content = readUpTo(path, MAX_DATA_FILE_BYTES);
+        if (content === null) tooBig.push({ path: rel, size: statSync(path).size });
+        else files.push({ path: rel, content });
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+    const data = parse(files, [], tooBig);
+
+    const followers: Follower[] = [];
+    const coldIds = new Set<string>();
+    const folders = (dir: string) => {
+      try {
+        return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && isId(e.name)).map((e) => e.name);
+      } catch {
+        return [];
+      }
+    };
+    for (const boardId of folders(join(this.dir, "boards"))) {
+      for (const id of folders(join(this.boardDir(boardId), "archive"))) coldIds.add(id);
+      for (const folder of FOLLOWERS) {
+        for (const cardId of folders(join(this.boardDir(boardId), folder))) followers.push({ folder, cardId, boardId });
+      }
+    }
+
+    const findings: Finding[] = diagnose(data, { followers, coldIds });
+    findings.push(...copies.map((path) => ({ kind: "copy" as const, path })));
+    findings.push(...oldTemporaries(this.dir).map((path) => ({ kind: "tmp" as const, path })));
+    const lock = abandonedLock(this.dir, this.lock.dir);
+    if (lock) findings.push({ kind: "lock", path: lock });
+    return { findings, data };
+  }
+
+  /**
+   * Repairs what can be without losing anything (TOD-162): card conflict copies
+   * merged (the others put away, not erased) and old temporary files removed,
+   * after a snapshot. The rest stays reported.
+   */
+  repairFolder() {
+    const { findings, data } = this.examine();
+    const fixable = findings.filter((f) => f.kind === "conflict" || f.kind === "tmp");
+    if (!fixable.length) return { snapshot: null, repaired: [] as string[], left: this.checkFolder().findings };
+    const snapshot = this.writeSnapshot("manual").name;
+    const repaired: string[] = [];
+    for (const conflict of data.conflicts) {
+      const [, boardId, , file] = conflict.main.split("/");
+      const board = data.boards.find((b) => b.id === boardId);
+      if (!board) continue;
+      if (conflict.content !== null) writeAtomic(this.dir, join(this.dir, ...conflict.main.split("/")), JSON.parse(conflict.content));
+      this.putAwayCopies(board, file.slice(0, -".json".length));
+      repaired.push(conflict.main);
+    }
+    for (const f of findings) {
+      if (f.kind !== "tmp") continue;
+      rmSync(join(this.dir, ...f.path.split("/")), { force: true });
+      repaired.push(f.path);
+    }
+    return { snapshot, repaired, left: this.checkFolder().findings };
+  }
+
+  /** Gives back a card left held or in « Agent » by an agent that stopped: free, and out of that column (TOD-162). */
+  unstick(cardId: string): CardView {
+    const { card, board } = this.card(cardId);
+    const agent = board.columns.find((c) => normalize(c.name) === "agent");
+    const stuck = !!agent && card.columnId === agent.id;
+    if (!card.claimedBy && !stuck) throw new TodoomError(`${refOf(board, card) ?? card.id} n'est ni prise ni dans « Agent » : rien à débloquer`);
+    let next: Card = { ...card, claimedBy: null };
+    if (stuck) {
+      const column = ["echec", "a faire"].map((n) => board.columns.find((c) => normalize(c.name) === n)).find(Boolean) ?? board.columns.find((c) => c.id !== agent!.id);
+      if (column) next = { ...next, columnId: column.id, order: this.position(board, column.id, "bottom", card.id) };
+    }
+    return this.view(this.save(board, next, card), board);
+  }
+
   /** This computer's snapshots, newest first, as the app's Settings page lists them. */
   snapshots() {
     this.refuseScopedSnapshot();
@@ -2941,6 +3047,29 @@ function dataFiles(root: string, dir = root, out: string[] = []): string[] {
   return out;
 }
 
+/** The temporary files of writes that never finished, relative to the data folder. */
+function oldTemporaries(root: string, dir = root, out: string[] = []): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.isSymbolicLink()) continue;
+    const path = join(dir, e.name);
+    if (e.isDirectory()) oldTemporaries(root, path, out);
+    else if (e.isFile() && e.name.endsWith(".tmp")) {
+      try {
+        if (Date.now() - statSync(path).mtimeMs > OLD_TMP_MS) out.push(relative(root, path).split(sep).join("/"));
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * A file read as text, opened once: the size checked is the size of the file
  * read, even if it is replaced meanwhile. null when it is over `max` bytes.
@@ -3031,7 +3160,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "createMany", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "linkMany", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "createMany", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "linkMany", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot", "repairFolder", "unstick"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

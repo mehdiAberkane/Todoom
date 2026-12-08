@@ -59,6 +59,7 @@
     "allow-local-settings",
     "allow-save-local-settings",
     "allow-read-archive",
+    "allow-read-conflicts",
     "allow-archive-card-files",
     "allow-open-pr-popup"
   ]

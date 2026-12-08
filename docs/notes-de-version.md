@@ -18,6 +18,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Rétablir.** Ctrl + Y (ou Ctrl + Maj + Z) refait ce qui vient d'être annulé, sauf pour une carte changée entre-temps.
 - **Corriger un commentaire.** ✎ sur un de tes commentaires ; il garde sa date et affiche quand il a été modifié.
 - **Pour les agents.** Création de cartes et de liens en lot, attente d'un changement (`wait_for_change`, `todoom watch`), recherche dans les commentaires et les checklists avec filtres. L'agent Python sait traiter une carte précise (`--card TOD-12`) et abandonne une carte après 3 échecs de suite.
+- **Santé du dossier.** Dans les paramètres (ou `todoom doctor`) : fichiers ignorés, numéros en double, liens et restes orphelins, cartes restées prises. Les copies de conflit rangées se comparent à la carte, et leur version se reprend d'un clic.
 
 ## v0.28.2
 

@@ -461,12 +461,19 @@ export function saveLocalSettings(state: string, content: string) {
 
 export function readArchive(root: string, boardId?: string): FileEntry[] {
   if (boardId !== undefined && !isId(boardId)) throw new Refused(`Identifiant invalide : ${boardId}`);
+  return readBoardFolders(root, "archive", boardId);
+}
+
+/** The conflict copies put away in the boards' conflicts/ folders (TOD-162). */
+export const readConflicts = (root: string) => readBoardFolders(root, "conflicts");
+
+function readBoardFolders(root: string, folder: "archive" | "conflicts", boardId?: string): FileEntry[] {
   const boards = boardId !== undefined ? [boardId] : names(join(root, "boards")).filter(isId);
   const listed: Listed[] = [];
   for (const b of boards) {
     let dir: string;
     try {
-      dir = resolve(root, `boards/${b}/archive`);
+      dir = resolve(root, `boards/${b}/${folder}`);
     } catch {
       continue; // through a link: not read
     }
