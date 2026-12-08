@@ -212,9 +212,13 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   // Ctrl + Enter (Cmd + Enter on a Mac) saves from any field, like the button.
   const closeRef = useRef<(() => void) | null>(close);
   closeRef.current = resolving ? null : close; // not while choosing between versions
+  const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !closeRef.current) return;
+      // Another window open over this card keeps the keys (TOD-159).
+      const windows = document.querySelectorAll(".modal");
+      if (!windows[windows.length - 1]?.contains(head.current)) return;
       e.preventDefault();
       closeRef.current();
     };
@@ -305,7 +309,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           attach(filesOf(e.dataTransfer));
         }}
       >
-      <div className="modal-head">
+      <div className="modal-head" ref={head}>
         {cardRef && <CopyRef value={cardRef} />}
         <textarea
           className="modal-title"

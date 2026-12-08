@@ -1,5 +1,6 @@
 // A board as a report: Markdown (to paste or read) or CSV (for a spreadsheet).
 // Cards on the board only, column by column; archived ones are left out.
+import { byOrder } from "./sorting";
 import type { BoardInfo } from "./boardInfo";
 import { sheetMarkdown } from "./sheetFields";
 import type { Board, Card } from "../types";
@@ -9,7 +10,6 @@ import { claimLabel } from "./claim";
 import { formatDue, toISODate } from "./utils";
 import { locale, t, tn } from "./i18n";
 
-const byOrder = (a: Card, b: Card) => a.order - b.order;
 const labelNames = (board: Board, card: Card) => card.labels.map((id) => board.labels.find((l) => l.id === id)?.name).filter((n): n is string => !!n);
 const priorityName = (board: Board, card: Card) => prioritiesOf(board).find((p) => p.id === card.priority)?.name ?? null;
 const checklistDone = (card: Card) => card.checklist.filter((i) => i.done).length;

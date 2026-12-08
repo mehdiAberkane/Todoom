@@ -78,7 +78,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment 
         )}
       </div>
       <ul className="activity">
-        {entries.map((e) =>
+        {entries.map((e, i) =>
           "comment" in e ? (
             <li key={e.comment.id} className="comment">
               <div className="comment-head">
@@ -93,7 +93,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment 
               </div>
             </li>
           ) : (
-            <li key={`${e.event.at}-${e.event.field}-${e.event.by.host}`} className="event">
+            <li key={`${e.event.at}-${e.event.field}-${e.event.by.host}-${i}`} className="event">
               <span className="muted">
                 {formatDateTime(e.event.at)} · {authorLabel(e.event.by)}
               </span>{" "}

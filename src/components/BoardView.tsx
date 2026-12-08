@@ -41,8 +41,8 @@ import { LanesView } from "./LanesView";
 import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
-import { blockOrders, dropTogether, movedTogether, toggled, withRange } from "../lib/selection";
-import { columnSort, DUE_FILTERS, loadFilter, matchesDue, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
+import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
+import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
 import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
@@ -210,7 +210,7 @@ export function BoardView({
       matchesDue(c, dueFilter);
     const lists: Lists = Object.fromEntries(board.columns.map((c) => [c.id, []]));
     const fallback = board.columns[0]?.id;
-    for (const c of [...cards].sort((a, b) => a.order - b.order)) {
+    for (const c of [...cards].sort(byOrder)) {
       if (!visible(c)) continue;
       // Cards whose column was deleted on another machine land in the first column.
       const col = lists[c.columnId] ? c.columnId : fallback;
@@ -333,11 +333,18 @@ export function BoardView({
       if (from !== to) list = arrayMove(list, from, to);
     }
 
+    // The lists on screen only hold the cards the filters show: places are worked out
+    // in the whole column, so the hidden ones keep theirs (TOD-159).
+    const column = board.columns.find((c) => c.id === col);
+    const columnIds = board.columns.map((c) => c.id);
+    const inColumn = cards.filter((c) => (columnIds.includes(c.columnId) ? c.columnId : columnIds[0]) === col).sort(byOrder);
+    const whole = column ? orderColumn(inColumn, column, board).map((c) => c.id) : inColumn.map((c) => c.id);
+
     // A selected card takes the other selected cards along: all of them land
     // where it was dropped, in the order they had on the board.
     const group = groupOf(cardId);
     if (group.length > 1) {
-      const together = dropTogether({ ...listsRef.current, [col]: list }, group, cardId, col)[col];
+      const together = withHidden(whole, dropTogether({ ...listsRef.current, [col]: list }, group, cardId, col)[col], group);
       for (const [id, order] of blockOrders(together, group, (id) => (group.includes(id) ? undefined : cardById.get(id)?.order))) {
         const c = cardById.get(id);
         if (c && (c.columnId !== col || c.order !== order)) actions.saveCard({ ...c, columnId: col, order });
@@ -348,11 +355,11 @@ export function BoardView({
     const unchanged = card.columnId === col && list.join() === (computed[col] ?? []).join();
     if (!unchanged) {
       // In a kept-sorted column, the drop only places the card among those its sort ties it with.
-      const column = board.columns.find((c) => c.id === col);
       const cardOf = (id: string) => (id === cardId ? card : cardById.get(id));
-      const among = column ? tiedWith(list, cardId, cardOf, column, board) : list;
+      const placedList = withHidden(whole, list, [cardId]);
+      const among = column ? tiedWith(placedList, cardId, cardOf, column, board) : placedList;
       // Dropped elsewhere in its own column, but its sort puts it back where it was: nothing to write.
-      if (column && card.columnId === col && among.join() === tiedWith(computed[col] ?? [], cardId, cardOf, column, board).join()) return endDrag();
+      if (column && card.columnId === col && among.join() === tiedWith(whole, cardId, cardOf, column, board).join()) return endDrag();
       const updates = new Map(reorder(among, cardId, (id) => cardById.get(id)?.order));
       // A card dropped in another column changes even if its position number doesn't.
       if (!updates.has(cardId)) updates.set(cardId, card.order);
@@ -823,7 +830,7 @@ export function BoardView({
             onItemToCard={(text) => {
               // A new card at the bottom of the first column, that this one depends on.
               const first = board.columns[0];
-              const made = actions.newCard(board, first?.id ?? openCard.columnId, text, nextOrder(first?.id ?? openCard.columnId), nextNumber(allCards));
+              const made = actions.newCard(board, first?.id ?? openCard.columnId, text, nextOrder(first?.id ?? openCard.columnId), nextNumber(allCards, board.archivedNumber));
               actions.linkCards(openCard, "dependsOn", made);
               return made;
             }}

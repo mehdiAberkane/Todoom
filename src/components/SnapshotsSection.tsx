@@ -70,7 +70,11 @@ export function SnapshotsSection({
               const n = Math.floor(Number(e.target.value));
               if (n >= 1 && n <= 365) onKeep(n);
             }}
-            onBlur={() => prune(kept).then(refresh)}
+            onBlur={() =>
+              prune(kept)
+                .then(refresh)
+                .catch((e) => setMessage({ text: t("snapshots.failed", { error: String(e) }), error: true }))
+            }
           />
         </label>
         {keepMark}

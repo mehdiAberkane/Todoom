@@ -530,7 +530,8 @@ def valid_due(card):
 def ordered(cards, column, board, today=None):
     """A column's cards in the order the app shows them: its sort, then their order."""
     sort = column_sort(column)
-    cards = sorted(cards, key=lambda c: c.get("order", 0) if isinstance(c.get("order", 0), (int, float)) else 0)
+    # The same position is settled by id, as in the app.
+    cards = sorted(cards, key=lambda c: (c.get("order", 0) if isinstance(c.get("order", 0), (int, float)) else 0, str(c.get("id", ""))))
     if sort == "manual":
         return cards
     today = today or datetime.now().strftime("%Y-%m-%d")

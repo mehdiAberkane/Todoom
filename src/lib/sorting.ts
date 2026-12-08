@@ -26,7 +26,10 @@ export function columnSort(column: Pick<Column, "name" | "sort">): ColumnSort {
   return "manual";
 }
 
-type Sortable = Pick<Card, "priority" | "due" | "createdAt" | "updatedAt" | "order">;
+type Sortable = Pick<Card, "id" | "priority" | "due" | "createdAt" | "updatedAt" | "order">;
+
+/** By hand-given position; the same position is settled by id, so every computer and agent agrees. */
+export const byOrder = (a: Pick<Card, "id" | "order">, b: Pick<Card, "id" | "order">) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * How two cards of a column compare under its sort, their order aside (0: a tie,
@@ -56,7 +59,7 @@ export function columnCompare(column: Pick<Column, "name" | "sort">, board: Pick
 /** A column's cards in the order it shows them (and agents take them): its sort, then their order. */
 export function orderColumn<T extends Sortable>(cards: T[], column: Pick<Column, "name" | "sort">, board: Pick<Board, "priorities">, today?: string): T[] {
   const compare = columnCompare(column, board, today);
-  return [...cards].sort((a, b) => compare(a, b) || a.order - b.order);
+  return [...cards].sort((a, b) => compare(a, b) || byOrder(a, b));
 }
 
 /**

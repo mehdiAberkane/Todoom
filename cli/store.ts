@@ -40,7 +40,7 @@ import { boardInfoProblem } from "../src/lib/validate";
 import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
-import { COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
+import { byOrder, COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
 import { createsCycle, dependencyGraph, dependsOnIn } from "../src/lib/depGraph";
 import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, writerLabel, writersOf, type ActivityKind, type Period } from "../src/lib/activityFeed";
 import { agenda, dueCards, type DueCard } from "../src/lib/calendar";
@@ -248,11 +248,11 @@ function renameRetrying(from: string, to: string) {
  * on screen. Cards of a column that no longer exists come last.
  */
 function inBoardOrder(cards: Card[], board: Board): Card[] {
-  const byOrder = [...cards].sort((a, b) => a.order - b.order);
+  const byPlace = [...cards].sort(byOrder);
   const known = new Set(board.columns.map((c) => c.id));
   return [
-    ...board.columns.flatMap((column) => orderColumn(byOrder.filter((c) => c.columnId === column.id), column, board)),
-    ...byOrder.filter((c) => !known.has(c.columnId)),
+    ...board.columns.flatMap((column) => orderColumn(byPlace.filter((c) => c.columnId === column.id), column, board)),
+    ...byPlace.filter((c) => !known.has(c.columnId)),
   ];
 }
 
@@ -2210,7 +2210,7 @@ export class Store {
     const column = other.card.columnId;
     const list = this.cards(board)
       .filter((c) => c.columnId === column && !c.archivedAt && c.id !== card.id)
-      .sort((a, b) => a.order - b.order);
+      .sort(byOrder);
     const at = list.findIndex((c) => c.id === other.card.id);
     const neighbour = list[where === "before" ? at - 1 : at + 1];
     const order = neighbour ? (other.card.order + neighbour.order) / 2 : other.card.order + (where === "before" ? -1 : 1);
