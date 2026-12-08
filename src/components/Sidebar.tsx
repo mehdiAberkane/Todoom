@@ -402,6 +402,7 @@ function UpdateBanner({ state, onInstall }: { state: UpdateState; onInstall: () 
   }
 }
 
+/** A board of the list, with the work left on it; dimmed when everything is done (TOD-174). */
 function BoardLink({ board, active, count, onSelect }: { board: Board; active: boolean; count: number; onSelect: () => void }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: board.id });
 
@@ -409,13 +410,14 @@ function BoardLink({ board, active, count, onSelect }: { board: Board; active: b
     <button
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`board-link ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
+      className={`board-link ${count ? "" : "done"} ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
       {...attributes}
       {...listeners}
+      title={count ? tn("sidebar.workLeft", count) : t("sidebar.allDone")}
       onClick={onSelect}
     >
       <span className="board-link-name">{board.name}</span>
-      <span className="count">{count}</span>
+      {count > 0 && <span className="count">{count}</span>}
     </button>
   );
 }
