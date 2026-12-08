@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.29.0
 
 - **Une seule fenêtre Todoom.** Relancer l'application ramène celle qui est déjà ouverte, au lieu d'en ouvrir une seconde sur le même dossier.
 - **Réglages mieux protégés.** Une coupure pendant l'écriture ne fait plus oublier le dossier de données.
