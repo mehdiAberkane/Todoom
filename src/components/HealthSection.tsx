@@ -85,7 +85,7 @@ export function HealthSection({ data, onSave }: { data: Data; onSave: (card: Car
               return (
                 <li key={copy.path}>
                   <strong>{names.card(copy.card.id)}</strong>
-                  {copy.at && <span className="muted"> {formatDateTime(copy.at)}</span>}
+                  {copy.at && <small className="muted"> {formatDateTime(copy.at)}</small>}
                   {!current ? (
                     <div className="muted">{t("health.gone")}</div>
                   ) : !changes.length ? (
