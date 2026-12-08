@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Agents plus rapides et moins bavards.** Le serveur MCP ne relit plus les fichiers qui n'ont pas changé, et `list_cards`, `search_cards` et `activity` répondent par pages au lieu de tout envoyer d'un coup.
+
 ## v0.28.1
 
 - **Plus de fenêtre blanche.** Un fichier du dossier partagé avec une date extrême ou un identifiant piégé est maintenant listé dans « fichiers ignorés » au lieu de bloquer l'application ; en cas d'erreur, un écran l'explique avec un bouton « Recharger ». Un import Trello ou GitLab aux textes trop longs les coupe au lieu d'écrire des cartes illisibles.

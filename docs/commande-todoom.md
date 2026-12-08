@@ -138,6 +138,10 @@ section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sh
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
 l'import, les instantanés et `update_settings` sont refusés (ils valent pour tout le dossier).
 
+**Longues listes** : `list_cards` (100 cartes), `search_cards` (50) et `activity` (100 lignes) répondent par pages.
+Quand il en reste, la réponse le dit et donne le `cursor` de la suite ; `limit` change la taille d'une page (au plus 1000).
+Le serveur garde en mémoire les fichiers qui n'ont pas changé, pour ne pas les relire dans Google Drive.
+
 **Pièces jointes** : `attach_file` copie un fichier de cet ordinateur dans le dossier partagé. Il n'accepte
 que les fichiers des dossiers donnés au lancement avec `todoom mcp --attach-from <dossier>` (répétable) ;
 sans cette option, ceux du dossier où le serveur est lancé (pour Claude Code, celui du projet), sauf si ce
