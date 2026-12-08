@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { identity, listed, normalize, Store, TodoomError } from "./store";
+import { page } from "./page";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 import { INFO_SECTIONS } from "../src/lib/boardInfo";
@@ -41,6 +42,27 @@ function run(op: () => unknown): Result {
     return { content: [{ type: "text", text: message }], isError: true };
   }
 }
+
+/**
+ * A list in pages: the same JSON array as before, and when some are left, a second
+ * block that says how many and how to get them.
+ */
+function runPage<T extends { id: string }>(op: () => T[], limit: number, cursor?: string): Result {
+  let more: string | undefined;
+  const result = run(() => {
+    const shown = page(op(), (c) => c.id, limit, cursor);
+    if (!shown) throw new TodoomError(`Invalid cursor: ${cursor}`);
+    if (shown.remaining) more = `${shown.remaining} more of ${shown.total} not shown: call again with cursor "${shown.nextCursor}" (and the same other parameters).`;
+    return shown.items;
+  });
+  if (more) result.content.push({ type: "text", text: more });
+  return result;
+}
+
+const paging = (fallback: number) => ({
+  limit: z.number().int().min(1).max(1000).optional().describe(`Most cards returned (default ${fallback}); the answer says when some are left`),
+  cursor: z.string().optional().describe("The next page, with the cursor the last answer gave"),
+});
 
 /** Runs an operation that gives text (a report), returned as it is. */
 function runText(op: () => string): Result {
@@ -460,11 +482,12 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         search: z.string().optional().describe("Only cards whose title or description contains this text"),
         archived: z.boolean().optional().describe("List archived cards instead of the ones on the board"),
         waiting: z.boolean().optional().describe("List the routines' next cards still waiting off the board instead (their wakeOn day is to come)"),
+        ...paging(100),
       },
       annotations: readOnly,
     },
-    ({ board: boardName, column, search, archived, waiting }) =>
-      run(() => {
+    ({ board: boardName, column, search, archived, waiting, limit, cursor }) =>
+      runPage(() => {
         const board = store.board(boardName);
         const columnId = column ? store.column(board, column).id : undefined;
         const q = search ? normalize(search) : "";
@@ -487,7 +510,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
               updatedAt: v.updatedAt,
             };
           });
-      }),
+      }, limit ?? 100, cursor),
   );
 
   server.registerTool(
@@ -690,11 +713,12 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         board: z.string().optional().describe("Only this board"),
         who: z.string().optional().describe("Only writers whose name contains this (computer, agent or conversation)"),
         kind: z.enum(["created", "moved", "claim", "comment", "archive", "other"]).optional(),
-        limit: z.number().int().min(1).optional().describe("Most items returned, newest first (default 200); total gives how many there are"),
+        limit: z.number().int().min(1).max(1000).optional().describe("Most items returned, newest first (default 100); total gives how many there are"),
+        cursor: z.string().optional().describe("The next page, with the nextCursor the last answer gave"),
       },
       annotations: readOnly,
     },
-    (opts) => run(() => store.activity(opts)),
+    (opts) => run(() => store.activity({ ...opts, limit: opts.limit ?? 100 })),
   );
 
   server.registerTool(
@@ -744,10 +768,11 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       inputSchema: {
         text: z.string().min(1),
         archived: z.boolean().optional().describe("Search the archived cards instead"),
+        ...paging(50),
       },
       annotations: readOnly,
     },
-    ({ text, archived }) => run(() => store.search(text, { archived })),
+    ({ text, archived, limit, cursor }) => runPage(() => store.search(text, { archived }), limit ?? 50, cursor),
   );
 
   server.registerTool(

@@ -3,7 +3,8 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { page } from "./page";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -123,20 +124,21 @@ function byName<T extends { id: string; name: string }>(items: T[], wanted: stri
  * NTFS junction on Windows) could lead out of it: refused, as in the app. The
  * folder itself is the user's choice, and may be one.
  */
-export function refuseLinks(root: string, path: string) {
+export function refuseLinks(root: string, path: string): Stats | undefined {
   const rel = relative(root, path);
   if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new TodoomError(`Hors du dossier de données : ${path}`);
   let at = root;
+  let stat: Stats | undefined;
   for (const part of rel.split(sep)) {
     at = join(at, part);
-    let link: boolean;
     try {
-      link = lstatSync(at).isSymbolicLink();
+      stat = lstatSync(at);
     } catch {
-      return; // nothing there yet: what follows doesn't exist either
+      return undefined; // nothing there yet: what follows doesn't exist either
     }
-    if (link) throw new TodoomError(`${rel.split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
+    if (stat.isSymbolicLink()) throw new TodoomError(`${rel.split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
   }
+  return stat;
 }
 
 /** A folder under the data folder, made if missing, never through a link. */
@@ -145,15 +147,44 @@ function mkdirUnder(root: string, dir: string) {
   mkdirSync(dir, { recursive: true });
 }
 
+/**
+ * The text of the files read, for the MCP server which stays up (TOD-157): on
+ * Google Drive, reading a file again can be slow. A file is read again as soon as
+ * its size, dates or inode differ. The text is kept, not the value parsed: a
+ * caller that changes what it got changes nothing for the next one.
+ */
+const cache = new Map<string, { stat: string; text: string }>();
+let cachedChars = 0;
+const MAX_CACHED_CHARS = 64 * 1024 * 1024;
+const signature = (s: Stats) => `${s.size} ${s.mtimeMs} ${s.ctimeMs} ${s.ino}`;
+
+/** For tests: told each time a data file is read from disk. */
+export const reading: { onDisk?: (path: string) => void } = {};
+
+function keep(path: string, stat: string, text: string) {
+  if (cachedChars + text.length > MAX_CACHED_CHARS) {
+    cache.clear();
+    cachedChars = 0;
+  }
+  cachedChars += text.length - (cache.get(path)?.text.length ?? 0);
+  cache.set(path, { stat, text });
+}
+
 /** A data file, unless it is over MAX_DATA_FILE_BYTES: then not read at all (the callers skip it, as the app does). */
 function readJson(root: string, path: string): unknown {
-  refuseLinks(root, path);
+  const seen = refuseLinks(root, path);
+  const hit = cache.get(path);
+  if (seen && hit?.stat === signature(seen)) return JSON.parse(hit.text);
   // Opened once: the size checked is the size of the file read, even if it is replaced meanwhile.
   const fd = openSync(path, "r");
   try {
-    const size = fstatSync(fd).size;
-    if (size > MAX_DATA_FILE_BYTES) throw new TodoomError(`${path} est trop gros (${(size / 1024 / 1024).toFixed(1)} Mo, au plus 5 Mo) : ignoré.`);
-    return JSON.parse(readFileSync(fd, "utf8"));
+    const stat = fstatSync(fd);
+    if (stat.size > MAX_DATA_FILE_BYTES) throw new TodoomError(`${path} est trop gros (${(stat.size / 1024 / 1024).toFixed(1)} Mo, au plus 5 Mo) : ignoré.`);
+    reading.onDisk?.(path);
+    const text = readFileSync(fd, "utf8");
+    const value: unknown = JSON.parse(text);
+    keep(path, signature(stat), text);
+    return value;
   } finally {
     closeSync(fd);
   }
@@ -2029,7 +2060,7 @@ export class Store {
    * did over the period, newest first, with activityFeed.ts as in the app; and
    * the cards held with nothing written on them for 24 hours (whatever the period).
    */
-  activity(opts: { period?: string; board?: string; who?: string; kind?: string; limit?: number } = {}) {
+  activity(opts: { period?: string; board?: string; who?: string; kind?: string; limit?: number; cursor?: string } = {}) {
     const period = (opts.period ?? "today") as Period;
     if (!PERIODS.includes(period)) throw new TodoomError(`Période inconnue : ${opts.period}. Choix : ${PERIODS.join(", ")}`);
     if (opts.kind !== undefined && !ACTIVITY_KINDS.includes(opts.kind as ActivityKind)) throw new TodoomError(`Type inconnu : ${opts.kind}. Choix : ${ACTIVITY_KINDS.join(", ")}`);
@@ -2043,13 +2074,16 @@ export class Store {
     const items = filterActivity(activityItems(boards, cards, history, comments, since, until), { board: only?.id, kind: opts.kind as ActivityKind | undefined }).filter(
       (i) => !who || normalize(writerLabel(i.by)).includes(who),
     );
+    const shown = page(items, (i) => `${i.at} ${i.card.id} ${i.kind} ${i.event?.field ?? i.comment?.id ?? ""}`, limit, opts.cursor);
+    if (!shown) throw new TodoomError(`Curseur invalide : ${opts.cursor}`);
     return {
       period,
       since,
       until,
       total: items.length,
+      ...(shown.remaining ? { remaining: shown.remaining, nextCursor: shown.nextCursor } : {}),
       writers: writersOf(items).map(({ label, count }) => ({ who: label, count })),
-      items: items.slice(0, limit).map((i) => ({
+      items: shown.items.map((i) => ({
         at: i.at,
         who: writerLabel(i.by),
         ...(i.tool ? { tool: i.tool } : {}),
