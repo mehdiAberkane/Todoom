@@ -65,6 +65,8 @@ export interface Backend {
   restoreSnapshot(name: string): Promise<{ written: number; removed: number }>;
   /** The JSON files of the archive kept apart (see coldStorage.ts), of one board or of all. */
   readArchive(boardId?: string): Promise<FileEntry[]>;
+  /** The conflict copies put away in the boards' conflicts/ folders (TOD-162). */
+  readConflicts(): Promise<FileEntry[]>;
   /** Moves an archived card and what follows it to its board's archive, or back (`back`). */
   archiveCardFiles(boardId: string, cardId: string, back: boolean): Promise<void>;
 }
@@ -105,6 +107,7 @@ const tauriBackend: Backend = {
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
   restoreSnapshot: (name) => invoke<{ written: number; removed: number }>("restore_snapshot", { name }),
   readArchive: (boardId) => invoke<FileEntry[]>("read_archive", { board: boardId ?? null }),
+  readConflicts: () => invoke<FileEntry[]>("read_conflicts"),
   archiveCardFiles: (boardId, cardId, back) => invoke("archive_card_files", { board: boardId, card: cardId, back }),
 };
 
@@ -301,6 +304,10 @@ const browserBackend: Backend = {
   readArchive: async (boardId) =>
     Object.entries(readFs())
       .filter(([path]) => isCold(path) && (!boardId || path.startsWith(`boards/${boardId}/archive/`)))
+      .map(([path, content]) => ({ path, content })),
+  readConflicts: async () =>
+    Object.entries(readFs())
+      .filter(([path]) => /^boards\/[^/]+\/conflicts\/[^/]+\.json$/.test(path))
       .map(([path, content]) => ({ path, content })),
   archiveCardFiles: async (boardId, cardId, back) => {
     const fs = readFs();

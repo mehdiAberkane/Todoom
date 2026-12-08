@@ -93,6 +93,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
         [--label <nom>] [--priority <nom>]    description, la checklist ou les commentaires,
         [--column <nom>] [--claimed <nom>]    et/ou filtres
         [--since AAAA-MM-JJ]
+  todoom doctor [--fix]                       ce qui cloche dans le dossier ; --fix fusionne les
+                                              copies de conflit et enlève les temporaires
+  todoom unstick <carte>                      rend une carte restée prise ou dans « Agent »
   todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
         [--since <date>]                      sans --timeout)
   todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
@@ -272,6 +275,7 @@ export async function main(argv: string[]): Promise<number> {
       set: { type: "string" },
       replace: { type: "boolean" },
       guide: { type: "boolean" },
+      fix: { type: "boolean" },
       host: { type: "string" },
       port: { type: "string" },
       static: { type: "string" },
@@ -517,6 +521,15 @@ export async function main(argv: string[]): Promise<number> {
 
     case "search":
       out(store().search(rest.join(" "), { archived: o.archived, label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
+      return 0;
+
+    case "doctor":
+      out(o.fix ? store().repairFolder() : store().checkFolder());
+      return 0;
+
+    case "unstick":
+      need(1, "unstick <carte>");
+      out(store().unstick(rest[0]));
       return 0;
 
     case "watch":

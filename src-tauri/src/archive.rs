@@ -168,6 +168,25 @@ pub(crate) fn read_archive_files(
     root: &Path,
     board: Option<&str>,
 ) -> Result<Vec<FileEntry>, String> {
+    read_board_folders(root, "archive", board)
+}
+
+/// The conflict copies put away in the boards' conflicts/ folders (TOD-162).
+#[tauri::command]
+pub(crate) async fn read_conflicts(app: AppHandle) -> Result<Vec<FileEntry>, String> {
+    blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        read_board_folders(&data_root(&state)?, "conflicts", None)
+    })
+    .await
+}
+
+/// The JSON files of one folder of one board or of all.
+fn read_board_folders(
+    root: &Path,
+    folder: &str,
+    board: Option<&str>,
+) -> Result<Vec<FileEntry>, String> {
     let boards: Vec<String> = match board {
         Some(b) if is_id(b) => vec![b.to_string()],
         Some(b) => return Err(invalid(b)),
@@ -183,7 +202,7 @@ pub(crate) fn read_archive_files(
     };
     let mut listed = Vec::new();
     for b in boards {
-        let Ok(dir) = resolve(root, &format!("boards/{b}/archive")) else {
+        let Ok(dir) = resolve(root, &format!("boards/{b}/{folder}")) else {
             continue; // through a link: not read
         };
         if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {

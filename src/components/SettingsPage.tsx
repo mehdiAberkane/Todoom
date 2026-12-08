@@ -15,7 +15,7 @@ import type { CheckState, UpdateState } from "../lib/updater";
 import type { SettingsLayers } from "../lib/settingsLayers";
 import { LOCAL_KEYS } from "../lib/localSettings";
 import { DangerButton } from "./ui";
-import { issueText } from "./Sidebar";
+import { issueText } from "../lib/doctor";
 import { backend } from "../lib/backend";
 
 interface Props {
@@ -27,6 +27,8 @@ interface Props {
   boards: Board[];
   /** After a snapshot is restored: read the folder again. */
   onRestored: () => void;
+  /** The « Folder health » section (TOD-162). */
+  health: ReactNode;
   /** The board the quick capture adds to now. */
   captureBoardId: string | null;
   /** Inbox files that couldn't become cards. */
@@ -49,6 +51,7 @@ export function SettingsPage({
   layers,
   boards,
   onRestored,
+  health,
   captureBoardId,
   inboxIssues,
   dataDir,
@@ -441,6 +444,8 @@ export function SettingsPage({
           </div>
         )}
       </section>
+
+      {health}
 
       <SnapshotsSection
         keep={settings.snapshotKeep}

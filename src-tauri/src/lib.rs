@@ -260,6 +260,7 @@ pub fn run() {
             local_settings,
             save_local_settings,
             read_archive,
+            read_conflicts,
             archive_card_files,
             open_pr_popup,
             pr_popup_layout

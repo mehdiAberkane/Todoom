@@ -1,0 +1,51 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { identity, Store } from "./store";
+
+process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
+const at = "2026-01-01T00:00:00.000Z";
+let dir: string;
+let store: Store;
+const path = (...parts: string[]) => join(dir, "boards", "b", ...parts);
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "todoom-doctor-"));
+  mkdirSync(path("cards"), { recursive: true });
+  const columns = [{ id: "todo", name: "À faire" }, { id: "agent", name: "Agent" }, { id: "failed", name: "Echec" }];
+  writeFileSync(path("board.json"), JSON.stringify({ id: "b", name: "Todoom", key: "TOD", columns, labels: [], createdAt: at, updatedAt: at }));
+  process.env.TODOOM_SNAPSHOT_DIR = join(dir, "snapshots-of-this-computer");
+  store = new Store(dir, identity("cli"), { dir });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("todoom doctor (TOD-162)", () => {
+  it("reports without changing, then merges copies and removes old temporaries after a snapshot", () => {
+    const made = store.create("Todoom", "Une");
+    const copy = { ...store.card(made.id).card, title: "Plus récente", updatedAt: new Date(Date.now() + 60_000).toISOString() };
+    writeFileSync(path("cards", `${made.id} (1).json`), JSON.stringify(copy));
+    writeFileSync(path("cards", "casse.json"), "{coupé");
+    writeFileSync(path("cards", "x.json.1.tmp"), "reste");
+    utimesSync(path("cards", "x.json.1.tmp"), new Date(0), new Date(0));
+    mkdirSync(path("comments", "personne"), { recursive: true });
+
+    const report = store.checkFolder();
+    expect(report.findings.map((f) => f.kind).sort()).toEqual(["conflict", "ignored", "orphan", "tmp"]);
+    expect(existsSync(path("cards", `${made.id} (1).json`))).toBe(true);
+
+    const repaired = store.repairFolder();
+    expect(repaired.snapshot).toBeTruthy();
+    expect(repaired.left.map((f) => f.kind).sort()).toEqual(["ignored", "orphan"]);
+    expect(store.card(made.id).card.title).toBe("Plus récente");
+    expect(readdirSync(path("conflicts"))).toHaveLength(1);
+    expect(existsSync(path("cards", "casse.json"))).toBe(true);
+  });
+
+  it("unsticks a card left in « Agent », and refuses one that is not stuck", () => {
+    const made = store.create("Todoom", "Bloquée", { column: "Agent" });
+    store.claim(made.id);
+    expect(store.unstick(made.id)).toMatchObject({ column: "Echec", claimedBy: null });
+    expect(() => store.unstick(made.id)).toThrow(/rien à débloquer/);
+  });
+});

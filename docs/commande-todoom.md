@@ -86,6 +86,8 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom move <carte> --before <carte>` / `--after <carte>` | juste avant ou après une autre carte du même tableau, dans sa colonne (dans une colonne triée par priorité…, seulement parmi les cartes à égalité) |
 | `todoom move <carte> <colonne> [--top] [--board <tableau>]` | déplace en bas (ou en haut) d'une colonne ; avec `--board`, vers un autre tableau : même identifiant interne, étiquettes et priorité par leur nom, commentaires, historique et pièces jointes déplacés, nouveau numéro |
 | `todoom create-many <tableau> <fichier.json \| -> [--create-labels]` | jusqu'à 50 cartes sous un seul verrou, depuis une liste d'objets `title`, `column`, `description`, `labels`, `priority`, `due` ; tout ou rien : une carte refusée, aucune n'est créée |
+| `todoom doctor [--fix]` | ce qui cloche dans le dossier : fichiers ignorés et pourquoi, copies de conflit, numéros en double, liens vers des cartes disparues, dossiers sans carte, fichiers temporaires, verrou abandonné, cartes prises depuis longtemps ou restées dans « Agent ». Rien n'est modifié sans `--fix`, qui prend un instantané puis fusionne les copies de cartes (l'autre version est rangée, pas effacée) et enlève les temporaires de plus de 10 minutes |
+| `todoom unstick <carte>` | libère une carte quel que soit son détenteur et, restée dans « Agent », la passe dans « Echec » (ou « À faire ») |
 | `todoom link-many <fichier.json \| ->` | jusqu'à 50 liens (objets `card`, `type`, `other`), tout ou rien, cycles compris |
 | `todoom link <carte> <type> <autre carte>` | lie deux cartes, même sur deux tableaux, et écrit le lien sur les deux. Types : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to`. Refusé s'il ferait s'attendre deux cartes l'une l'autre (cycle de dépendances) |
 | `todoom unlink <carte> <autre carte>` | retire le lien des deux cartes |
@@ -137,7 +139,7 @@ dans `update_board` règle la couleur des cartes par priorité ; `update_board` 
 `onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `get_board_info` et `update_board_info` (une
 section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sheet_guide` donne le guide pour la remplir depuis le dépôt, et le prompt `fill_project_sheet` (`/mcp__todoom__fill_project_sheet <tableau>` dans Claude Code) demande de le faire. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
-`create_cards`, `wait_for_change`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
+`create_cards`, `wait_for_change`, `check_folder`, `repair_folder`, `unstick_card`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
 l'import, les instantanés et `update_settings` sont refusés (ils valent pour tout le dossier).

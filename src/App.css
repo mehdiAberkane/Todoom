@@ -1287,3 +1287,24 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
   opacity: 0.6;
   border-style: dashed;
 }
+
+/* Folder health: a conflict copy next to the card (TOD-162). */
+.health-diff {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.health-diff th,
+.health-diff td {
+  border: 1px solid var(--border);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.health-diff th:first-child {
+  width: 110px;
+}

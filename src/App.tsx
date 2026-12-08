@@ -16,6 +16,7 @@ import { Sidebar } from "./components/Sidebar";
 import { SWEEP_MS, SWEEP_RETRY_MS, nextSweepBoard, sweepBusy } from "./lib/sweep";
 import { BoardView } from "./components/BoardView";
 import { Setup } from "./components/Setup";
+import { HealthSection } from "./components/HealthSection";
 import { SettingsPage } from "./components/SettingsPage";
 import { defaultTemplate } from "./lib/templates";
 import { useAppearance } from "./lib/theme";
@@ -508,6 +509,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
             layers={layers}
             boards={activeBoards}
             onRestored={reload}
+            health={<HealthSection data={data} onSave={actions.saveCard} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}
