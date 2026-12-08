@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, Card } from "../types";
-import { addMonths, agenda, byDay, dueCards, monthGrid, type DueCard } from "../lib/calendar";
+import { addMonths, agenda, byDay, dueCards, monthGrid, shift, type DueCard } from "../lib/calendar";
 import { refOf } from "../lib/shortid";
 import { cardColor } from "../lib/priority";
 import { formatDue, toISODate } from "../lib/utils";
@@ -15,6 +15,8 @@ interface Props {
 }
 
 const DRAG_TYPE = "application/x-todoom-card";
+/** Shift + arrow on a card of the month: how many days it moves. */
+const DAY_KEYS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 /** The due dates of every board: what needs doing now, and a month to plan the rest. */
 export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props) {
@@ -36,6 +38,27 @@ export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props)
     const [boardId, cardId] = e.dataTransfer.getData(DRAG_TYPE).split("/");
     const card = cards[boardId]?.find((c) => c.id === cardId);
     if (card && card.due !== day) onReschedule(card, day);
+  };
+
+  // A card moved by keyboard is drawn anew in its other day: the focus follows it there.
+  const moved = useRef<string | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moved.current) return;
+    const button = grid.current?.querySelector<HTMLElement>(`[data-due-card="${CSS.escape(moved.current)}"]`);
+    if (!button) return;
+    button.focus();
+    moved.current = null;
+  }, [days, year, month]);
+
+  const nudge = (e: React.KeyboardEvent, d: DueCard) => {
+    const by = DAY_KEYS[e.key];
+    if (!by || !e.shiftKey) return;
+    e.preventDefault();
+    const day = shift(d.due, by);
+    moved.current = d.card.id;
+    if (!weeks.flat().includes(day)) setMonth([Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1]);
+    onReschedule(d.card, day);
   };
 
   return (
@@ -65,7 +88,7 @@ export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props)
             </button>
             <span className="muted month-hint">{t("calendar.dragHint")}</span>
           </div>
-          <div className="month-grid">
+          <div className="month-grid" ref={grid}>
             {weekdays.map((w) => (
               <div key={w} className="weekday">
                 {w}
@@ -101,6 +124,8 @@ export function CalendarPage({ boards, cards, onOpenCard, onReschedule }: Props)
                         className={`day-card ${d.due < today ? "late" : ""}`}
                         style={cardColor(d.board, d.card) ? ({ "--card-color": cardColor(d.board, d.card) } as React.CSSProperties) : undefined}
                         draggable
+                        data-due-card={d.card.id}
+                        onKeyDown={(e) => nudge(e, d)}
                         onDragStart={(e) => {
                           e.dataTransfer.setData(DRAG_TYPE, `${d.board.id}/${d.card.id}`);
                           e.dataTransfer.effectAllowed = "move";
@@ -132,7 +157,17 @@ function Section({ title, items, tone, showDate, onOpen }: { title: string; item
       </h2>
       <ul>
         {items.map(({ card, board, due }) => (
-          <li key={card.id} onClick={() => onOpen(board.id, card.id)}>
+          <li
+            key={card.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpen(board.id, card.id)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              onOpen(board.id, card.id);
+            }}
+          >
             <span className="today-title">
               {refOf(board, card) && <span className="card-ref">{refOf(board, card)}</span>}
               {card.title}

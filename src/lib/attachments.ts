@@ -3,6 +3,7 @@
 // loaded with the rest of the data.
 
 import type { Attachment } from "../types";
+import { locale, t } from "./i18n";
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
@@ -30,7 +31,7 @@ export function storedName(id: string, original: string): string {
 export const isImage = (a: Pick<Attachment, "type">) => /^image\/(png|jpeg|gif|webp)$/.test(a.type);
 
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} o`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} ko`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+  if (bytes < 1024) return t("size.bytes", { n: bytes });
+  if (bytes < 1024 * 1024) return t("size.kb", { n: Math.round(bytes / 1024) });
+  return t("size.mb", { n: (bytes / (1024 * 1024)).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }

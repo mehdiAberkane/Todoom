@@ -1,0 +1,43 @@
+import release from "../../.github/workflows/release.yml?raw";
+import { afterAll, describe, expect, it } from "vitest";
+import { formatSize } from "./attachments";
+import { trapTarget } from "./focusTrap";
+import { getLang, setLang, t } from "./i18n";
+import { SHORTCUTS } from "./keys";
+import { USUAL } from "./updateNotes";
+
+describe("the keyboard stays in a window", () => {
+  const items = ["close", "title", "save"];
+
+  it("wraps at both ends and lets the browser move in between", () => {
+    expect(trapTarget(items, "save", true, false)).toBe("close");
+    expect(trapTarget(items, "close", true, true)).toBe("save");
+    expect(trapTarget(items, "title", true, false)).toBeNull();
+    expect(trapTarget(items, "title", true, true)).toBeNull();
+  });
+
+  it("comes back in from outside, and from the window itself", () => {
+    expect(trapTarget(items, "elsewhere", false, false)).toBe("close");
+    expect(trapTarget(items, "elsewhere", false, true)).toBe("save");
+    expect(trapTarget(items, "window", true, false)).toBeNull();
+    expect(trapTarget(items, "window", true, true)).toBe("save");
+    expect(trapTarget([], null, false, false)).toBeNull();
+  });
+});
+
+describe("nothing stays in French in English", () => {
+  const before = getLang();
+  afterAll(() => setLang(before));
+
+  it("writes sizes and key names in the interface's language", () => {
+    setLang("en");
+    expect([formatSize(900), formatSize(2048), formatSize(3 * 1024 * 1024)]).toEqual(["900 B", "2 KB", "3.0 MB"]);
+    const keys = SHORTCUTS.map(([k]) => k.replace(/\{(\w+)\}/g, (_, name) => t(`key.${name}` as "key.esc"))).join(" ");
+    expect(keys).toContain("Shift");
+    expect(keys).not.toMatch(/Maj|Entrée|Échap|clic\b|[{}]/);
+  });
+
+  it("recognises the sentence release.yml writes for a version without notes", () => {
+    expect(release).toContain(`body="${USUAL}"`);
+  });
+});
