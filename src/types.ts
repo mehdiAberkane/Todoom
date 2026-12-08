@@ -159,6 +159,8 @@ export interface CardComment {
   createdAt: string;
   author: Author;
   text: string;
+  /** When its author last corrected it (TOD-165). */
+  editedAt?: string;
 }
 
 export type HistoryField =

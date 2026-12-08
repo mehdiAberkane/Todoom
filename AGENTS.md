@@ -67,7 +67,7 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 - `duplicate_card`, `delete_card` (une carte archivée, à la demande de l'utilisateur seulement) ;
 - `update_checklist` ;
 - `claim_card`, `release_card` ;
-- `add_comment`, `delete_comment` ;
+- `add_comment`, `edit_comment`, `delete_comment` (les siens) ;
 - `list_attachments`, `attach_file`, `remove_attachment` ;
 - `link_cards`, `unlink_cards` ;
 - `archive_card`, `restore_card` ;

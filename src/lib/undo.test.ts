@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { describe, holds, returned, undoPlan, withEntry, type UndoEntry, type UndoGroup } from "./undo";
+import { describe, follow, holds, returned, undoPlan, withEntry, type UndoEntry, type UndoGroup } from "./undo";
 
 const card = (id: string, extra: Partial<Card> = {}) =>
   ({ id, boardId: "b", columnId: "todo", order: 0, title: id, archivedAt: null, updatedAt: "1", ...extra }) as Card;
@@ -115,5 +115,22 @@ group("a card moved to another board (TOD-104)", () => {
     expect(holds(move, { kind: "card", id: "a", before: after, after: edited })).toBe(true);
     expect(holds(move, { kind: "card", id: "a", before: null, after: { ...edited, boardId: "home" } })).toBe(false);
     expect(holds(move, { kind: "card", id: "b", before: null, after: edited })).toBe(false);
+  });
+});
+
+group("redo (TOD-165)", () => {
+  const edit = of([{ kind: "card", id: "a", before: card("a"), after: card("a", { title: "New", updatedAt: "2" }) }]);
+  // What undoing it writes, as a group: reverting that one does the action again.
+  const undone = of([{ kind: "card", id: "a", before: card("a", { title: "New", updatedAt: "2" }), after: card("a", { updatedAt: "3" }) }]);
+
+  it("does again what was undone, unless the card changed since", () => {
+    expect(undoPlan(undone, () => card("a", { updatedAt: "3" }), () => board()).save[0].title).toBe("New");
+    expect(undoPlan(undone, () => card("a", { title: "Elsewhere", updatedAt: "4" }), () => board())).toMatchObject({ save: [], stale: 1 });
+  });
+
+  it("lets an earlier action follow what an undo or a redo wrote, so it can still be reverted", () => {
+    const groups = [of([...edit.entries])];
+    follow(groups, { kind: "card", id: "a", before: null, after: card("a", { title: "New", updatedAt: "5" }) });
+    expect(undoPlan(groups[0], () => card("a", { updatedAt: "5" }), () => board()).stale).toBe(0);
   });
 });

@@ -15,6 +15,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **En anglais.** Les tailles de fichiers, les noms des touches et les heures de l'activité ne restent plus en français.
 - **Vues enregistrées.** Donne un nom à un filtre (« ☆ Enregistrer la vue »), pour un tableau ou pour tous, et retrouve-le d'un clic dans la barre de gauche. Les vues restent sur cet ordinateur.
 - **Début, estimation et rappel.** Une carte peut avoir une date de début (le calendrier la montre jusqu'à son échéance), une durée estimée en heures (additionnée par colonne) et un rappel à une heure donnée.
+- **Rétablir.** Ctrl + Y (ou Ctrl + Maj + Z) refait ce qui vient d'être annulé, sauf pour une carte changée entre-temps.
+- **Corriger un commentaire.** ✎ sur un de tes commentaires ; il garde sa date et affiche quand il a été modifié.
 
 ## v0.28.2
 

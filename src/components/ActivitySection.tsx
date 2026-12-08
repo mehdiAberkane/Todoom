@@ -14,6 +14,8 @@ export interface ActivityProps {
   history: readonly HistoryEvent[];
   onComment: (text: string) => void;
   onDeleteComment: (comment: CardComment) => void;
+  canEdit: (comment: CardComment) => boolean;
+  onEditComment: (comment: CardComment, text: string) => void;
 }
 
 const SHOW_HISTORY_KEY = "todoom-show-history";
@@ -24,8 +26,10 @@ type Entry = { at: string; comment: CardComment } | { at: string; event: History
  * Comments and history of a card, newest first. Comments are written right
  * away, each in its own file, outside the editor's draft.
  */
-export function ActivitySection({ comments, history, onComment, onDeleteComment }: ActivityProps) {
+export function ActivitySection({ comments, history, onComment, onDeleteComment, canEdit, onEditComment }: ActivityProps) {
   const [text, setText] = useState("");
+  /** The comment being corrected, and its text so far. */
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(() => localGet(SHOW_HISTORY_KEY) !== "0");
 
   const post = () => {
@@ -33,6 +37,12 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment 
     if (!value) return;
     onComment(value);
     setText("");
+  };
+
+  const keep = (comment: CardComment) => {
+    const value = editing?.text.trim();
+    if (value && value !== comment.text) onEditComment(comment, value);
+    setEditing(null);
   };
 
   const entries: Entry[] = [
@@ -84,13 +94,45 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment 
               <div className="comment-head">
                 <span className="comment-author">{authorLabel(e.comment.author)}</span>
                 <span className="muted">{formatDateTime(e.comment.createdAt)}</span>
+                {e.comment.editedAt && <span className="muted">· {t("activity.edited", { date: formatDateTime(e.comment.editedAt) })}</span>}
+                {canEdit(e.comment) && editing?.id !== e.comment.id && (
+                  <button className="icon-btn" onClick={() => setEditing({ id: e.comment.id, text: e.comment.text })} title={t("activity.edit")}>
+                    ✎
+                  </button>
+                )}
                 <DangerButton className="icon-btn" onConfirm={() => onDeleteComment(e.comment)} confirmLabel={t("common.sureQ")} title={t("activity.delete")}>
                   🗑
                 </DangerButton>
               </div>
-              <div className="comment-text">
-                <Markdown text={e.comment.text} />
-              </div>
+              {editing?.id === e.comment.id ? (
+                <div className="comment-new">
+                  <textarea
+                    rows={3}
+                    autoFocus
+                    value={editing.text}
+                    onChange={(ev) => setEditing({ id: e.comment.id, text: ev.target.value })}
+                    onKeyDown={(ev) => {
+                      // Both stay here: neither saves nor closes the card.
+                      const save = ev.key === "Enter" && (ev.ctrlKey || ev.metaKey);
+                      if (!save && ev.key !== "Escape") return;
+                      ev.preventDefault();
+                      ev.nativeEvent.stopImmediatePropagation();
+                      if (save) keep(e.comment);
+                      else setEditing(null);
+                    }}
+                  />
+                  <button className="btn-primary" onClick={() => keep(e.comment)} disabled={!editing.text.trim()}>
+                    {t("activity.editSave")}
+                  </button>
+                  <button className="btn-ghost" onClick={() => setEditing(null)}>
+                    {t("activity.editCancel")}
+                  </button>
+                </div>
+              ) : (
+                <div className="comment-text">
+                  <Markdown text={e.comment.text} />
+                </div>
+              )}
             </li>
           ) : (
             <li key={`${e.event.at}-${e.event.field}-${e.event.by.host}-${i}`} className="event">

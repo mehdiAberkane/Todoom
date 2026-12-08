@@ -47,6 +47,10 @@
     "text": {
       "type": "string",
       "maxLength": 100000
+    },
+    "editedAt": {
+      "type": "string",
+      "description": "When its author last corrected the text (absent: never)."
     }
   }
 }

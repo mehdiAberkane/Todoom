@@ -16,7 +16,7 @@ import { writeOver } from "./writeOver";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
 import { readAsBase64 } from "./fileData";
-import { holds, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
+import { follow, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
 import { emptyInfo, infoPath, writeSection, type BoardInfo, type InfoSection } from "./boardInfo";
 
@@ -446,6 +446,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // rewriting several cards) are one action. Automatic changes aren't kept.
   const journal = useRef<UndoGroup[]>([]);
   const openGroup = useRef<UndoGroup | null>(null);
+  // Redo (TOD-165): what each undo wrote, so that it can be undone in turn.
+  const redoable = useRef<UndoGroup[]>([]);
+  const capture = useRef<UndoGroup | null>(null);
   const tracking = useRef(true);
   const groupSeq = useRef(0);
   const [lastAction, setLastAction] = useState<UndoGroup | null>(null);
@@ -660,13 +663,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
     /** Keeps a change of the user's in the current action, for undo. */
     const track = (entry: UndoEntry, deleted?: Deleted) => {
+      if (capture.current) {
+        capture.current.entries = withEntry(capture.current.entries, entry);
+        if (deleted) capture.current.deleted[entry.id] = deleted;
+      }
       if (!tracking.current) {
-        // A change that isn't the user's (a number given to a new card, an undo):
-        // the last action holding the thing now ends there, so it can still be undone.
-        if (!entry.after) return;
-        const groups = [...journal.current, openGroup.current].filter((g): g is UndoGroup => !!g);
-        const last = groups.reverse().find((g) => g.entries.some((e) => holds(e, entry)));
-        if (last) last.entries = last.entries.map((e) => (holds(e, entry) ? ({ ...e, after: entry.after } as UndoEntry) : e));
+        // A change that isn't the user's (a number given to a new card, an undo).
+        follow([...journal.current, openGroup.current].filter((g): g is UndoGroup => !!g), entry);
+        follow(redoable.current, entry);
         return;
       }
       let group = openGroup.current;
@@ -677,6 +681,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         window.setTimeout(() => {
           openGroup.current = null;
           if (!opened.entries.length) return;
+          // A new action: what was undone can no longer be done again.
+          redoable.current.forEach(forget);
+          redoable.current = [];
           const all = [...journal.current, opened];
           all.slice(0, Math.max(0, all.length - UNDO_DEPTH)).forEach(forget);
           journal.current = all.slice(-UNDO_DEPTH);
@@ -705,7 +712,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
     const deleteCard = (card: Card) => {
       const d = dataRef.current;
-      const undoable = tracking.current;
+      const undoable = tracking.current || !!capture.current;
       track({ kind: "card", id: card.id, before: currentCard(card.id, card.boardId) ?? card, after: null }, { comments: d.comments[card.id] ?? [], history: d.history[card.id] ?? {} });
       lastSaved.current.delete(card.id);
       setData((s) => ({
@@ -741,6 +748,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       for (const c of comments) writeJson(commentPath(c, card.boardId), c);
       for (const [writer, events] of Object.entries(history)) writeJson(historyPath(card.boardId, card.id, writer), { cardId: card.id, writer, events });
       writeJson(cardPath(saved), saved);
+      track({ kind: "card", id: saved.id, before: null, after: saved });
     };
 
     /**
@@ -840,6 +848,37 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       writeJson(boardPath(saved.id), saved, before);
     };
 
+    /** Writes a group's « before » back, and returns what that wrote, itself a group to revert. */
+    const revert = (group: UndoGroup): { written: UndoGroup; stale: number } => {
+      const boardOf = (id: string) => dataRef.current.boards.find((b) => b.id === id);
+      const cardOf = (id: string) => {
+        const entry = group.entries.find((e) => (e.kind === "card" || e.kind === "boardMove") && e.id === id) as Extract<UndoEntry, { kind: "card" | "boardMove" }> | undefined;
+        const boardId = (entry?.after ?? entry?.before)?.boardId;
+        return boardId ? currentCard(id, boardId) : undefined;
+      };
+      const plan = undoPlan(group, cardOf, boardOf);
+      const written: UndoGroup = { id: ++groupSeq.current, entries: [], deleted: {} };
+      tracking.current = false;
+      capture.current = written;
+      try {
+        plan.boards.forEach(saveBoard);
+        plan.save.forEach((card) => saveCard(card));
+        plan.remove.forEach(deleteCard);
+        for (const card of plan.recreate) recreateCard(card, group.deleted[card.id]);
+        for (const { now: card, to } of plan.moveBack) {
+          const from = boardOf(card.boardId)!;
+          const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? [], boardOf(to.boardId)?.archivedNumber);
+          track({ kind: "boardMove", id: card.id, before: card, after: back, boardName: boardOf(to.boardId)!.name });
+          // Attachments are read and written asynchronously: a failure there leaves the card where it is.
+          relocate(card, from, back).catch((e) => console.error("undo: moving the card back failed", e));
+        }
+      } finally {
+        tracking.current = true;
+        capture.current = null;
+      }
+      return { written, stale: plan.stale };
+    };
+
     return {
       saveCard,
       deleteCard,
@@ -893,30 +932,23 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       undo(): { group: UndoGroup; stale: number } | null {
         const group = journal.current.pop();
         if (!group) return null;
-        const boardOf = (id: string) => dataRef.current.boards.find((b) => b.id === id);
-        const cardOf = (id: string) => {
-          const entry = group.entries.find((e) => (e.kind === "card" || e.kind === "boardMove") && e.id === id) as Extract<UndoEntry, { kind: "card" | "boardMove" }> | undefined;
-          const boardId = (entry?.after ?? entry?.before)?.boardId;
-          return boardId ? currentCard(id, boardId) : undefined;
-        };
-        const plan = undoPlan(group, cardOf, boardOf);
-        tracking.current = false;
-        try {
-          plan.boards.forEach(saveBoard);
-          plan.save.forEach((card) => saveCard(card));
-          plan.remove.forEach(deleteCard);
-          for (const card of plan.recreate) recreateCard(card, group.deleted[card.id]);
-          for (const { now: card, to } of plan.moveBack) {
-            const from = boardOf(card.boardId)!;
-            const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? [], boardOf(to.boardId)?.archivedNumber);
-            // Attachments are read and written asynchronously: a failure there leaves the card where it is.
-            relocate(card, from, back).catch((e) => console.error("undo: moving the card back failed", e));
-          }
-        } finally {
-          tracking.current = true;
-        }
+        const { written, stale } = revert(group);
+        if (written.entries.length) redoable.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
-        return { group, stale: plan.stale };
+        return { group, stale };
+      },
+
+      /**
+       * Does again what was just undone (TOD-165), with the same care: a card
+       * changed since the undo is left alone. `group` is the action as redone.
+       */
+      redo(): { group: UndoGroup; stale: number } | null {
+        const undone = redoable.current.pop();
+        if (!undone) return null;
+        const { written, stale } = revert(undone);
+        if (written.entries.length) journal.current.push(written);
+        setLastAction(journal.current[journal.current.length - 1] ?? null);
+        return { group: written.entries.length ? written : undone, stale };
       },
 
       saveSettings(settings: AppSettings) {
@@ -1114,6 +1146,19 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const comment: CardComment = { id: uid(), cardId: card.id, createdAt: now(), author: { host: hostRef.current }, text };
         setData((d) => ({ ...d, comments: { ...d.comments, [card.id]: [...(d.comments[card.id] ?? []), comment] } }));
         writeJson(commentPath(comment, card.boardId), comment);
+      },
+
+      /** Only a comment written by hand on this computer is the user's own to correct. */
+      ownComment: (comment: CardComment) => comment.author.host === hostRef.current && !comment.author.agent,
+
+      editComment(comment: CardComment, boardId: string, text: string) {
+        const next: CardComment = { ...comment, text, editedAt: now() };
+        if (commentProblem(next)) return;
+        setData((d) => ({
+          ...d,
+          comments: { ...d.comments, [comment.cardId]: (d.comments[comment.cardId] ?? []).map((c) => (c.id === comment.id ? next : c)) },
+        }));
+        writeJson(commentPath(next, boardId), next);
       },
 
       deleteComment(comment: CardComment, boardId: string) {

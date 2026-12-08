@@ -566,7 +566,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         />
       )}
       {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
-      <UndoToast lastAction={lastAction} onUndo={actions.undo} />
+      <UndoToast lastAction={lastAction} onUndo={actions.undo} onRedo={actions.redo} />
       <RoutineToast notice={routineNotice} onStop={stopRoutine} />
       {showCapture && (
         <Modal onClose={() => setShowCapture(false)} className="capture-modal">
