@@ -73,6 +73,9 @@ class StaleCard extends Error {}
 
 const APP_ID = "fr.devsecopsforce.todoom";
 
+/** The app's « board.untitled »: the command speaks French. */
+const UNTITLED = "Sans nom";
+
 /** Where the app keeps its config.json on this system. */
 export function appConfigPath(): string {
   if (process.platform === "win32") return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), APP_ID, "config.json");
@@ -603,7 +606,8 @@ export class Store {
         // The id is also the folder name: one that differs (« ../x ») would lead out of the data folder.
         if (boardProblem(raw) || (raw as Board).id !== id) continue;
         const b = raw as Board;
-        if (includeTrashed || !b.archivedAt) boards.push({ ...b, columns: b.columns ?? [], labels: b.labels ?? [] });
+        // A board without a name is named as the app names it (TOD-170).
+        if (includeTrashed || !b.archivedAt) boards.push({ ...b, name: b.name ?? UNTITLED, columns: b.columns ?? [], labels: b.labels ?? [] });
       } catch {
         /* unreadable: reported by the app */
       }
@@ -1535,6 +1539,8 @@ export class Store {
     if (onDisk !== (previous ? (previous.updatedAt ?? "") : undefined)) throw new StaleCard(`La carte ${card.id} a changé pendant l'écriture : réessaie.`);
     // A history that can't be read refuses the change before anything is written.
     this.readHistory(board, card.id);
+    // A board the app has just made has no cards folder yet (TOD-167).
+    mkdirUnder(this.dir, dirname(path));
     writeAtomic(this.dir, path, saved);
     this.putAwayCopies(board, card.id);
     this.record(board, previous, saved);
