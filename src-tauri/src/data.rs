@@ -643,6 +643,10 @@ pub(crate) fn prepare_write(root: &Path, rel: &str) -> Result<PathBuf, String> {
 pub(crate) fn write_atomic(target: &Path, content: &str) -> Result<(), String> {
     let tmp = target.with_extension("json.tmp");
     write_new(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
+    // On disk before it takes the place of the old one. A drive that can't say so is no error.
+    if let Ok(file) = fs::OpenOptions::new().write(true).open(&tmp) {
+        let _ = file.sync_all();
+    }
     // Drive or an antivirus holds a file for a moment: tried again before giving up on the rename.
     let renamed = (1..=3).any(|attempt| {
         fs::rename(&tmp, target).is_ok() || {

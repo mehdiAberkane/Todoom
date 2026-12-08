@@ -67,6 +67,7 @@
       "endpoints": [
         "https://github.com/mehdiAberkane/Todoom/releases/latest/download/latest.json"
       ],
+      "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
       }
