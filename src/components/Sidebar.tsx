@@ -14,6 +14,7 @@ import { formatSize } from "../lib/attachments";
 import { locale, t, tn } from "../lib/i18n";
 import type { IssueReason } from "../lib/validate";
 import { backend } from "../lib/backend";
+import type { SavedView } from "../lib/views";
 
 /** A loading problem, in the current language. */
 export const issueText = (reason: IssueReason) =>
@@ -55,6 +56,10 @@ interface Props {
   onShowKeys: () => void;
   myWorkCount: number;
   onOpenMyWork: () => void;
+  views: SavedView[];
+  openViewId?: string;
+  onOpenView: (view: SavedView) => void;
+  onDeleteView: (id: string) => void;
   onOpenSettings: () => void;
   onSettings: () => void;
   status: SyncStatus;
@@ -159,6 +164,21 @@ export function Sidebar(props: Props) {
         <button className={`board-link my-work-link ${props.activityOpen ? "active" : ""}`} onClick={props.onOpenActivity} title={t("activity.linkTitle")}>
           <span className="board-name">{t("activity.link")}</span>
         </button>
+        {props.views.length > 0 && (
+          <>
+            <div className="section-title">{t("views.title")}</div>
+            {props.views.map((view) => (
+              <div key={view.id} className="view-link">
+                <button className={`board-link ${props.openViewId === view.id ? "active" : ""}`} onClick={() => props.onOpenView(view)}>
+                  <span className="board-name">☆ {view.name}</span>
+                </button>
+                <button className="icon-btn" onClick={() => props.onDeleteView(view.id)} title={t("views.delete")}>
+                  ✕
+                </button>
+              </div>
+            ))}
+          </>
+        )}
         <div className="section-title">{t("sidebar.boards")}</div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={boards.map((b) => b.id)} strategy={verticalListSortingStrategy}>

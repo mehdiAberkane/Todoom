@@ -24,11 +24,31 @@ export function dueCards(boards: Board[], cards: Record<string, Card[]>): DueCar
   return out.sort((a, b) => a.due.localeCompare(b.due) || boardRank.get(a.board.id)! - boardRank.get(b.board.id)! || a.card.order - b.card.order);
 }
 
-/** Cards by due date. */
-export function byDay(list: DueCard[]): Map<string, DueCard[]> {
-  const map = new Map<string, DueCard[]>();
-  for (const d of list) map.set(d.due, [...(map.get(d.due) ?? []), d]);
+export interface DayCard extends DueCard {
+  /** A day before the due date, of a card that started earlier: the bar goes on. */
+  before: boolean;
+}
+
+/**
+ * Cards by day: on their due date, and, for those with a start, on each day from
+ * there to it, between `from` and `to` (the days the page shows).
+ */
+export function spread(list: DueCard[], from: string, to: string): Map<string, DayCard[]> {
+  const map = new Map<string, DayCard[]>();
+  const add = (day: string, d: DayCard) => map.set(day, [...(map.get(day) ?? []), d]);
+  for (const d of list) {
+    const start = d.card.start && d.card.start < d.due ? d.card.start : d.due;
+    for (let day = start > from ? start : from; day < d.due && day <= to; day = shift(day, 1)) add(day, { ...d, before: true });
+    add(d.due, { ...d, before: false });
+  }
   return map;
+}
+
+/** A card given another due date: its start, if it has one, moves along. */
+export function rescheduled(card: Card, due: string): Card {
+  if (!card.start || !card.due) return { ...card, due };
+  const days = Math.round((Date.parse(due) - Date.parse(card.due)) / 86_400_000);
+  return { ...card, due, start: shift(card.start, days) };
 }
 
 /** What needs attention: late, due today, and due in the next `days` days (tomorrow onwards). */

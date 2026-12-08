@@ -120,6 +120,9 @@ export function successorOf(card: Card, board: Board, today: string, order: numb
     columnId: board.columns[0]?.id ?? card.columnId,
     order,
     due,
+    // A start and a reminder belong to the occurrence just done.
+    start: null,
+    remindAt: null,
     wakeOn: wakeOnFor(due, card.repeat!.every, today),
     checklist: card.checklist.map(({ cardId: _linked, ...item }) => ({ ...item, id: uid(), done: false })),
     links: [],

@@ -3,7 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Card, Label, MergeRequestState, Priority } from "../types";
 import { dueStatus, formatDue } from "../lib/utils";
-import { t } from "../lib/i18n";
+import { locale, t } from "../lib/i18n";
 import { mrLabel, webUrl } from "../lib/dev";
 import { openExternal } from "../lib/open";
 import { claimLabel } from "../lib/claim";
@@ -71,7 +71,7 @@ export const CardBody = memo(function CardBody({
         {cardRef && <span className="card-ref">{cardRef}</span>}
         {card.title}
       </div>
-      {(card.due || total > 0 || card.description || links > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat) && (
+      {(card.due || total > 0 || card.description || links > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat || card.estimate || card.remindAt) && (
         <div className="card-badges">
           {blockers.length > 0 && (
             <span className="badge badge-blocked" title={t("card.blockedTitle", { titles: blockers.join(", ") })}>
@@ -81,6 +81,16 @@ export const CardBody = memo(function CardBody({
           {card.due && (
             <span className={`badge due-${due}`} title={t("card.due")}>
               {due === "overdue" ? "🔥" : "📅"} {formatDue(card.due)}
+            </span>
+          )}
+          {card.estimate ? (
+            <span className="badge" title={t("field.estimate")}>
+              ⏱ {t("card.estimate", { n: card.estimate.toLocaleString(locale()) })}
+            </span>
+          ) : null}
+          {card.remindAt && (
+            <span className="badge" title={`${t("field.remindAt")} : ${formatDateTime(card.remindAt)}`}>
+              ⏰
             </span>
           )}
           {card.repeat && (

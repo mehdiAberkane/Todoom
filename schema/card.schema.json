@@ -63,6 +63,31 @@
       "description": "Due date, YYYY-MM-DD.",
       "maxLength": 200
     },
+    "start": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The day the work starts, YYYY-MM-DD."
+    },
+    "estimate": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "maximum": 10000,
+      "description": "Hours the work should take."
+    },
+    "remindAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "description": "A reminder, in the local time of the computer that reads it. Each computer with Todoom open notifies it once."
+    },
     "checklist": {
       "type": "array",
       "items": {

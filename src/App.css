@@ -1218,3 +1218,72 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .modal:focus {
   outline: none;
 }
+
+/* The hours of a column's cards, added up (TOD-166). */
+.column-estimate {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Saved views (TOD-166). */
+.save-view {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.save-view input[type="text"] {
+  width: 11rem;
+}
+
+.view-link {
+  display: flex;
+  align-items: center;
+}
+
+.view-link .board-link {
+  flex: 1;
+  min-width: 0;
+}
+
+.view-page {
+  padding: 1.25rem 1.5rem;
+  overflow: auto;
+}
+
+.view-page ul {
+  list-style: none;
+  padding: 0;
+}
+
+.view-card {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.view-card:hover,
+.view-card:focus-visible {
+  background: var(--panel);
+}
+
+.view-title {
+  flex: 1;
+}
+
+/* A card that started before its due date: the days on the way. */
+.day-card.span {
+  opacity: 0.6;
+  border-style: dashed;
+}

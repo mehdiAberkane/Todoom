@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { addMonths, agenda, byDay, dueCards, monthGrid, shift } from "./calendar";
+import { addMonths, agenda, dueCards, monthGrid, shift, spread } from "./calendar";
 
 const board = (id: string) =>
   ({ id, name: id, columns: [{ id: "todo", name: "À faire" }, { id: "done", name: "Terminé" }], labels: [] }) as unknown as Board;
@@ -24,7 +24,7 @@ describe("due dates", () => {
 
   it("takes the open cards with a due date, from every board, earliest first", () => {
     expect(list.map((d) => d.card.id)).toEqual(["late", "today", "today-b", "soon", "far"]);
-    expect(byDay(list).get("2026-11-21")?.map((d) => d.board.id)).toEqual(["a", "b"]);
+    expect(spread(list, "2026-11-01", "2026-11-30").get("2026-11-21")?.map((d) => d.board.id)).toEqual(["a", "b"]);
   });
 
   it("lists what is late, due today and due this coming week", () => {

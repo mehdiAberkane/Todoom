@@ -7,7 +7,7 @@ import { DangerButton, InlineEdit } from "./ui";
 import { emptyColumnLine } from "../lib/utils";
 import { refOf } from "../lib/shortid";
 import { COLUMN_SORTS, columnSort, type ColumnSort } from "../lib/sorting";
-import { t, tn } from "../lib/i18n";
+import { locale, t, tn } from "../lib/i18n";
 
 interface Props {
   column: Column;
@@ -45,6 +45,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
   const ids = useMemo(() => cards.map((c) => `card:${c.id}`), [cards]);
 
   const over = column.limit !== undefined && total > column.limit;
+  const hours = cards.reduce((sum, c) => sum + (c.estimate ?? 0), 0);
 
   // Collapsed: a narrow strip, still a place to drop cards; a click opens it again.
   if (column.collapsed) {
@@ -75,6 +76,11 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
         <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
           {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
         </span>
+        {hours > 0 && (
+          <span className="column-estimate" title={t("column.estimate", { n: hours.toLocaleString(locale()) })}>
+            ⏱ {t("card.estimate", { n: hours.toLocaleString(locale()) })}
+          </span>
+        )}
         <ColumnSortBadge column={column} onSort={onSort} />
         {column.archiveAfter && (
           <span className="auto-archive" title={tn("column.autoArchiveTitle", column.archiveAfter)}>
