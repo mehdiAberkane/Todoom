@@ -1,7 +1,7 @@
 // Sorting a column, filtering by due date, and the filter each board remembers.
 
 import type { Board, Card, Column } from "../types";
-import { isDoneName, isReviewName } from "./links";
+import { isDoneName, isReviewName, reviewUnblocks } from "./links";
 import { prioritiesOf } from "./priority";
 import { parseRef } from "./shortid";
 import { addDays, localGet, localSet, toISODate } from "./utils";
@@ -27,7 +27,10 @@ export function columnSort(column: Pick<Column, "name" | "sort">): ColumnSort {
   return "manual";
 }
 
-type Sortable = Pick<Card, "id" | "priority" | "due" | "createdAt" | "updatedAt" | "order">;
+type Sortable = Pick<Card, "id" | "priority" | "due" | "createdAt" | "updatedAt" | "order"> & Waiting;
+/** What says whether a card waits on another one of its column. */
+type Waiting = { id: string } & Partial<Pick<Card, "links" | "archivedAt" | "wakeOn">>;
+type Ordering = Pick<Board, "priorities" | "dependencyDoneAt">;
 
 /** By hand-given position; the same position is settled by id, so every computer and agent agrees. */
 export const byOrder = (a: Pick<Card, "id" | "order">, b: Pick<Card, "id" | "order">) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -57,10 +60,109 @@ export function columnCompare(column: Pick<Column, "name" | "sort">, board: Pick
   return (a, b) => lateFirst(a, b) || key[sort](a, b);
 }
 
-/** A column's cards in the order it shows them (and agents take them): its sort, then their order. */
-export function orderColumn<T extends Sortable>(cards: T[], column: Pick<Column, "name" | "sort">, board: Pick<Board, "priorities">, today?: string): T[] {
+/** A column's cards by its sort then their order, dependencies aside. */
+function bySort<T extends Sortable>(cards: T[], column: Pick<Column, "name" | "sort">, board: Pick<Board, "priorities">, today?: string): T[] {
   const compare = columnCompare(column, board, today);
   return [...cards].sort((a, b) => compare(a, b) || byOrder(a, b));
+}
+
+/**
+ * The cards each card of a column waits on, among those of that column (TOD-172):
+ * none in a column where cards no longer block (« Terminé », or « A verifier » on
+ * a board set so). Links going round in a circle are ignored.
+ */
+function waitsInColumn(cards: Waiting[], column: Pick<Column, "name">, board: Pick<Board, "dependencyDoneAt">, today = toISODate(new Date())): Map<string, string[]> {
+  const deps = new Map<string, string[]>();
+  if (isDoneName(column.name) || (reviewUnblocks(board as Board) && isReviewName(column.name))) return deps;
+  // An archived card blocks nothing; a routine's next card is not on the board yet.
+  const here = cards.filter((c) => !c.archivedAt && !(c.wakeOn && c.wakeOn > today));
+  const ids = new Set(here.map((c) => c.id));
+  for (const c of here) {
+    const on = (c.links ?? []).filter((l) => l.type === "dependsOn" && l.cardId !== c.id && ids.has(l.cardId)).map((l) => l.cardId);
+    if (on.length) deps.set(c.id, on);
+  }
+  const reaches = (from: string, to: string) => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === to) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(deps.get(id) ?? []));
+    }
+    return false;
+  };
+  return new Map([...deps].map(([id, on]) => [id, on.filter((other) => !reaches(other, id))]));
+}
+
+/**
+ * The sorted cards with each one that waits on another moved just below it; the
+ * card waited on does not move. `held` names the cards that were moved down.
+ */
+function belowWaitedOn<T extends Waiting>(sorted: T[], deps: Map<string, string[]>): { cards: T[]; held: Set<string> } {
+  const held = new Set<string>();
+  if (!deps.size) return { cards: sorted, held };
+  const cards: T[] = [];
+  const placed = new Set<string>();
+  const waiting: T[] = [];
+  const ready = (c: T) => (deps.get(c.id) ?? []).every((id) => placed.has(id));
+  const place = (card: T) => {
+    cards.push(card);
+    placed.add(card.id);
+    for (const next of [...waiting]) {
+      if (placed.has(next.id) || !ready(next)) continue;
+      waiting.splice(waiting.indexOf(next), 1);
+      held.add(next.id);
+      place(next);
+    }
+  };
+  for (const card of sorted) {
+    if (ready(card)) place(card);
+    else waiting.push(card);
+  }
+  return { cards, held };
+}
+
+/**
+ * A column's cards in the order it shows them (and agents take them): its sort,
+ * then their order, and a card never above one it waits on (TOD-172). This is
+ * how they are shown: no `order` is rewritten for it.
+ */
+export function orderColumn<T extends Sortable>(cards: T[], column: Pick<Column, "name" | "sort">, board: Ordering, today?: string): T[] {
+  return belowWaitedOn(bySort(cards, column, board, today), waitsInColumn(cards, column, board, today)).cards;
+}
+
+/**
+ * Where cards dropped in a column are to be written. `cards` are all the column's
+ * cards, the moved ones included; `wanted` their ids as dropped on screen. A card
+ * dropped above one it waits on goes just below it, and `waits` says so. `ids`
+ * is the column by sort and order (dependencies aside) with the moved cards
+ * placed: what their new `order` is worked out from.
+ */
+export function dropPlan<T extends Sortable>(cards: T[], wanted: string[], moved: string[], column: Pick<Column, "name" | "sort">, board: Ordering, today?: string) {
+  const deps = waitsInColumn(cards, column, board, today);
+  let list = wanted;
+  let waits: { card: string; on: string } | null = null;
+  for (const id of moved) {
+    const below = (deps.get(id) ?? []).filter((on) => list.indexOf(on) > list.indexOf(id));
+    if (!below.length) continue;
+    const on = below.reduce((a, b) => (list.indexOf(b) > list.indexOf(a) ? b : a));
+    waits ??= { card: id, on };
+    if (moved.length === 1) {
+      list = list.filter((x) => x !== id);
+      list.splice(list.indexOf(on) + 1, 0, id);
+    }
+  }
+  const others = bySort(cards.filter((c) => !moved.includes(c.id)), column, board, today);
+  const { held } = belowWaitedOn(bySort(cards, column, board, today), deps);
+  // After the nearest card above that is where its own order puts it.
+  const first = Math.min(...moved.map((id) => list.indexOf(id)).filter((i) => i >= 0));
+  const above = list.slice(0, Math.max(0, first)).reverse().find((id) => !moved.includes(id) && !held.has(id));
+  const at = above === undefined ? 0 : others.findIndex((c) => c.id === above) + 1;
+  const ids = others.map((c) => c.id);
+  ids.splice(at, 0, ...list.filter((id) => moved.includes(id)));
+  return { ids, waits };
 }
 
 /**

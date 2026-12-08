@@ -189,6 +189,10 @@ Todoom/
     priorités groupent et colorent les cartes, elles ne changent pas l'ordre.
 
   L'application, la commande, le serveur MCP et l'agent Python appliquent le même ordre.
+- **Dépendances** : par-dessus ce tri, une carte n'est jamais montrée au-dessus d'une carte de sa
+  colonne dont elle dépend ; elle vient juste en dessous (« Terminé » excepté, et « A verifier » sur
+  un tableau réglé ainsi ; un cycle est ignoré). C'est une règle d'affichage : `order` n'est pas
+  réécrit, et retirer le lien rend à la carte sa place.
 - **Fichiers illisibles** : signalés dans l'application (« ⚠ fichiers ignorés »),
   jamais écrasés.
 

@@ -44,7 +44,7 @@ import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
 import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
-import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
+import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
 import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
@@ -177,6 +177,13 @@ export function BoardView({
   const [newColumn, setNewColumn] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dragLists, setDragLists] = useState<Lists | null>(null);
+  // Why a card did not stay where it was dropped (TOD-172), for a few seconds.
+  const [heldBelow, setHeldBelow] = useState<string | null>(null);
+  useEffect(() => {
+    if (!heldBelow) return;
+    const timer = window.setTimeout(() => setHeldBelow(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [heldBelow]);
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
 
@@ -339,12 +346,24 @@ export function BoardView({
     const columnIds = board.columns.map((c) => c.id);
     const inColumn = cards.filter((c) => (columnIds.includes(c.columnId) ? c.columnId : columnIds[0]) === col).sort(byOrder);
     const whole = column ? orderColumn(inColumn, column, board).map((c) => c.id) : inColumn.map((c) => c.id);
+    // The column as it is after the drop: the moved cards are in it even coming from another one.
+    const plan = (wanted: string[], moved: string[]) => {
+      if (!column) return { ids: wanted, waits: null };
+      const here = [...inColumn.filter((c) => !moved.includes(c.id)), ...moved.map((id) => cardById.get(id)!).filter(Boolean).map((c) => ({ ...c, columnId: col }))];
+      return dropPlan(here, wanted, moved, column, board);
+    };
+    const explain = (waits: { card: string; on: string } | null) => {
+      const name = (id: string) => (cardById.has(id) ? (refOf(board, cardById.get(id)!) ?? cardById.get(id)!.title) : id);
+      if (waits) setHeldBelow(t("board.heldBelow", { card: name(waits.card), on: name(waits.on) }));
+    };
 
     // A selected card takes the other selected cards along: all of them land
     // where it was dropped, in the order they had on the board.
     const group = groupOf(cardId);
     if (group.length > 1) {
-      const together = withHidden(whole, dropTogether({ ...listsRef.current, [col]: list }, group, cardId, col)[col], group);
+      const dropped = withHidden(whole, dropTogether({ ...listsRef.current, [col]: list }, group, cardId, col)[col], group);
+      const { ids: together, waits } = plan(dropped, group);
+      explain(waits);
       for (const [id, order] of blockOrders(together, group, (id) => (group.includes(id) ? undefined : cardById.get(id)?.order))) {
         const c = cardById.get(id);
         if (c && (c.columnId !== col || c.order !== order)) actions.saveCard({ ...c, columnId: col, order });
@@ -356,10 +375,11 @@ export function BoardView({
     if (!unchanged) {
       // In a kept-sorted column, the drop only places the card among those its sort ties it with.
       const cardOf = (id: string) => (id === cardId ? card : cardById.get(id));
-      const placedList = withHidden(whole, list, [cardId]);
+      const { ids: placedList, waits } = plan(withHidden(whole, list, [cardId]), [cardId]);
+      explain(waits);
       const among = column ? tiedWith(placedList, cardId, cardOf, column, board) : placedList;
       // Dropped elsewhere in its own column, but its sort puts it back where it was: nothing to write.
-      if (column && card.columnId === col && among.join() === tiedWith(whole, cardId, cardOf, column, board).join()) return endDrag();
+      if (column && card.columnId === col && among.join() === tiedWith(plan(whole, [cardId]).ids, cardId, cardOf, column, board).join()) return endDrag();
       const updates = new Map(reorder(among, cardId, (id) => cardById.get(id)?.order));
       // A card dropped in another column changes even if its position number doesn't.
       if (!updates.has(cardId)) updates.set(cardId, card.order);
@@ -884,6 +904,11 @@ export function BoardView({
       {selected.length > 0 && <BulkBar board={board} count={selected.length} actions={bulk} />}
       {showContext && (
         <BoardContext board={board} onSave={actions.saveBoard} onClose={() => setShowContext(false)} onOpenSheet={() => setShowSheet(true)} />
+      )}
+      {heldBelow && (
+        <div className="undo-toast held-toast" role="status">
+          {heldBelow}
+        </div>
       )}
       {showLabels && <LabelManager board={newCard ? newCardBoard : board} onSave={actions.saveBoard} onClose={() => setShowLabels(false)} />}
       {showGraph && <DependencyGraph board={board} index={index} onOpen={openLinked} onClose={() => setShowGraph(false)} />}

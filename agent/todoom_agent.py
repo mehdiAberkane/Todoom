@@ -506,6 +506,7 @@ def move(card_path, card, column, cols):
 # How a column orders its cards, as the app shows them (columnSort / orderColumn in
 # src/lib/sorting.ts): the agent takes them in that order.
 DONE_NAMES = {"termine", "terminee", "fini", "fait", "done", "finished", "closed", "clos", "cloture"}
+REVIEW_NAMES = {"a verifier", "a valider", "to review", "review", "in review"}
 SORTS = ("manual", "priority", "due", "created", "updated")
 DEFAULT_PRIORITIES = ["p1", "p2", "p3"]
 
@@ -542,8 +543,64 @@ def valid_due(card):
     return value
 
 
+def below_waited_on(cards, column, board, today=None):
+    """Each card moved just below the cards of its column it depends on (TOD-172), as the app shows it."""
+    name = plain_name(str(column.get("name", "")))
+    if name in DONE_NAMES or (board.get("dependencyDoneAt") == "review" and name in REVIEW_NAMES):
+        return cards
+    today = today or datetime.now().strftime("%Y-%m-%d")
+    here = {c.get("id") for c in cards
+            if not c.get("archivedAt") and not (isinstance(c.get("wakeOn"), str) and c["wakeOn"] > today)}
+    deps = {}
+    for card in cards:
+        links = card.get("links") if isinstance(card.get("links"), list) else []
+        on = [l["cardId"] for l in links
+              if isinstance(l, dict) and l.get("type") == "dependsOn" and l.get("cardId") in here and l.get("cardId") != card.get("id")]
+        if on and card.get("id") in here:
+            deps[card["id"]] = on
+    if not deps:
+        return cards
+
+    def reaches(start, target):
+        seen, stack = set(), [start]
+        while stack:
+            one = stack.pop()
+            if one == target:
+                return True
+            if one not in seen:
+                seen.add(one)
+                stack.extend(deps.get(one, []))
+        return False
+
+    # Links going round in a circle are ignored.
+    deps = {card: [on for on in ons if not reaches(on, card)] for card, ons in deps.items()}
+    placed, waiting, result = set(), [], []
+
+    def ready(card):
+        return all(on in placed for on in deps.get(card.get("id"), []))
+
+    def place(card):
+        result.append(card)
+        placed.add(card.get("id"))
+        for other in list(waiting):
+            if other in waiting and ready(other):
+                waiting.remove(other)
+                place(other)
+
+    for card in cards:
+        if ready(card):
+            place(card)
+        else:
+            waiting.append(card)
+    return result
+
+
 def ordered(cards, column, board, today=None):
-    """A column's cards in the order the app shows them: its sort, then their order."""
+    """A column's cards in the order the app shows them: its sort, their order, dependencies."""
+    return below_waited_on(sorted_cards(cards, column, board, today), column, board, today)
+
+
+def sorted_cards(cards, column, board, today=None):
     sort = column_sort(column)
     # The same position is settled by id, as in the app.
     cards = sorted(cards, key=lambda c: (c.get("order", 0) if isinstance(c.get("order", 0), (int, float)) else 0, str(c.get("id", ""))))
@@ -1080,6 +1137,7 @@ def tick(dry_run=False, only=None):
             recover(cols)
             tick.recovered.add(BOARD_DIR)
     pending = []
+    column_cards = []
     for path in (BOARD_DIR / "cards").glob("*.json"):
         try:
             card = read_json(path)
@@ -1094,6 +1152,7 @@ def tick(dry_run=False, only=None):
             continue
         # Archived cards keep their column in Todoom but are off the board, as a routine's next card still waiting.
         if card.get("columnId") == cols[COL_TRIGGER] and not card.get("archivedAt") and not asleep(card):
+            column_cards.append(card)
             # Taken by a conversation or another computer: it's being worked on elsewhere.
             if held_by_other(card):
                 if card["id"] not in tick.held_logged:
@@ -1106,7 +1165,8 @@ def tick(dry_run=False, only=None):
     if only is not None:
         pending = [(path, card) for path, card in pending if card.get("number") == only]
     paths = {id(card): path for path, card in pending}
-    for card in ordered([card for _, card in pending], trigger, board):
+    # Ordered with the whole column: a card waiting on one held elsewhere stays below it.
+    for card in (c for c in ordered(column_cards, trigger, board) if id(c) in paths):
         path = paths[id(card)]
         if dry_run:
             log.info("[dry-run] prendrait « %s »", card["title"])

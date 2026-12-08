@@ -772,5 +772,16 @@ class AttemptsAndOneCardTest(RobustTicketTest):
         self.assertEqual([c.args[1]["id"] for c in process.call_args_list], ["x"])
 
 
+class DependencyOrderTest(unittest.TestCase):
+    """The same cases as the app's (src/lib/dependencyOrder.cases.json): the same order (TOD-172)."""
+
+    def test_a_card_stays_below_the_ones_it_waits_on(self):
+        cases = json.loads((Path(__file__).parent.parent / "src" / "lib" / "dependencyOrder.cases.json").read_text(encoding="utf-8"))
+        for case in cases:
+            with self.subTest(case["name"]):
+                found = agent.ordered(case["cards"], case["column"], case["board"], today="2026-02-01")
+                self.assertEqual([c["id"] for c in found], case["expected"])
+
+
 if __name__ == "__main__":
     unittest.main()

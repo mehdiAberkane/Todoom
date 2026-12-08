@@ -20,6 +20,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Pour les agents.** Création de cartes et de liens en lot, attente d'un changement (`wait_for_change`, `todoom watch`), recherche dans les commentaires et les checklists avec filtres. L'agent Python sait traiter une carte précise (`--card TOD-12`) et abandonne une carte après 3 échecs de suite.
 - **Santé du dossier.** Dans les paramètres (ou `todoom doctor`) : fichiers ignorés, numéros en double, liens et restes orphelins, cartes restées prises. Les copies de conflit rangées se comparent à la carte, et leur version se reprend d'un clic.
 - **Serveur MCP bridé au choix.** `todoom mcp --read-only` ne donne que la lecture ; `--no-destructive` retire les suppressions définitives, la restauration, l'import et `force`. Sans option, rien ne change.
+- **Une carte dépendante reste en dessous.** Dans une colonne, une carte n'est plus jamais au-dessus d'une carte dont elle dépend, quel que soit le tri. La glisser au-dessus la pose juste en dessous, avec un mot d'explication.
 
 ## v0.28.2
 

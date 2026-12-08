@@ -676,7 +676,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     {
       title: "Move a card",
       description:
-        `Moves a card to a column of its board, at the bottom (or the top), or just before or after another card of the board (in that card's column; in a column kept sorted by priority…, this only orders it among the cards tied with it). With board, moves it to another board: same id, labels and priority matched by name, comments, history and attachments moved along, a new short id. ${NAMES}`,
+        `Moves a card to a column of its board, at the bottom (or the top), or just before or after another card of the board (in that card's column; in a column kept sorted by priority…, this only orders it among the cards tied with it). A card is never shown above one of its column it depends on: asked there, it stays just below, and the answer's note says so. With board, moves it to another board: same id, labels and priority matched by name, comments, history and attachments moved along, a new short id. ${NAMES}`,
       inputSchema: {
         card: z.string().describe("Card short id (SOL-42) or id"),
         column: z.string().optional().describe("Column name, e.g. « En cours »; not needed with before or after"),
