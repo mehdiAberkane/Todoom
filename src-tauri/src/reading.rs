@@ -59,8 +59,14 @@ pub(crate) async fn write_reading(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+        if content.len() as u64 > MAX_DATA_FILE_BYTES {
+            return Err(tr(
+                format!("Résumé trop gros, non écrit : {name}"),
+                format!("Summary too big, not written: {name}"),
+            ));
+        }
         remember(&app.state::<AppState>(), &root, &target, false);
-        fs::write(&target, content).map_err(|e| e.to_string())
+        write_atomic(&target, &content)
     })
     .await
 }
