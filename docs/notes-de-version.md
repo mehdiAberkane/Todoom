@@ -10,6 +10,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Une seule fenêtre Todoom.** Relancer l'application ramène celle qui est déjà ouverte, au lieu d'en ouvrir une seconde sur le même dossier.
 - **Réglages mieux protégés.** Une coupure pendant l'écriture ne fait plus oublier le dossier de données.
 - **Liens non chiffrés.** L'application demande confirmation avant d'ouvrir une adresse en `http://`.
+- **Au clavier.** Une fenêtre ouverte garde le focus et le rend à la carte en se fermant. Dans le calendrier, Maj + flèches change une échéance, et les notices de PR répondent à Entrée et Espace.
+- **En anglais.** Les tailles de fichiers, les noms des touches et les heures de l'activité ne restent plus en français.
 
 ## v0.28.2
 
