@@ -136,6 +136,34 @@ export interface McpOptions {
   attachFrom?: string[];
   /** Deletions for good without the 24 h wait (--allow-immediate-delete). */
   immediateDelete?: boolean;
+  /** Only the tools that read (--read-only). */
+  readOnly?: boolean;
+  /** Nothing erased for good, restored, imported, forced or changed for every computer (--no-destructive). */
+  noDestructive?: boolean;
+}
+
+/** The tools --no-destructive takes away (TOD-163). */
+const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card"];
+
+/** The parameters it takes away from the others: forcing, and what holds for every computer or prunes snapshots. */
+const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
+  claim_card: ["force"],
+  release_card: ["force"],
+  update_settings: ["shared", "readingCopy", "weeklySummary", "inbox", "snapshotKeep"],
+};
+
+/** Says why a withheld tool is refused, instead of the library's « not found ». */
+function refuseWithheld(server: McpServer, withheld: Map<string, string>) {
+  type Handler = (request: { params: { name: string } }, extra: unknown) => unknown;
+  // The library has no way to ask for its own handler: taken where it keeps it, and covered by a test.
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, Handler> })._requestHandlers;
+  const call = handlers.get("tools/call");
+  if (!call) return;
+  handlers.set("tools/call", (request, extra) => {
+    const mode = withheld.get(request.params.name);
+    if (!mode) return call(request, extra);
+    return { isError: true, content: [{ type: "text", text: `${request.params.name} is refused: this server was started with ${mode}. Only the user can change that.` }] };
+  });
 }
 
 /** `board`: the only board the tools see (`todoom mcp --board`), for an agent working on one project. */
@@ -149,8 +177,16 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: { inputSchema?: z.ZodRawShape }, cb: never) =>
-    register(name, { ...config, inputSchema: strictInput(name, config.inputSchema ?? {}) }, cb)) as unknown as typeof server.registerTool;
+  // Tools the mode takes away are not announced at all, and a call by name is refused (TOD-163).
+  const withheld = new Map<string, string>();
+  server.registerTool = ((name: string, config: { inputSchema?: z.ZodRawShape; annotations?: { readOnlyHint?: boolean } }, cb: never) => {
+    const mode = opts.readOnly && !config.annotations?.readOnlyHint ? "--read-only" : opts.noDestructive && DESTRUCTIVE_TOOLS.includes(name) ? "--no-destructive" : null;
+    if (mode) return void withheld.set(name, mode);
+    let shape = config.inputSchema ?? {};
+    const gone = opts.noDestructive ? DESTRUCTIVE_PARAMS[name] : undefined;
+    if (gone) shape = Object.fromEntries(Object.entries(shape).filter(([key]) => !gone.includes(key)));
+    return register(name, { ...config, inputSchema: strictInput(name, shape) }, cb);
+  }) as unknown as typeof server.registerTool;
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
   // Replaces what was there (the board's context): not undone by writing again.
@@ -1145,6 +1181,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     ({ name }) => run(() => store.restoreSnapshot(name)),
   );
 
+  if (withheld.size) refuseWithheld(server, withheld);
   return server;
 }
 

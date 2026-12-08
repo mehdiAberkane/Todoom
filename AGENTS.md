@@ -54,6 +54,10 @@ l'application :
 Installation, branchement dans Claude Code et liste complète des commandes :
 [docs/commande-todoom.md](docs/commande-todoom.md).
 
+Lancé avec `--read-only`, le serveur n'a que les outils de lecture ; avec `--no-destructive`,
+ni suppression définitive, ni restauration, ni import, ni `force`, ni réglages partagés. Un
+outil refusé pour cette raison ne se contourne pas par la commande : le dire à l'utilisateur.
+
 **Outils MCP** :
 - `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ; `project_sheet_guide` : comment la remplir depuis le dépôt (voir « Remplir la fiche projet ») ;
 - `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;

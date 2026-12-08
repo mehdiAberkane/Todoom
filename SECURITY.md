@@ -48,6 +48,12 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   caché, une clé ou un `.env` ; `import_board`, qui ne tire des cartes que d'un export
   Trello ou GitLab. Avec `--board`, les réglages, communs à tous les tableaux, ne
   peuvent pas être changés. La commande `todoom` tapée à la main joint tout fichier.
+- **Modes du serveur MCP** : `todoom mcp --read-only` n'annonce que les outils qui
+  lisent ; `--no-destructive` retire la suppression définitive, la restauration
+  d'instantané, l'import, la réparation du dossier, `force` et les réglages communs à
+  tous les ordinateurs. Les deux se combinent avec `--board`. Ce qui est retiré n'est
+  pas annoncé, et un appel par son nom est refusé. Sans option, tous les outils sont là :
+  pour un agent qui lit des cartes écrites par d'autres, `--no-destructive` est conseillé.
 - **Suppressions par un agent** : le serveur MCP ne supprime pour de bon qu'un tableau à
   la corbeille, ou une carte archivée, depuis 24 h au moins (sauf s'il est lancé avec
   `--allow-immediate-delete`), et fait un instantané avant de supprimer un tableau. Il
