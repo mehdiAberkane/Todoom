@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { identity, listed, normalize, Store, TodoomError } from "./store";
+import { identity, listed, MAX_BATCH, normalize, Store, TodoomError } from "./store";
 import { page } from "./page";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
@@ -550,6 +550,34 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   );
 
   server.registerTool(
+    "create_cards",
+    {
+      title: "Create several cards",
+      description: `Creates up to ${MAX_BATCH} cards on one board in a single call, each at the bottom of its column. All or nothing: if one is refused, none is created. ${NAMES}`,
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        cards: z
+          .array(
+            z.strictObject({
+              title: z.string().min(1),
+              column: z.string().optional().describe("Column name; the first column if left out"),
+              description: z.string().optional(),
+              labels: z.array(z.string()).optional(),
+              priority: z.string().optional(),
+              due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            }),
+          )
+          .min(1)
+          .max(MAX_BATCH),
+        createLabels: z.boolean().optional().describe("Creates the labels the board doesn't have yet"),
+      },
+      annotations: writes,
+    },
+    ({ board, cards, createLabels }) =>
+      run(() => store.createMany(board, cards, { createLabels }).map((c) => ({ id: c.id, ref: c.ref, title: c.title, column: c.column }))),
+  );
+
+  server.registerTool(
     "update_card",
     {
       title: "Update a card",
@@ -767,15 +795,45 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     {
       title: "Search every board",
       description:
-        "Cards of every board (not in the trash) whose title or description contains the text (case and accents ignored), each board in the order the app shows it, without their descriptions (use get_card).",
+        "Cards of every board (not in the trash) holding the text in their title, description, checklist or comments (case and accents ignored), and/or passing the filters; each board in the order the app shows it, without their descriptions (use get_card). Give a text, a filter, or both.",
       inputSchema: {
-        text: z.string().min(1),
+        text: z.string().optional(),
         archived: z.boolean().optional().describe("Search the archived cards instead"),
+        label: z.string().optional().describe("Only cards with this label"),
+        priority: z.string().optional().describe("Only cards of this priority"),
+        column: z.string().optional().describe("Only cards in this column"),
+        claimedBy: z.string().optional().describe("Only cards held by a computer, agent or conversation whose name holds this"),
+        since: z.string().optional().describe("Only cards changed at or after this date (YYYY-MM-DD) or ISO instant"),
         ...paging(50),
       },
       annotations: readOnly,
     },
-    ({ text, archived, limit, cursor }) => runPage(() => store.search(text, { archived }), limit ?? 50, cursor),
+    ({ text, limit, cursor, ...filters }) => runPage(() => store.search(text ?? "", filters), limit ?? 50, cursor),
+  );
+
+  server.registerTool(
+    "wait_for_change",
+    {
+      title: "Wait for a card to change",
+      description:
+        "Returns as soon as a card of the board is created, changed, removed or commented, or after timeoutSeconds (timedOut: true). Use it instead of listing the cards again and again. Pass the `at` of the last answer as since, so nothing changed in between is missed.",
+      inputSchema: {
+        board: z.string().describe("Board name"),
+        timeoutSeconds: z.number().int().min(1).max(600).describe("Longest wait, in seconds"),
+        since: z.string().optional().describe("The `at` of the last answer"),
+      },
+      annotations: readOnly,
+    },
+    async ({ board, timeoutSeconds, since }, extra) => {
+      try {
+        const found = await store.waitForChange(board, { timeoutSeconds, since, signal: extra.signal });
+        return run(() => found);
+      } catch (e) {
+        return run(() => {
+          throw e;
+        });
+      }
+    },
   );
 
   server.registerTool(
@@ -806,22 +864,29 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     ({ board, column }) => run(() => store.next(board, { column })),
   );
 
+  const linkType = z.enum(["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"]);
   server.registerTool(
     "link_cards",
     {
-      title: "Link two cards",
+      title: "Link cards",
       description:
-        "Links two cards, possibly on different boards. The link is written on both cards, each in its own direction: " +
+        "Links two cards (card, type, other), or several pairs at once (links), possibly on different boards. A link is written on both cards, each in its own direction: " +
         "card dependsOn other also writes other blocks card. A card with an unfinished dependsOn is shown as blocked. " +
-        "Replaces any other link between the same two cards.",
+        `Replaces any other link between the same two cards. A list (at most ${MAX_BATCH}) is all or nothing.`,
       inputSchema: {
-        card: z.string().describe("Card short id (SOL-42) or id"),
-        type: z.enum(["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"]),
-        other: z.string().describe("Id of the other card"),
+        card: z.string().optional().describe("Card short id (SOL-42) or id"),
+        type: linkType.optional(),
+        other: z.string().optional().describe("Id of the other card"),
+        links: z.array(z.strictObject({ card: z.string(), type: linkType, other: z.string() })).min(1).max(MAX_BATCH).optional().describe("Several links, instead of card, type and other"),
       },
       annotations: { ...writes, idempotentHint: true },
     },
-    ({ card, type, other }) => run(() => store.link(card, type, other)),
+    ({ card, type, other, links }) =>
+      run(() => {
+        if (links && !card && !type && !other) return store.linkMany(links);
+        if (links || !card || !type || !other) throw new TodoomError("Give either card, type and other, or links");
+        return store.link(card, type, other);
+      }),
   );
 
   server.registerTool(

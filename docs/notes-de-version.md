@@ -17,6 +17,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Début, estimation et rappel.** Une carte peut avoir une date de début (le calendrier la montre jusqu'à son échéance), une durée estimée en heures (additionnée par colonne) et un rappel à une heure donnée.
 - **Rétablir.** Ctrl + Y (ou Ctrl + Maj + Z) refait ce qui vient d'être annulé, sauf pour une carte changée entre-temps.
 - **Corriger un commentaire.** ✎ sur un de tes commentaires ; il garde sa date et affiche quand il a été modifié.
+- **Pour les agents.** Création de cartes et de liens en lot, attente d'un changement (`wait_for_change`, `todoom watch`), recherche dans les commentaires et les checklists avec filtres. L'agent Python sait traiter une carte précise (`--card TOD-12`) et abandonne une carte après 3 échecs de suite.
 
 ## v0.28.2
 

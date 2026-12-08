@@ -59,6 +59,8 @@ SANDBOX = []
 # Claude runs without the user's own settings (their allow rules would widen what a ticket
 # may do) and without any MCP server, unless « claude_user_settings » is true in config.json.
 USER_SETTINGS = False
+# Failures in a row on one card before the agent stops trying (0: no limit); « max_attempts » in config.json.
+MAX_ATTEMPTS = 3
 # Windows refuses a command line over 32 767 characters.
 MAX_ARGUMENT = 30_000
 
@@ -310,6 +312,19 @@ def comments_of(card):
         if isinstance(c, dict) and isinstance(c.get("text"), str):
             comments.append(c)
     return sorted(comments, key=lambda c: c.get("createdAt", ""))
+
+
+def failures(card):
+    """The agent's failed reports on the card since a remark by hand or a success: either starts over."""
+    count = 0
+    for comment in comments_of(card):
+        author = comment.get("author")
+        agent_name = author.get("agent") if isinstance(author, dict) else None
+        if not agent_name or (agent_name == AUTHOR["agent"] and comment["text"].startswith("--- Agent (OK")):
+            count = 0
+        elif agent_name == AUTHOR["agent"] and comment["text"].startswith("--- Agent (ÉCHEC"):
+            count += 1
+    return count
 
 
 def add_comment(card, text):
@@ -841,6 +856,13 @@ def process(card_path, card, cols):
     if git("status", "--porcelain", "--untracked-files=no"):
         log.warning("dépôt modifié, ticket « %s » laissé en attente", title)
         return False
+    if MAX_ATTEMPTS and failures(card) >= MAX_ATTEMPTS:
+        add_comment(card, f"--- Agent (LIMITE) ---\n{MAX_ATTEMPTS} échecs de suite sur cette carte : l'agent ne la "
+                          "reprend plus. Écrivez un commentaire (ce qu'il faut faire autrement), puis remettez-la "
+                          "dans « En cours ».")
+        move(card_path, card, COL_FAILED, cols)
+        log.warning("« %s » : %d échecs de suite, laissée dans « %s »", title, MAX_ATTEMPTS, COL_FAILED)
+        return True
     claim_events = set_claim(card, True)
     move(card_path, card, COL_LOCK, cols)
     write_status("working", card)
@@ -1034,7 +1056,7 @@ def write_status(state, card=None, force=False):
     _status[key] = {"state": state, "card": card_info, "since": since, "written": time.time()}
 
 
-def tick(dry_run=False):
+def tick(dry_run=False, only=None):
     board_path = BOARD_DIR / "board.json"
     # A board in Todoom's trash is off limits: no ticket is taken from it.
     if read_json(board_path).get("archivedAt"):
@@ -1081,6 +1103,8 @@ def tick(dry_run=False):
             pending.append((path, card))
     # In the order the app shows the column (its sort: priority…, or by hand).
     trigger = next((c for c in board.get("columns", []) if c.get("id") == cols[COL_TRIGGER]), {"name": COL_TRIGGER})
+    if only is not None:
+        pending = [(path, card) for path, card in pending if card.get("number") == only]
     paths = {id(card): path for path, card in pending}
     for card in ordered([card for _, card in pending], trigger, board):
         path = paths[id(card)]
@@ -1089,7 +1113,8 @@ def tick(dry_run=False):
         else:
             # One card per turn: a ticket takes long, the next turn reads the board afresh.
             if process(path, card, cols):
-                return
+                return True
+    return bool(dry_run and pending)
 
 
 tick.trash_logged = set()
@@ -1143,13 +1168,16 @@ def use(t):
 
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, USER_SETTINGS, TARGETS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, USER_SETTINGS, TARGETS, MAX_ATTEMPTS
     try:
         cfg = read_json(CONFIG_PATH)
     except FileNotFoundError:
         sys.exit(f"{CONFIG_PATH} introuvable : copiez config.example.json et remplissez-le.")
     POLL_SECONDS = cfg.get("poll_seconds", POLL_SECONDS)
     TICKET_TIMEOUT = cfg.get("ticket_timeout_minutes", TICKET_TIMEOUT // 60) * 60
+    MAX_ATTEMPTS = cfg.get("max_attempts", 3)
+    if not (isinstance(MAX_ATTEMPTS, int) and MAX_ATTEMPTS >= 0):
+        sys.exit("« max_attempts » doit être un nombre entier, 0 pour aucune limite.")
     SANDBOX = cfg.get("sandbox", [])
     if not strings(SANDBOX):
         sys.exit("« sandbox » doit être une liste de chaînes, par exemple [\"docker\", \"run\", …].")
@@ -1165,6 +1193,21 @@ def load_config():
     use(TARGETS[0])
 
 
+def card_target(ref):
+    """The watched board a short id such as TOD-12 belongs to, and its number."""
+    found = re.fullmatch(r"\s*([A-Za-z0-9]+)-(\d+)\s*", ref or "")
+    if not found:
+        sys.exit("--card attend un identifiant de carte, par exemple TOD-12.")
+    for t in TARGETS:
+        try:
+            key = read_json(t["board_dir"] / "board.json").get("key")
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(key, str) and key.upper() == found[1].upper():
+            return t, int(found[2])
+    sys.exit(f"Aucun tableau surveillé n'a la clé {found[1].upper()}.")
+
+
 def main():
     load_config()
     handlers = [logging.FileHandler(Path(__file__).with_name("agent.log"), encoding="utf-8")]
@@ -1173,6 +1216,10 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
     dry_run = "--dry-run" in sys.argv
     once = dry_run or "--once" in sys.argv
+    target = None
+    if "--card" in sys.argv:
+        after = sys.argv[sys.argv.index("--card") + 1:]
+        target = card_target(after[0] if after else "")
     for t in TARGETS:
         use(t)
         log.info("agent démarré, surveille « %s » de %s (%s, %s)", COL_TRIGGER, BOARD_DIR, REPO, FORGE)
@@ -1180,6 +1227,12 @@ def main():
         log.warning("ATTENTION : Claude s'exécute avec tes droits (fichiers, clés SSH). Un ticket piégé peut "
                     "faire exécuter du code. Voir la section Sécurité de agent/README.md.")
     try:
+        if target is not None:
+            # That card only, once, under the same rules: in « En cours », and held by nobody else.
+            use(target[0])
+            if not tick(dry_run, only=target[1]):
+                sys.exit(f"Carte non traitée : elle doit être dans « {COL_TRIGGER} », libre et non archivée.")
+            return
         while True:
             for t in TARGETS:
                 use(t)

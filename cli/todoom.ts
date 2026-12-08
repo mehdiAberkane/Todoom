@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges } from "./store";
+import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type NewCard } from "./store";
 import { serveMcp } from "./mcp";
 import { createTodoomServer, defaultStateDir, isLoopback } from "../server/serve";
 import { fileURLToPath } from "node:url";
@@ -89,7 +89,15 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom checklist <carte> [--add <texte>]... [--check <élément>]... [--uncheck <élément>]... [--remove <élément>]...
                                               élément : position (1 = le premier), identifiant
                                               ou début unique du texte
-  todoom search <texte> [--archived]          cartes de tous les tableaux qui contiennent le texte
+  todoom search [<texte>] [--archived]        cartes de tous les tableaux : texte dans le titre, la
+        [--label <nom>] [--priority <nom>]    description, la checklist ou les commentaires,
+        [--column <nom>] [--claimed <nom>]    et/ou filtres
+        [--since AAAA-MM-JJ]
+  todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
+        [--since <date>]                      sans --timeout)
+  todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
+        [--create-labels]                     column, description, labels, priority, due)
+  todoom link-many <f.json | ->               plusieurs liens (liste d'objets card, type, other)
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
   todoom settings                             réglages de ce PC, et d'où ils viennent (ce PC, partagés, par défaut)
   todoom settings set <clé> <valeur>          change un réglage pour ce PC (on/off, nombre, liste « a, b », nom de tableau)
@@ -157,6 +165,18 @@ TODOOM_AGENT), --help, --version.`;
 /** "-" means: read the text from stdin, for long descriptions and reports. */
 const text = (v: string | undefined) => (v === "-" ? readFileSync(0, "utf8") : v);
 
+/** The list of a batch command, read from a JSON file or, with « - », from the input. */
+function jsonList(from: string): object[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(readFileSync(from === "-" ? 0 : from, "utf8"));
+  } catch (e) {
+    throw new TodoomError(`Liste JSON illisible (${from}) : ${e instanceof Error ? e.message : e}`);
+  }
+  if (!Array.isArray(list) || !list.every((i) => i && typeof i === "object")) throw new TodoomError("Une liste JSON d'objets est attendue");
+  return list as object[];
+}
+
 /** An option that takes a whole number, or undefined when it is not given. */
 function whole(v: string | undefined, what: string): number | undefined {
   if (v === undefined) return undefined;
@@ -200,6 +220,9 @@ export async function main(argv: string[]): Promise<number> {
       "attach-from": { type: "string", multiple: true },
       "allow-immediate-delete": { type: "boolean" },
       conversation: { type: "string" },
+      claimed: { type: "string" },
+      since: { type: "string" },
+      timeout: { type: "string" },
       force: { type: "boolean" },
       shared: { type: "boolean" },
       due: { type: "string" },
@@ -493,8 +516,22 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "search":
-      need(1, "search <texte> [--archived]");
-      out(store().search(rest.join(" "), { archived: o.archived }));
+      out(store().search(rest.join(" "), { archived: o.archived, label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
+      return 0;
+
+    case "watch":
+      need(1, "watch <tableau> [--timeout <secondes>] [--since <date>]");
+      out(await store().waitForChange(rest.join(" "), { timeoutSeconds: whole(o.timeout, "--timeout") ?? 300, since: o.since }));
+      return 0;
+
+    case "create-many":
+      need(2, "create-many <tableau> <fichier.json | -> [--create-labels]");
+      out(store().createMany(rest[0], jsonList(rest[1]) as NewCard[], { createLabels: o["create-labels"] }));
+      return 0;
+
+    case "link-many":
+      need(1, "link-many <fichier.json | ->");
+      out(store().linkMany(jsonList(rest[0]) as { card: string; type: string; other: string }[]));
       return 0;
 
     case "mine":

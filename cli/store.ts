@@ -3,7 +3,7 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { page } from "./page";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
@@ -521,6 +521,58 @@ export interface CardChanges {
 export interface Identity {
   author: Author;
   tool: "cli" | "mcp";
+}
+
+/** A card to make, alone (create) or in a batch (createMany). */
+export interface NewCard {
+  title: string;
+  column?: string;
+  description?: string;
+  labels?: string[];
+  priority?: string | null;
+  due?: string | null;
+}
+
+/** The most cards or links one batch takes (TOD-164). */
+export const MAX_BATCH = 50;
+
+/** What a search keeps besides the text; names match by their start, case and accents ignored. */
+export interface SearchFilters {
+  archived?: boolean;
+  label?: string;
+  priority?: string;
+  column?: string;
+  claimedBy?: string;
+  /** Changed at or after this date or instant. */
+  since?: string;
+}
+
+/** A card a wait for a change gives, and what happened to it. */
+type Change = { card: Card; change: "created" | "updated" | "removed" | "commented" };
+
+/** The longest a wait for a change lasts, and how often the folder is looked at: Drive is not to be hammered. */
+export const MAX_WAIT_SECONDS = 3600;
+const WATCH_EVERY_MS = 5000;
+
+function batchSize(list: unknown[]) {
+  if (!list.length) throw new TodoomError("Liste vide");
+  if (list.length > MAX_BATCH) throw new TodoomError(`${list.length} éléments : ${MAX_BATCH} au plus par lot`);
+}
+
+/** Runs one item of a batch; a refusal says which, and that nothing was written. */
+function inBatch<T>(what: string, run: () => T): T {
+  try {
+    return run();
+  } catch (e) {
+    if (e instanceof TodoomError) throw new TodoomError(`${what} : ${e.message}. Rien n'a été écrit.`);
+    throw e;
+  }
+}
+
+function instant(value: string): number {
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) throw new TodoomError(`Date invalide : ${value} (AAAA-MM-JJ, ou une date ISO)`);
+  return at;
 }
 
 export function identity(tool: Identity["tool"], agent = process.env.TODOOM_AGENT): Identity {
@@ -1440,17 +1492,24 @@ export class Store {
   private saveWithLabels(board: Board, created: Label[], card: Card, previous?: Card): CardView {
     if (!created.length) return this.view(this.save(board, card, previous), board);
     checkCard({ ...card, updatedAt: nextUpdatedAt(previous?.updatedAt) });
+    const { board: written, labelId } = this.writeLabels(board, created);
+    return this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(labelId))] }, previous), written);
+  }
+
+  /** Puts the labels just made into board.json; `labelId` gives the id a card is to take for each. */
+  private writeLabels(board: Board, created: Label[]): { board: Board; labelId: (id: string) => string } {
+    if (!created.length) return { board, labelId: (id) => id };
     const written = this.writeBoard(board, (raw) => {
       const list = itemsOf(raw, "label");
       // Made meanwhile by someone else under the same name: theirs is kept, the card takes it.
       const add = created.filter((c) => !list.some((l) => normalize(l.name) === normalize(c.name)));
       return withItems(raw, "label", [...list, ...add]);
     });
-    const id = (l: string) => {
+    const labelId = (l: string) => {
       const made = created.find((c) => c.id === l);
       return made ? (written.labels.find((w) => normalize(w.name) === normalize(made.name))?.id ?? l) : l;
     };
-    return this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(id))] }, previous), written);
+    return { board: written, labelId };
   }
 
 
@@ -1605,31 +1664,56 @@ export class Store {
       });
   }
 
-  create(
-    boardName: string,
-    title: string,
-    opts: { column?: string; description?: string; labels?: string[]; priority?: string | null; due?: string | null; createLabels?: boolean } = {},
-  ): CardView {
+  create(boardName: string, title: string, opts: Omit<NewCard, "title"> & { createLabels?: boolean } = {}): CardView {
+    const board = this.boardForNewCards(boardName);
+    const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
+    // Read once: on Google Drive each read of the folder costs.
+    const card = this.newCard({ ...board, labels: [...board.labels, ...created] }, { ...opts, title }, this.cards(board));
+    return this.saveWithLabels(board, created, card);
+  }
+
+  /** Several cards at once, under one lock, all checked before any is written (TOD-164). */
+  createMany(boardName: string, wanted: NewCard[], opts: { createLabels?: boolean } = {}): CardView[] {
+    batchSize(wanted);
+    const board = this.boardForNewCards(boardName);
+    const created = opts.createLabels ? this.newLabels(board, wanted.flatMap((w) => w.labels ?? [])) : [];
+    const known = { ...board, labels: [...board.labels, ...created] };
+    const onBoard = this.cards(board);
+    const cards = wanted.map((w, i) =>
+      inBatch(`Carte ${i + 1}`, () => {
+        if (!w.title?.trim()) throw new TodoomError("Titre vide");
+        const card = this.newCard(known, w, onBoard);
+        checkCard(card);
+        onBoard.push(card);
+        return card;
+      }),
+    );
+    const { board: written, labelId } = this.writeLabels(board, created);
+    return cards.map((card) => this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(labelId))] }), written));
+  }
+
+  private boardForNewCards(boardName: string): Board {
     const found = this.board(boardName);
     if (found.archivedAt) throw new TodoomError(`Le tableau « ${found.name} » est dans la corbeille`);
-    const board = this.ensureKey(found);
-    const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
-    const column = opts.column ? this.column(board, opts.column) : board.columns[0];
+    return this.ensureKey(found);
+  }
+
+  /** A new card at the bottom of its column, numbered after those of `onBoard`; not written. */
+  private newCard(board: Board, wanted: NewCard, onBoard: Card[]): Card {
+    const column = wanted.column ? this.column(board, wanted.column) : board.columns[0];
     if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
     const at = new Date().toISOString();
-    // Read once: on Google Drive each read of the folder costs.
-    const onBoard = this.cards(board);
-    const card: Card = {
+    return {
       id: uid(),
       number: nextNumber(onBoard, board.archivedNumber),
       boardId: board.id,
       columnId: column.id,
       order: this.position(board, column.id, "bottom", undefined, onBoard),
-      title: title.trim(),
-      description: opts.description ?? "",
-      labels: this.labelIds({ ...board, labels: [...board.labels, ...created] }, opts.labels ?? []),
-      priority: this.priorityId(board, opts.priority),
-      due: opts.due ?? null,
+      title: wanted.title.trim(),
+      description: wanted.description ?? "",
+      labels: this.labelIds(board, wanted.labels ?? []),
+      priority: this.priorityId(board, wanted.priority),
+      due: wanted.due ?? null,
       checklist: [],
       links: [],
       branch: null,
@@ -1639,7 +1723,6 @@ export class Store {
       createdAt: at,
       updatedAt: at,
     };
-    return this.saveWithLabels(board, created, card);
   }
 
   update(cardId: string, changes: CardChanges): CardView {
@@ -1895,6 +1978,35 @@ export class Store {
     return this.detail(saved, a.board);
   }
 
+  /** Several links at once, under one lock: all checked, cycles included, before any is written (TOD-164). */
+  linkMany(wanted: { card: string; type: string; other: string }[]) {
+    batchSize(wanted);
+    const boards = this.boards();
+    const index = new Map(boards.flatMap((board) => this.cards(board).map((card) => [card.id, { card, board }] as const)));
+    const before = new Map<string, Card>();
+    const links = wanted.map((w, i) =>
+      inBatch(`Lien ${i + 1}`, () => {
+        const kind = linkType(w.type);
+        const [a, b] = [w.card, w.other].map((name) => {
+          const { card, board } = this.card(name, boards);
+          if (!before.has(card.id)) before.set(card.id, card);
+          // As the links before it in this batch left it.
+          return index.get(card.id) ?? { card, board };
+        });
+        if (a.card.id === b.card.id) throw new TodoomError("Une carte ne peut pas être liée à elle-même");
+        if (createsCycle(a.card.id, kind, b.card.id, dependsOnIn(index))) throw new TodoomError(`Lien refusé : ${refOf(a.board, a.card)} et ${refOf(b.board, b.card)} s'attendraient l'une l'autre`);
+        index.set(a.card.id, { board: a.board, card: withLink(a.card, kind, b.card.id) });
+        index.set(b.card.id, { board: b.board, card: withLink(b.card, inverseOf(kind), a.card.id) });
+        return { card: refOf(a.board, a.card) ?? a.card.id, type: kind, other: refOf(b.board, b.card) ?? b.card.id };
+      }),
+    );
+    for (const [id, previous] of before) {
+      const { card, board } = index.get(id)!;
+      this.save(board, card, previous);
+    }
+    return links;
+  }
+
   /** Removes the link between two cards, from both. */
   unlink(cardId: string, otherId: string) {
     const a = this.card(cardId);
@@ -1995,16 +2107,124 @@ export class Store {
     return { id: v.id, ref: v.ref, board: v.board, column: v.column, title: v.title, priority: v.priority, labels: v.labels, due: v.due, claimedBy: v.claimedBy ? claimLabel(v.claimedBy) : null, updatedAt: v.updatedAt };
   }
 
-  /** The cards of every board (not in the trash) whose title or description holds the text, each board in its order (TOD-70). */
-  search(text: string, opts: { archived?: boolean } = {}) {
+  /**
+   * The cards of every board (not in the trash) holding the text in their title,
+   * description, checklist or comments, and passing the filters; each board in
+   * its order (TOD-70, TOD-164). `foundIn` says where the text was first met.
+   */
+  search(text: string, opts: SearchFilters = {}) {
     const q = normalize(text);
-    if (!q) throw new TodoomError("Recherche vide");
+    const filtered = [opts.label, opts.priority, opts.column, opts.claimedBy, opts.since].some(Boolean);
+    if (!q && !filtered) throw new TodoomError("Recherche vide");
+    const since = opts.since ? instant(opts.since) : undefined;
+    const starts = (value: string | null | undefined, wanted: string) => !!value && normalize(value).startsWith(normalize(wanted));
+    const where = (card: Card, board: Board) => {
+      const has = (value: string) => normalize(value).includes(q);
+      if (has(card.title)) return "title";
+      if (has(card.description)) return "description";
+      if (card.checklist.some((i) => has(i.text))) return "checklist";
+      // Read last: one file per comment.
+      return this.comments(board, card.id, opts.archived && !card.archivedAt).some((c) => has(c.text)) ? "comment" : undefined;
+    };
     return this.boards().flatMap((board) =>
       (opts.archived ? this.archivedCards(board) : this.cards(board))
         .filter((c) => listed(c, { archived: opts.archived }) || (!opts.archived && listed(c, { waiting: true })))
-        .filter((c) => normalize(`${c.title}\n${c.description}`).includes(q))
-        .map((c) => this.summary(c, board)),
+        .flatMap((card) => {
+          const found = this.summary(card, board);
+          if (opts.label && !found.labels.some((l) => starts(l, opts.label!))) return [];
+          if (opts.priority && !starts(found.priority, opts.priority)) return [];
+          if (opts.column && !starts(found.column, opts.column)) return [];
+          if (opts.claimedBy && !(found.claimedBy && normalize(found.claimedBy).includes(normalize(opts.claimedBy)))) return [];
+          if (since !== undefined && !(Date.parse(card.updatedAt) >= since)) return [];
+          if (!q) return [found];
+          const foundIn = where(card, board);
+          return foundIn ? [{ ...found, foundIn }] : [];
+        }),
     );
+  }
+
+  /** The card and comment files of a board with their dates: cheap to take, and enough to know something moved. */
+  private fileStamps(board: Board): { cards: string; comments: Map<string, string> } {
+    const stamps = (dir: string) => {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir).sort().flatMap((name) => {
+        try {
+          const s = statSync(join(dir, name));
+          return [{ name, mtime: s.mtimeMs, size: s.size }];
+        } catch {
+          return []; // gone meanwhile
+        }
+      });
+    };
+    const text = (list: ReturnType<typeof stamps>) => list.map((f) => `${f.name}:${f.mtime}:${f.size}`).join("|");
+    const comments = new Map<string, string>();
+    const root = join(this.boardDir(board.id), "comments");
+    for (const id of existsSync(root) ? readdirSync(root) : []) {
+      if (isId(id)) comments.set(id, text(stamps(join(root, id))));
+    }
+    return { cards: text(stamps(join(this.boardDir(board.id), "cards"))), comments };
+  }
+
+  /**
+   * Waits until a card of the board is made, changed, removed or commented, at
+   * most `timeoutSeconds` (TOD-164). With `since` (the `at` of the last answer),
+   * what changed meanwhile is given at once. Read only: no lock is held.
+   */
+  async waitForChange(boardName: string, opts: { timeoutSeconds: number; since?: string; signal?: AbortSignal; everyMs?: number }) {
+    const board = this.board(boardName);
+    if (!(opts.timeoutSeconds >= 1 && opts.timeoutSeconds <= MAX_WAIT_SECONDS)) throw new TodoomError(`Délai : de 1 à ${MAX_WAIT_SECONDS} secondes`);
+    const since = opts.since ? instant(opts.since) : undefined;
+    const end = Date.now() + opts.timeoutSeconds * 1000;
+    let at = new Date().toISOString();
+    let stamps = this.fileStamps(board);
+    const read = () => new Map(this.cards(board).map((c) => [c.id, c]));
+    let cards = read();
+    const answer = (found: Change[]) => {
+      const now = this.boards(true).find((b) => b.id === board.id) ?? board;
+      return { at, timedOut: !found.length, changes: found.map((f) => ({ change: f.change, ...this.summary(f.card, now) })) };
+    };
+
+    if (since !== undefined) {
+      const missed = [...cards.values()].flatMap((card): Change[] => {
+        if (Date.parse(card.updatedAt) > since) return [{ card, change: Date.parse(card.createdAt) > since ? "created" : "updated" }];
+        const commented = this.comments(board, card.id).some((c) => Date.parse(c.editedAt ?? c.createdAt) > since);
+        return commented ? [{ card, change: "commented" }] : [];
+      });
+      if (missed.length) return answer(missed);
+    }
+
+    while (Date.now() < end && !opts.signal?.aborted) {
+      await new Promise<void>((done) => {
+        const stop = () => {
+          clearTimeout(timer);
+          done();
+        };
+        const timer = setTimeout(() => {
+          opts.signal?.removeEventListener("abort", stop);
+          done();
+        }, Math.min(opts.everyMs ?? WATCH_EVERY_MS, Math.max(0, end - Date.now())));
+        opts.signal?.addEventListener("abort", stop, { once: true });
+      });
+      at = new Date().toISOString();
+      const next = this.fileStamps(board);
+      const commented = [...next.comments].filter(([id, stamp]) => stamps.comments.get(id) !== stamp).map(([id]) => id);
+      if (next.cards === stamps.cards && !commented.length) continue;
+      stamps = next;
+      const fresh = read();
+      const found = [
+        ...[...fresh.values()].flatMap((card): Change[] => {
+          const old = cards.get(card.id);
+          if (!old) return [{ card, change: "created" }];
+          if (old.updatedAt !== card.updatedAt) return [{ card, change: "updated" }];
+          return commented.includes(card.id) ? [{ card, change: "commented" }] : [];
+        }),
+        ...[...cards.values()].filter((c) => !fresh.has(c.id)).map((card): Change => ({ card, change: "removed" })),
+      ];
+      cards = fresh;
+      // A file touched without anything changing (a sync) is not a change.
+      if (found.length) return answer(found);
+    }
+    return answer([]);
   }
 
   /**
@@ -2811,7 +3031,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "createMany", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "linkMany", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));
