@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Tableaux finis mieux visibles.** Un tableau où tout est terminé est maintenant estompé et marqué d'un ✓, quel que soit le thème.
+
 ## v0.30.0
 
 - **Tableaux finis grisés.** Dans la liste des tableaux, le nombre compte les cartes pas encore terminées, et un tableau où tout est terminé apparaît en gris, sans nombre. Le mode balayage ne s'y arrête plus.
