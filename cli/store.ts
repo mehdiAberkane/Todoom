@@ -2245,6 +2245,24 @@ export class Store {
     return { ...comment, ref: refOf(board, card) };
   }
 
+  /** Corrects a comment of this writer (same computer, same agent), kept dated and signed (TOD-165). */
+  editComment(cardId: string, commentId: string, text: string) {
+    if (!text.trim()) throw new TodoomError("Le commentaire est vide");
+    const { card, board } = this.card(cardId);
+    const comment = this.comments(board, card.id).find((c) => c.id === commentId.trim());
+    if (!comment) throw new TodoomError(`Commentaire « ${commentId} » introuvable sur ${refOf(board, card) ?? card.id}`);
+    const mine = comment.author.host === this.who.author.host && (comment.author.agent ?? null) === (this.who.author.agent ?? null);
+    if (!mine) {
+      const by = [comment.author.host, comment.author.agent].filter(Boolean).join(" / ");
+      throw new TodoomError(`Ce commentaire est signé ${by} : seul son auteur le modifie.`);
+    }
+    const next: CardComment = { ...comment, text: text.trim(), editedAt: new Date().toISOString() };
+    const problem = commentProblem(next);
+    if (problem) throw new TodoomError(refusal("Commentaire", problem));
+    writeAtomic(this.dir, join(this.dir, commentPath(next, board.id)), next);
+    return { ...next, ref: refOf(board, card) };
+  }
+
   /**
    * Deletes a comment (TOD-99): only one signed by this writer (same computer,
    * same agent), unless forced.
@@ -2787,7 +2805,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));

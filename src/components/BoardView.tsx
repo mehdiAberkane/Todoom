@@ -852,6 +852,8 @@ export function BoardView({
               history: mergedHistory(history[openCard.id]),
               onComment: (text) => actions.addComment(openCard, text),
               onDeleteComment: (c) => actions.deleteComment(c, board.id),
+              canEdit: actions.ownComment,
+              onEditComment: (c, text) => actions.editComment(c, board.id, text),
             }}
             claim={{ onTake: () => actions.claimCard(openCard), onRelease: () => actions.releaseCard(openCard) }}
             onRestore={openCard.archivedAt ? () => actions.restoreCard(board, openCard, allCards) : undefined}

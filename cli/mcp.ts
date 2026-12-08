@@ -886,6 +886,21 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   );
 
   server.registerTool(
+    "edit_comment",
+    {
+      title: "Edit a comment",
+      description: "Corrects a comment of a card, given by its id (see get_card). Only a comment signed by this writer (this computer and agent); it keeps its date and is marked as edited.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        comment: z.string().describe("Id of the comment"),
+        text: z.string().min(1).describe("The whole new text"),
+      },
+      annotations: writes,
+    },
+    ({ card, comment, text }) => run(() => store.editComment(card, comment, text)),
+  );
+
+  server.registerTool(
     "delete_comment",
     {
       title: "Delete a comment",

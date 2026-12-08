@@ -90,6 +90,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom release <carte> [--force]` | libère le ticket ; seul celui qui l'a pris peut le libérer, sauf `--force` |
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c $(todoom branch TOD-51 --save)` |
 | `todoom comment <carte> <texte>` | ajoute un commentaire daté, signé du nom du PC (et de l'agent avec `--as` ou `TODOOM_AGENT`) |
+| `todoom comment edit <carte> <id> <texte>` | corrige un commentaire signé du même PC et du même agent ; il garde sa date et dit quand il a été modifié |
 | `todoom comment delete <carte> <id> [--force]` | supprime un commentaire (son `id` est dans `todoom show`) ; seulement un commentaire signé du même PC et du même agent, sauf `--force` |
 | `todoom attachments <carte>` | pièces jointes : nom, type, taille, auteur et chemin du fichier sur ce PC |
 | `todoom attach <carte> <fichier> [--name <nom>]` | joint un fichier, comme l'application : 10 Mo au plus, copié sous un nom nettoyé dans le dossier de la carte |
@@ -133,7 +134,7 @@ dans `update_board` règle la couleur des cartes par priorité ; `update_board` 
 `onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `get_board_info` et `update_board_info` (une
 section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sheet_guide` donne le guide pour la remplir depuis le dépôt, et le prompt `fill_project_sheet` (`/mcp__todoom__fill_project_sheet <tableau>` dans Claude Code) demande de le faire. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
-`duplicate_card`, `delete_card` (carte archivée seulement), `delete_comment`, `list_attachments`, `attach_file` et
+`duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
 l'import, les instantanés et `update_settings` sont refusés (ils valent pour tout le dossier).

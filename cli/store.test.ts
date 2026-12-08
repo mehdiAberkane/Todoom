@@ -903,6 +903,18 @@ describe("card actions of the app, from the command (TOD-99)", () => {
     expect(store.deleteComment(card.id, theirs.id, { force: true }).comments).toEqual([]);
   });
 
+  it("corrects its own comment, keeping its date and saying when; not another's (TOD-165)", () => {
+    const card = store.create("Todoom", "Corrigée");
+    const mine = store.comment(card.id, "Brouilon");
+    const theirs = new Store(dir, { author: { host: "Autre-PC" }, tool: "cli" }).comment(card.id, "Le sien");
+    const edited = store.editComment(card.id, mine.id, "  Brouillon  ");
+    expect(edited).toMatchObject({ id: mine.id, text: "Brouillon", createdAt: mine.createdAt });
+    expect(edited.editedAt).toBeTruthy();
+    expect(store.comments(store.card(card.id).board, card.id).find((c) => c.id === mine.id)).toMatchObject({ text: "Brouillon", editedAt: edited.editedAt });
+    expect(() => store.editComment(card.id, theirs.id, "Non")).toThrow(/signé Autre-PC/);
+    expect(() => store.editComment(card.id, mine.id, " ")).toThrow(/vide/);
+  });
+
   it("attaches a file as the app does: cleaned name in the card's folder, type, size, author; lists and removes it", () => {
     const card = store.create("Todoom", "Avec fichier");
     const file = join(dir, "Capture d'écran (1).png");

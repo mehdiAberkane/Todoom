@@ -116,6 +116,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               tableau ; --save l'enregistre sur la carte.
                                               Ex. : git switch -c $(todoom branch SOL-42 --save)
   todoom comment <carte> <texte>              commentaire daté et signé (PC, TODOOM_AGENT)
+  todoom comment edit <carte> <id> <texte>    corrige un de ses commentaires
   todoom comment delete <carte> <id> [--force]
                                               supprime un de ses commentaires (--force : celui
                                               d'un autre)
@@ -632,6 +633,11 @@ export async function main(argv: string[]): Promise<number> {
       if (rest[0] === "delete") {
         if (rest.length !== 3) throw new TodoomError("Usage : todoom comment delete <carte> <id> [--force]");
         out(store().deleteComment(rest[1], rest[2], { force: o.force }));
+        return 0;
+      }
+      if (rest[0] === "edit") {
+        if (rest.length < 4) throw new TodoomError("Usage : todoom comment edit <carte> <id> <texte>");
+        out(store().editComment(rest[1], rest[2], text(rest.slice(3).join(" ")) ?? ""));
         return 0;
       }
       need(2, "comment <carte> <texte>");

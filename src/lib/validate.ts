@@ -182,6 +182,7 @@ const COMMENT: Check[] = [
   ["createdAt", isString],
   ["text", isString],
   ["author", AUTHOR],
+  ["editedAt", optional(isString)],
 ];
 
 const ATTACHMENT: Check[] = [

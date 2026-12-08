@@ -57,6 +57,20 @@ export function holds(e: UndoEntry, change: UndoEntry): boolean {
   return e.kind === "boardMove" && change.kind === "card" && change.after.boardId === e.after.boardId;
 }
 
+/**
+ * An action written outside the user's own (a number given, an undo, a redo)
+ * changed a thing: the latest group holding it now ends there, so that it can
+ * still be undone, or redone.
+ */
+export function follow(groups: UndoGroup[], change: UndoEntry): void {
+  if (!change.after) return;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (!groups[i].entries.some((e) => holds(e, change))) continue;
+    groups[i].entries = groups[i].entries.map((e) => (holds(e, change) ? ({ ...e, after: change.after } as UndoEntry) : e));
+    return;
+  }
+}
+
 /** The i18n key (its count, and what it names) saying what an action did, for the « Undo » banner. */
 export function describe(group: UndoGroup): { key: string; n: number; params?: Record<string, string> } {
   const moves = group.entries.filter((e): e is Extract<UndoEntry, { kind: "boardMove" }> => e.kind === "boardMove");
