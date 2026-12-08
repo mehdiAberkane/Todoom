@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.28.2
 
 - **Agents plus rapides et moins bavards.** Le serveur MCP ne relit plus les fichiers qui n'ont pas changé, et `list_cards`, `search_cards` et `activity` répondent par pages au lieu de tout envoyer d'un coup.
 - **Gros tableaux plus fluides.** La frappe dans la recherche, la sélection et la relecture après le changement d'un agent ne redessinent plus toutes les cartes. Maj + clic sélectionne toujours toute la plage.
