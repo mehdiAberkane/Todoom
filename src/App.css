@@ -1308,3 +1308,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .health-diff th:first-child {
   width: 110px;
 }
+
+/* Why a dropped card went lower (TOD-172): above the « Undo » banner. */
+.held-toast {
+  bottom: 76px;
+}

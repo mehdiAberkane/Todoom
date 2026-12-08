@@ -42,7 +42,7 @@ import { boardInfoProblem } from "../src/lib/validate";
 import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
-import { byOrder, COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../src/lib/sorting";
+import { byOrder, COLUMN_SORTS, columnSort, dropPlan, orderColumn, type ColumnSort } from "../src/lib/sorting";
 import { createsCycle, dependencyGraph, dependsOnIn } from "../src/lib/depGraph";
 import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, writerLabel, writersOf, type ActivityKind, type Period } from "../src/lib/activityFeed";
 import { agenda, dueCards, type DueCard } from "../src/lib/calendar";
@@ -247,6 +247,8 @@ function renameRetrying(from: string, to: string) {
   }
 }
 
+const heldNote = (ref: string, board: Board, on: Card) => `${ref} dépend de ${refOf(board, on) ?? on.id} : elle reste en dessous.`;
+
 /**
  * The cards column by column, each column in the order the app shows it (its
  * sort: priority…, or by hand): the first card of « À faire » is the one at the top
@@ -280,6 +282,8 @@ function refusal(what: string, problem: IssueReason): string {
 
 /** A card with names instead of ids, for people and agents. */
 export interface CardView {
+  /** Why the card is not where it was asked to go. */
+  note?: string;
   id: string;
   /** Short id such as SOL-42, or null while the app hasn't numbered the card yet. */
   ref: string | null;
@@ -1766,7 +1770,18 @@ export class Store {
     const next = { ...card, columnId: column.id, order: this.position(board, column.id, where, card.id) };
     // Moved by hand: a routine's next card that was still waiting comes now.
     if (card.wakeOn) next.wakeOn = null;
-    return this.view(this.save(board, next, card), board);
+    const view = this.view(this.save(board, next, card), board);
+    // Asked at the top of a column where it waits on a card: shown below it, and said.
+    return where === "top" ? this.withHeldNote(view, board, column) : view;
+  }
+
+  /** Adds why a card is not where it was asked: it stays below the cards it waits on (TOD-172). */
+  private withHeldNote(view: CardView, board: Board, column: Column): CardView {
+    const cards = this.cards(board).filter((c) => c.columnId === column.id && !c.archivedAt);
+    const card = cards.find((c) => c.id === view.id);
+    const on = card?.links.filter((l) => l.type === "dependsOn").map((l) => cards.find((c) => c.id === l.cardId)).filter((c): c is Card => !!c);
+    const { waits } = dropPlan(cards, [view.id, ...cards.filter((c) => c.id !== view.id).map((c) => c.id)], [view.id], column, board);
+    return waits && on?.length ? { ...view, note: heldNote(view.ref ?? view.id, board, cards.find((c) => c.id === waits.on)!) } : view;
   }
 
   /**
@@ -2449,16 +2464,18 @@ export class Store {
     const other = this.card(otherId);
     if (other.board.id !== board.id) throw new TodoomError("Les deux cartes ne sont pas sur le même tableau : déplace-la d'abord avec --board");
     if (other.card.id === card.id) throw new TodoomError("Une carte ne peut pas être placée par rapport à elle-même");
-    const column = other.card.columnId;
-    const list = this.cards(board)
-      .filter((c) => c.columnId === column && !c.archivedAt && c.id !== card.id)
-      .sort(byOrder);
-    const at = list.findIndex((c) => c.id === other.card.id);
-    const neighbour = list[where === "before" ? at - 1 : at + 1];
-    const order = neighbour ? (other.card.order + neighbour.order) / 2 : other.card.order + (where === "before" ? -1 : 1);
-    const next: Card = { ...card, columnId: column, order };
-    if (card.wakeOn) next.wakeOn = null;
-    return this.view(this.save(board, next, card), board);
+    const column = board.columns.find((c) => c.id === other.card.columnId);
+    const here = this.cards(board).filter((c) => c.columnId === other.card.columnId && !c.archivedAt && c.id !== card.id);
+    const moved: Card = { ...card, columnId: other.card.columnId, ...(card.wakeOn ? { wakeOn: null } : {}) };
+    const wanted = here.map((c) => c.id);
+    wanted.splice(wanted.indexOf(other.card.id) + (where === "after" ? 1 : 0), 0, card.id);
+    const plan = column ? dropPlan([...here, moved], wanted, [card.id], column, board) : { ids: wanted, waits: null };
+    const orderOf = new Map([...here, moved].map((c) => [c.id, c.order]));
+    const updates = new Map(reorder(plan.ids, card.id, (id) => orderOf.get(id)));
+    for (const c of here) if (updates.has(c.id)) this.save(board, { ...c, order: updates.get(c.id)! }, c);
+    const view = this.view(this.save(board, { ...moved, order: updates.get(card.id) ?? moved.order }, card), board);
+    const on = plan.waits && here.find((c) => c.id === plan.waits!.on);
+    return on ? { ...view, note: heldNote(view.ref ?? view.id, board, on) } : view;
   }
 
   /** Adds a comment, dated and signed (computer, agent, conversation), in a file of its own. */

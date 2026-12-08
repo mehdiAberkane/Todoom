@@ -1,6 +1,6 @@
 // A board as a report: Markdown (to paste or read) or CSV (for a spreadsheet).
 // Cards on the board only, column by column; archived ones are left out.
-import { byOrder } from "./sorting";
+import { orderColumn } from "./sorting";
 import type { BoardInfo } from "./boardInfo";
 import { sheetMarkdown } from "./sheetFields";
 import type { Board, Card } from "../types";
@@ -17,7 +17,7 @@ const checklistDone = (card: Card) => card.checklist.filter((i) => i.done).lengt
 /** Cards on the board, column by column, in their order. */
 function columnsWithCards(board: Board, cards: Card[]) {
   const live = cards.filter((c) => !c.archivedAt);
-  return board.columns.map((column) => ({ column, cards: live.filter((c) => c.columnId === column.id).sort(byOrder) }));
+  return board.columns.map((column) => ({ column, cards: orderColumn(live.filter((c) => c.columnId === column.id), column, board) }));
 }
 
 /** A heading per column, a line per card with what it carries; descriptions and checklists below when asked. */

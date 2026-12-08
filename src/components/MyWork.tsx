@@ -1,3 +1,4 @@
+import { orderColumn } from "../lib/sorting";
 import { useMemo, useState, type ReactNode } from "react";
 import { Spinner } from "./ui";
 import type { AppSettings, Board, Card, CardComment } from "../types";
@@ -35,7 +36,7 @@ export function myWork(boards: Board[], cards: Record<string, Card[]>, chosen: s
         .filter((c) => wanted.has(plain(c.name)))
         .map((c) => ({
           name: c.name,
-          cards: (cards[board.id] ?? []).filter((card) => card.columnId === c.id && !card.archivedAt).sort((a, b) => a.order - b.order),
+          cards: orderColumn((cards[board.id] ?? []).filter((card) => card.columnId === c.id && !card.archivedAt), c, board),
         }))
         .filter((c) => c.cards.length > 0),
     }))

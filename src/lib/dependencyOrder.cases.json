@@ -1,0 +1,501 @@
+[
+ {
+  "name": "a card above the one it waits on goes just below it",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "x",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "a",
+    "order": 2,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-03T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "y",
+    "order": 3,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-04T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "x",
+   "a",
+   "b",
+   "y"
+  ]
+ },
+ {
+  "name": "a chain stays together",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "c",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "b"
+     }
+    ]
+   },
+   {
+    "id": "b",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "x",
+    "order": 2,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-03T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "a",
+    "order": 3,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-04T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "x",
+   "a",
+   "b",
+   "c"
+  ]
+ },
+ {
+  "name": "below all the cards it waits on",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "c",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     },
+     {
+      "type": "dependsOn",
+      "cardId": "b"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "x",
+    "order": 2,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-03T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "b",
+    "order": 3,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-04T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "a",
+   "x",
+   "b",
+   "c"
+  ]
+ },
+ {
+  "name": "already below: nothing moves",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "a",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "x",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   },
+   {
+    "id": "b",
+    "order": 2,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-03T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   }
+  ],
+  "expected": [
+   "a",
+   "x",
+   "b"
+  ]
+ },
+ {
+  "name": "before the column's sort",
+  "column": {
+   "name": "À faire",
+   "sort": "priority"
+  },
+  "board": {
+   "priorities": [
+    {
+     "id": "p1"
+    },
+    {
+     "id": "p3"
+    }
+   ]
+  },
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": "p1",
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": "p3",
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "name": "a circle is ignored",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "a",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "b"
+     }
+    ]
+   },
+   {
+    "id": "b",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "x",
+    "order": 2,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-03T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "a",
+   "b",
+   "x"
+  ]
+ },
+ {
+  "name": "a done column is left alone",
+  "column": {
+   "name": "Terminé",
+   "sort": "manual"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "b",
+   "a"
+  ]
+ },
+ {
+  "name": "to review, on a board where it no longer blocks",
+  "column": {
+   "name": "A verifier"
+  },
+  "board": {
+   "dependencyDoneAt": "review"
+  },
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "b",
+   "a"
+  ]
+ },
+ {
+  "name": "to review, on a board where it still blocks",
+  "column": {
+   "name": "A verifier"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": []
+   }
+  ],
+  "expected": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "name": "an archived card or a link to another column holds nothing",
+  "column": {
+   "name": "À faire"
+  },
+  "board": {},
+  "cards": [
+   {
+    "id": "b",
+    "order": 0,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": null,
+    "links": [
+     {
+      "type": "dependsOn",
+      "cardId": "a"
+     },
+     {
+      "type": "dependsOn",
+      "cardId": "elsewhere"
+     }
+    ]
+   },
+   {
+    "id": "a",
+    "order": 1,
+    "priority": null,
+    "due": null,
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "archivedAt": "2026-01-01T00:00:00.000Z",
+    "links": []
+   }
+  ],
+  "expected": [
+   "b",
+   "a"
+  ]
+ }
+]
