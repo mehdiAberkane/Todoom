@@ -3,7 +3,7 @@ import type { Board, Card, CardComment } from "../types";
 import { searchCards } from "../lib/search";
 import { refOf } from "../lib/shortid";
 import { SHORTCUTS } from "../lib/keys";
-import { getLang, t } from "../lib/i18n";
+import { t } from "../lib/i18n";
 import { Modal } from "./ui";
 
 export interface Command {
@@ -98,9 +98,8 @@ export function CommandPalette({
   );
 }
 
-/** Key names as written on an English keyboard when the interface is in English. */
-const keyNames = (keys: string) =>
-  getLang() === "en" ? keys.replace("Maj", "Shift").replace("Entrée", "Enter").replace("Échap", "Esc").replace(/clic/g, "click") : keys;
+/** Key names as written on the keyboard of the interface's language. */
+const keyNames = (keys: string) => keys.replace(/\{(shift|enter|esc|click)\}/g, (_, key: "shift" | "enter" | "esc" | "click") => t(`key.${key}`));
 
 /** ?: every keyboard shortcut. */
 export function ShortcutsHelp({ onClose }: { onClose: () => void }) {

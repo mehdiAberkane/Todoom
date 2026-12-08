@@ -1213,3 +1213,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .md-real-host {
   color: var(--muted);
 }
+
+/* A window takes the focus when it opens: no ring around it (TOD-160). */
+.modal:focus {
+  outline: none;
+}

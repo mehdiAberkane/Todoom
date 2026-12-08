@@ -10,7 +10,8 @@ import { Modal } from "./ui";
 import { Markdown } from "./Markdown";
 import { TrashModal } from "./TrashModal";
 import type { UpdateState } from "../lib/updater";
-import { t, tn } from "../lib/i18n";
+import { formatSize } from "../lib/attachments";
+import { locale, t, tn } from "../lib/i18n";
 import type { IssueReason } from "../lib/validate";
 import { backend } from "../lib/backend";
 
@@ -18,8 +19,8 @@ import { backend } from "../lib/backend";
 export const issueText = (reason: IssueReason) =>
   t(`issue.${reason.code}`, {
     field: reason.field ?? "",
-    max: reason.max?.toLocaleString() ?? "",
-    size: reason.size === undefined ? "" : `${(reason.size / 1024 / 1024).toFixed(1)} Mo`,
+    max: reason.max?.toLocaleString(locale()) ?? "",
+    size: reason.size === undefined ? "" : formatSize(reason.size),
   });
 
 interface Props {

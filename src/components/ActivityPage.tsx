@@ -17,7 +17,7 @@ import {
 import { claimLabel } from "../lib/claim";
 import { refOf } from "../lib/shortid";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
-import { t, tn } from "../lib/i18n";
+import { locale, t, tn } from "../lib/i18n";
 import { describeEvent } from "./ActivitySection";
 
 interface Props {
@@ -29,7 +29,7 @@ interface Props {
 }
 
 const PERIOD_KEY = "todoom-activity-period";
-const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const time = (at: string) => new Date(at).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 
 /**
  * « Activité » (TOD-72): what every computer, agent and conversation did, all boards

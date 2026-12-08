@@ -39,19 +39,19 @@ export function nextCard(columns: string[][], current: string | null, key: "Arro
   return current;
 }
 
-/** The shortcuts, as listed in the help (key, description key). */
+/** The shortcuts, as listed in the help (key, description key). {shift}… are key names, translated there. */
 export const SHORTCUTS: [string, string][] = [
   ["Ctrl + K", "keys.palette"],
-  ["Ctrl + Maj + F", "keys.searchAll"],
+  ["Ctrl + {shift} + F", "keys.searchAll"],
   ["/", "keys.search"],
   ["N", "keys.newCard"],
   ["← ↑ → ↓", "keys.arrows"],
-  ["E, Entrée", "keys.edit"],
+  ["E, {enter}", "keys.edit"],
   ["A", "keys.archive"],
   ["Ctrl + Z", "keys.undo"],
   ["Ctrl + Alt + N", "keys.capture"],
-  ["Ctrl + clic, Maj + clic", "keys.select"],
-  ["Ctrl + Entrée", "keys.save"],
-  ["Échap", "keys.escape"],
+  ["Ctrl + {click}, {shift} + {click}", "keys.select"],
+  ["Ctrl + {enter}", "keys.save"],
+  ["{esc}", "keys.escape"],
   ["?", "keys.help"],
 ];

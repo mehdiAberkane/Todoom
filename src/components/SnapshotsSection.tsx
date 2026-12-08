@@ -3,6 +3,7 @@ import { DEFAULT_KEEP, parseName, type SnapshotInfo } from "../lib/snapshots";
 import { prune, restoreSnapshot, takeSnapshot } from "../lib/snapshotter";
 import { backend } from "../lib/backend";
 import { formatDue } from "../lib/utils";
+import { formatSize } from "../lib/attachments";
 import { t } from "../lib/i18n";
 import { DangerButton } from "./ui";
 
@@ -95,7 +96,7 @@ export function SnapshotsSection({
                   {time ? ` ${time}` : ""}
                 </span>
                 <span className="muted">{t(`snapshots.kind.${kind}`)}</span>
-                <span className="muted snapshot-size">{Math.max(1, Math.round(s.size / 1024))} Ko</span>
+                <span className="muted snapshot-size">{formatSize(Math.max(1024, s.size))}</span>
                 <DangerButton className="small" onConfirm={() => restore(s.name)} confirmLabel={t("snapshots.restoreQ")} title={t("snapshots.restoreTitle")}>
                   {t("snapshots.restore")}
                 </DangerButton>

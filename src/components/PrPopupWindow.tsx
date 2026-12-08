@@ -86,7 +86,16 @@ export function PrPopupWindow({ demo }: { demo?: PrNotice[] }) {
             </button>
           </div>
         ) : (
-          <div key={n.id} className={`pr-notice pr-${n.kind}`} role="button" tabIndex={0} onClick={() => open(n)} title={t("prPopup.open")}>
+          <div key={n.id} className={`pr-notice pr-${n.kind}`} role="button" tabIndex={0}
+            onClick={() => open(n)}
+            onKeyDown={(e) => {
+              // The notice itself, not its buttons: they answer to their own keys.
+              if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+              e.preventDefault();
+              open(n);
+            }}
+            title={t("prPopup.open")}
+          >
             <div className="pr-notice-head">
               <span className="pr-kind">{n.kind.startsWith("release") ? "🏷" : "⑂"} {t(`prPopup.${n.kind}`)}</span>
               <span className="pr-repo">{n.repo}</span>

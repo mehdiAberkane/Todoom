@@ -1,3 +1,4 @@
+import { setLang } from "./i18n";
 import { describe, expect, it } from "vitest";
 import { attachmentFilePath, attachmentMetaPath, formatSize, isImage, storedName } from "./attachments";
 import { attachmentProblem } from "./validate";
@@ -20,7 +21,8 @@ describe("attached files", () => {
   it("are shown as images only for the usual image types, sizes in o / ko / Mo", () => {
     expect(isImage({ type: "image/png" })).toBe(true);
     expect(isImage({ type: "image/svg+xml" })).toBe(false);
-    expect([formatSize(900), formatSize(2048), formatSize(3 * 1024 * 1024)]).toEqual(["900 o", "2 ko", "3.0 Mo"]);
+    setLang("fr");
+    expect([formatSize(900), formatSize(2048), formatSize(3 * 1024 * 1024)]).toEqual(["900 o", "2 ko", "3,0 Mo"]);
   });
 
   it("have their description checked when read", () => {
