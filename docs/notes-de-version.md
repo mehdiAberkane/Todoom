@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.30.1
 
 - **Revenir au tableau.** Métriques, Mon travail, Calendrier, Activité et les vues enregistrées ont un bouton « ← » au nom du tableau, et Échap y ramène aussi.
 - **Tableaux finis mieux visibles.** Un tableau où tout est terminé est maintenant estompé et marqué d'un ✓, quel que soit le thème.
