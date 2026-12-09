@@ -136,7 +136,10 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         e.preventDefault();
         setShowPalette((open) => !open);
       } else if (!mod && !e.altKey && !isTyping(e.target) && !modalOpen()) {
-        if (e.key === "?") {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          // Back from a page shown in place of the board (TOD-175).
+          setPage(null);
+        } else if (e.key === "?") {
           e.preventDefault();
           setShowHelp(true);
         } else if (e.key === "/") {
@@ -459,6 +462,13 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
         onInstallUpdate={updater.install}
       />
       <main className="main">
+        {page && page !== "settings" && (
+          <div className="page-back-bar">
+            <button className="btn-ghost small" onClick={() => setPage(null)} title={t("page.backTitle")}>
+              {board ? t("page.backTo", { board: board.name }) : t("settings.back")}
+            </button>
+          </div>
+        )}
         {shownView ? (
           <ViewPage
             view={shownView}

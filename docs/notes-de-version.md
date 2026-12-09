@@ -7,6 +7,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Revenir au tableau.** Métriques, Mon travail, Calendrier, Activité et les vues enregistrées ont un bouton « ← » au nom du tableau, et Échap y ramène aussi.
 - **Tableaux finis mieux visibles.** Un tableau où tout est terminé est maintenant estompé et marqué d'un ✓, quel que soit le thème.
 
 ## v0.30.0
