@@ -417,7 +417,7 @@ function BoardLink({ board, active, count, onSelect }: { board: Board; active: b
       onClick={onSelect}
     >
       <span className="board-link-name">{board.name}</span>
-      {count > 0 && <span className="count">{count}</span>}
+      {count > 0 ? <span className="count">{count}</span> : <span className="done-mark" aria-hidden="true">✓</span>}
     </button>
   );
 }
