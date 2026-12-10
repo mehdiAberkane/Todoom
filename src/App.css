@@ -308,7 +308,10 @@ textarea { resize: vertical; }
 
 /* Board */
 .board { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.board-head { padding: 16px 22px 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); }
+/* Above the columns, so its menus (Export, saved views…) open over them: with a background image, the header
+   and the columns each blur what is behind them, which shuts the menus' z-index inside the header. Above the
+   lanes' sticky column titles (z-index 2) too; still under the bulk bar, toasts and modals. */
+.board-head { position: relative; z-index: 3; padding: 16px 22px 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); }
 .board-title-row { display: flex; align-items: baseline; gap: 14px; }
 .board-title { font-size: 22px; font-weight: 800; font-family: var(--font-heading); }
 .board-stats { color: var(--muted); font-size: 13px; }
