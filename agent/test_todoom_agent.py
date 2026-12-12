@@ -588,6 +588,71 @@ class StuckCommandTest(unittest.TestCase):
             self.assertIsNone(agent.push_github("feature/x", "X"))
 
 
+class AttemptTest(unittest.TestCase):
+    """What a report says of this attempt and of the earlier ones, with a real repository (TOD-186)."""
+
+    git = SandboxTest.git
+    cols = SandboxTest.cols
+
+    def setUp(self):
+        SandboxTest.setUp(self)
+
+    def attempt(self, claude, push=None):
+        """Works the card with `claude` run in place of Claude; returns its column and its last report."""
+        agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
+
+        def run_claude(card, branch):
+            claude()
+            return True, "fait"
+
+        with mock.patch.object(agent, "SANDBOX", []), mock.patch.object(agent, "update_base"), \
+             mock.patch.object(agent, "run_claude", side_effect=run_claude), \
+             mock.patch.object(agent, "suggest_branch", return_value="feature/x"), \
+             mock.patch.object(agent, "branch_exists", return_value=False), \
+             mock.patch.object(agent, "push_branch", side_effect=push, return_value=None) as pushed:
+            agent.process(self.card, agent.read_json(self.card), self.cols)
+        self.pushed = pushed.called
+        card = agent.read_json(self.card)
+        return card["columnId"], max(agent.comments_of(card), key=lambda c: c["createdAt"])["text"]
+
+    def commit(self, name):
+        return lambda: self.git("commit", "-q", "--allow-empty", "-m", name)
+
+    def test_a_resumed_branch_without_a_new_commit_is_never_a_plain_success(self):
+        stopped = agent.subprocess.CalledProcessError(1, "git", stderr="réseau coupé")
+        column, report = self.attempt(self.commit("premier"), push=stopped)
+        self.assertEqual(column, "c4")
+        agent.time.sleep(0.01)
+
+        column, report = self.attempt(lambda: None)
+        self.assertEqual((column, self.pushed), ("c3", True))
+        self.assertTrue(report.startswith("--- Agent (OK, AUCUN NOUVEAU COMMIT,"), report)
+        self.assertIn("Commits : aucun pendant cet essai", report)
+        self.assertRegex(report, r"Commits d'un essai précédent : \w+ premier")
+        agent.time.sleep(0.01)
+
+        column, report = self.attempt(self.commit("second"))
+        self.assertRegex(report, r"^--- Agent \(OK, \d")
+        self.assertRegex(report, r"Commits : \w+ second\nCommits d'un essai précédent : \w+ premier\n")
+
+    def test_a_first_attempt_without_a_commit_fails(self):
+        column, report = self.attempt(lambda: None)
+        self.assertEqual((column, self.pushed), ("c4", False))
+        self.assertIn("Commits : aucun\n", report)
+
+    def test_new_files_left_out_of_git_are_told_but_not_those_there_before(self):
+        (self.repo / "à moi.txt").write_text("x")
+
+        def claude():
+            self.commit("fait")()
+            (self.repo / "oublié.txt").write_text("x")
+
+        column, report = self.attempt(claude)
+        self.assertEqual(column, "c3")
+        self.assertIn("laissés dans le dépôt : oublié.txt\n", report)
+        self.assertNotIn("à moi.txt", report)
+
+
 class VerdictTest(unittest.TestCase):
     def test_success_needs_commits_and_a_clean_tree(self):
         self.assertEqual(agent.verdict(True, "fait", "abc1234 Ajoute l'export", ""), (True, "fait"))

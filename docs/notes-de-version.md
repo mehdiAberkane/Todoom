@@ -11,7 +11,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Textes trop longs.** Un titre de plus de 500 caractères s'enregistrait, puis la carte disparaissait au démarrage suivant. La carte reste maintenant ouverte, avec la longueur à ne pas dépasser, et rien n'est perdu.
 - **Changer de dossier de données.** Les modifications qui attendent d'être enregistrées ne sont plus perdues : Todoom réessaie de les écrire, demande avant d'y renoncer, et « Annuler » les garde.
 - **Commande et serveur MCP.** Restaurer une carte archivée refuse un sous-dossier remplacé par un lien, au lieu de déplacer dans Todoom les fichiers vers lesquels il mène.
-- **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés. Une commande git ou gh qui ne répond pas est arrêtée, la carte passe en « Echec » avec la raison, et l'agent continue.
+- **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés. Une commande git ou gh qui ne répond pas est arrêtée, la carte passe en « Echec » avec la raison, et l'agent continue. Son compte rendu distingue les commits de cet essai de ceux des essais précédents, et nomme les nouveaux fichiers oubliés hors de git.
 
 ## v0.30.2
 
