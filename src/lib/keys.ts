@@ -8,7 +8,7 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 /** A window is open (card editor, search…): board shortcuts wait. */
-export const modalOpen = () => !!document.querySelector(".modal");
+export const modalOpen = () => !!document.querySelector(".modal, .setup");
 
 /** The card that has the keyboard focus, if any. */
 export function focusedCardId(): string | null {

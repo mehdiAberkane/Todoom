@@ -5,6 +5,7 @@ import { nextUpdatedAt, now, reorder, uid } from "./utils";
 import { boardInfoProblem, boardProblem, cardProblem, commentProblem, type IssueReason } from "./validate";
 import { issueText } from "./doctor";
 import { clipTitle, fitTitle } from "./newCard";
+import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, isDoneName, withLink, withoutLink } from "./links";
@@ -218,8 +219,16 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
+  /** Set while the data folder is being changed, and once this one is left: nothing is written any more (TOD-180). */
+  const held = useRef(false);
+  /** Resolves once no write is in progress. */
+  const idle = useCallback(async () => {
+    while (flushing.current) await new Promise((r) => setTimeout(r, 20));
+  }, []);
+
   /** Writes the queued changes in order; failed ones stay queued and are retried later. */
   const flush = useCallback(async (): Promise<void> => {
+    if (held.current) return;
     if (flushing.current) {
       flushAgain.current = true;
       return;
@@ -230,6 +239,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const failed: WriteFailure[] = [];
     try {
       for (const [path, op] of [...queue.current]) {
+        if (held.current) break;
         if (waits(op, queue.current)) continue;
         try {
           writing.current = op;
@@ -249,6 +259,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     }
     setUnsaved([...queue.current.keys()]);
     setFailures(failed);
+    if (held.current) return;
     if (flushAgain.current) {
       flushAgain.current = false;
       return flush();
@@ -296,12 +307,37 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   }, [status, pending, data.cards, enqueue]);
 
   /** Retries now, skipping the wait; resolves once the attempt is over. */
-  const retryNow = useCallback(() => {
+  const retryNow = useCallback(async () => {
     attempt.current = 0;
-    return flush();
-  }, [flush]);
+    await flush();
+    await idle();
+  }, [flush, idle]);
 
-  useEffect(() => () => clearTimeout(retryTimer.current), []);
+  useEffect(() => {
+    held.current = false;
+    return () => {
+      held.current = true;
+      clearTimeout(retryTimer.current);
+    };
+  }, []);
+
+  /** This folder's queue, for the screen that changes the folder. */
+  const waiting = useMemo<Waiting>(
+    () => ({
+      count: () => queue.current.size,
+      retry: retryNow,
+      hold: () => {
+        held.current = true;
+        clearTimeout(retryTimer.current);
+        return idle();
+      },
+      release: () => {
+        held.current = false;
+        void flush();
+      },
+    }),
+    [retryNow, idle, flush],
+  );
 
   useEffect(() => {
     let timer: number | undefined;
@@ -994,7 +1030,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {
