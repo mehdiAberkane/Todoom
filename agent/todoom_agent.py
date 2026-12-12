@@ -180,7 +180,7 @@ MAX_DATA_FILE_BYTES = 5 * 1024 * 1024
 
 
 class LinkRefused(OSError):
-    """A path of the data folder that goes through a link: it could lead out of the folder."""
+    """A path of the data folder that leads out of it, or goes through a link that could."""
 
 
 def is_link(path):
@@ -198,24 +198,26 @@ def is_link(path):
     return getattr(st, "st_reparse_tag", 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
 
 
-def data_root():
+def data_root(board_dir):
     """The Todoom folder (above boards/<id>), else the board's own folder."""
-    return BOARD_DIR.parent.parent if BOARD_DIR.parent.name == "boards" else BOARD_DIR
+    return board_dir.parent.parent if board_dir.parent.name == "boards" else board_dir
 
 
-def refuse_links(path):
+def refuse_links(path, board_dir=None):
     """No path of the data folder is read or written through a link, as in the app and the command (TOD-85).
 
-    The folder itself is the user's choice, and may be one. Paths outside it
-    (config.json, the repository) are not concerned.
+    The folder itself is the user's choice, and may be one. A path outside it is
+    refused too (TOD-182): an id from a synced file led there. The agent's own
+    config.json, which is elsewhere, is read with load_json.
     """
-    if BOARD_DIR is None:
+    board_dir = board_dir or BOARD_DIR
+    if board_dir is None:
         return
-    root = Path(os.path.abspath(data_root()))
+    root = Path(os.path.abspath(data_root(board_dir)))
     try:
         rel = Path(os.path.abspath(path)).relative_to(root)
     except ValueError:
-        return
+        raise LinkRefused(f"{path} est hors du dossier Todoom : refusé.") from None
     at = root
     for part in rel.parts:
         at = at / part
@@ -231,8 +233,13 @@ def make_dir(path):
     path.mkdir(parents=True, exist_ok=True)
 
 
-def read_json(path):
-    refuse_links(path)
+def read_json(path, board_dir=None):
+    """A file of the data folder: of the board being handled, or of `board_dir`."""
+    refuse_links(path, board_dir)
+    return load_json(path)
+
+
+def load_json(path):
     if os.path.getsize(path) > MAX_DATA_FILE_BYTES:
         raise OSError(f"{path} : plus de 5 Mo, ignoré")
     try:
@@ -257,6 +264,28 @@ def write_json(path, data):
     with open(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
+
+
+def read_card(path):
+    """The card of a file of cards/, or None when it can't be read or isn't one of this board.
+
+    Its id is joined into paths (comments, history): it must have the app's form
+    and be the file's name. Every loop over the cards reads them here (TOD-182).
+    """
+    try:
+        card = read_json(path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (isinstance(card, dict) and isinstance(card.get("id"), str) and ID_RE.fullmatch(card["id"])
+            and card["id"] == path.stem and card.get("boardId", BOARD_DIR.name) == BOARD_DIR.name):
+        return card
+    if path.name not in read_card.bad_logged:
+        log.warning("%s ignoré : son id n'est pas le nom du fichier, ou il est d'un autre tableau", path.name)
+        read_card.bad_logged.add(path.name)
+    return None
+
+
+read_card.bad_logged = set()
 
 
 def uid():
@@ -438,10 +467,14 @@ def settle_conflicts():
         if not versions or (main.exists() and not any(path == main for _, path, _ in versions)):
             continue  # nothing usable, or a main file that can't be read: never written over
         _, best, card = max(versions, key=lambda v: v[0])
+        away = BOARD_DIR / "conflicts"
+        try:
+            make_dir(away)
+        except OSError as e:
+            log.warning("copies de conflit laissées en place : %s", e)
+            return
         if best != main:
             write_json(main, card)
-        away = BOARD_DIR / "conflicts"
-        away.mkdir(exist_ok=True)
         for _, path, _ in versions:
             if path != main:
                 path.replace(away / f"{path.stem} {time.time_ns()}.json")
@@ -460,9 +493,8 @@ def mark_merged():
     merged on GitLab shows as merged in Todoom without anyone touching the card.
     """
     for path in (BOARD_DIR / "cards").glob("*.json"):
-        try:
-            card = read_json(path)
-        except (OSError, json.JSONDecodeError):
+        card = read_card(path)
+        if card is None:
             continue
         mr, branch = card.get("mergeRequest"), card.get("branch")
         if not (isinstance(mr, dict) and mr.get("state") == "open" and safe_branch(branch)):
@@ -481,11 +513,8 @@ def bottom_of(folder, column_id, but):
     """The order that puts a card at the bottom of a column, as the app gives it."""
     orders = []
     for path in folder.glob("*.json"):
-        try:
-            c = read_json(path)
-        except (OSError, json.JSONDecodeError):
-            continue
-        if (isinstance(c, dict) and c.get("columnId") == column_id and c.get("id") != but
+        c = read_card(path)
+        if (c is not None and c.get("columnId") == column_id and c["id"] != but
                 and not c.get("archivedAt") and isinstance(c.get("order"), (int, float))):
             orders.append(c["order"])
     return max(orders) + 1 if orders else 0
@@ -890,12 +919,8 @@ def still_to_take(card_path, cols):
     takes up to TICKET_TIMEOUT): it may have been changed, taken, moved or
     archived meanwhile, and writing the old copy would undo that.
     """
-    try:
-        card = read_json(card_path)
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not (isinstance(card, dict) and isinstance(card.get("id"), str) and card["id"] == card_path.stem
-            and isinstance(card.get("title"), str)):
+    card = read_card(card_path)
+    if card is None or not isinstance(card.get("title"), str):
         return None
     if card.get("columnId") != cols.get(COL_TRIGGER) or card.get("archivedAt") or asleep(card) or held_by_other(card):
         return None
@@ -1001,11 +1026,8 @@ def recover(cols):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     for path in (BOARD_DIR / "cards").glob("*.json"):
-        try:
-            card = read_json(path)
-        except (OSError, json.JSONDecodeError):
-            continue
-        if not (isinstance(card, dict) and card.get("id") == path.stem and card.get("columnId") == cols[COL_LOCK]):
+        card = read_card(path)
+        if card is None or card.get("columnId") != cols[COL_LOCK]:
             continue
         if card.get("claimedBy") and not held_by_other(card) and not card.get("archivedAt"):
             give_back(path, cols, "L'agent s'est arrêté pendant ce ticket. Sa branche peut contenir un travail partiel.")
@@ -1139,16 +1161,8 @@ def tick(dry_run=False, only=None):
     pending = []
     column_cards = []
     for path in (BOARD_DIR / "cards").glob("*.json"):
-        try:
-            card = read_json(path)
-        except (OSError, json.JSONDecodeError):
-            continue
-        # The id is joined into paths (comments, history): it must be one, and the file's name.
-        if not (isinstance(card, dict) and isinstance(card.get("id"), str)
-                and ID_RE.fullmatch(card["id"]) and card["id"] == path.stem):
-            if path.name not in tick.bad_logged:
-                log.warning("%s ignoré : son id n'est pas le nom du fichier", path.name)
-                tick.bad_logged.add(path.name)
+        card = read_card(path)
+        if card is None:
             continue
         # Archived cards keep their column in Todoom but are off the board, as a routine's next card still waiting.
         if card.get("columnId") == cols[COL_TRIGGER] and not card.get("archivedAt") and not asleep(card):
@@ -1179,7 +1193,6 @@ def tick(dry_run=False, only=None):
 
 tick.trash_logged = set()
 tick.held_logged = set()
-tick.bad_logged = set()
 tick.recovered = set()
 
 
@@ -1230,7 +1243,7 @@ def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
     global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, USER_SETTINGS, TARGETS, MAX_ATTEMPTS
     try:
-        cfg = read_json(CONFIG_PATH)
+        cfg = load_json(CONFIG_PATH)
     except FileNotFoundError:
         sys.exit(f"{CONFIG_PATH} introuvable : copiez config.example.json et remplissez-le.")
     POLL_SECONDS = cfg.get("poll_seconds", POLL_SECONDS)
@@ -1260,7 +1273,7 @@ def card_target(ref):
         sys.exit("--card attend un identifiant de carte, par exemple TOD-12.")
     for t in TARGETS:
         try:
-            key = read_json(t["board_dir"] / "board.json").get("key")
+            key = read_json(t["board_dir"] / "board.json", t["board_dir"]).get("key")
         except (OSError, json.JSONDecodeError):
             continue
         if isinstance(key, str) and key.upper() == found[1].upper():
