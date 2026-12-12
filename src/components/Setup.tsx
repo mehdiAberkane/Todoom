@@ -1,11 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { backend } from "../lib/backend";
-import { t } from "../lib/i18n";
+import { switchFolder, type Waiting } from "../lib/folderSwitch";
+import { t, tn } from "../lib/i18n";
 
-export function Setup({ current, onDone, onCancel }: { current: string | null; onDone: (dir: string) => void; onCancel?: () => void }) {
+interface Props {
+  current: string | null;
+  /** The changes the folder in use still has to write. */
+  waiting: RefObject<Waiting | null>;
+  onDone: (dir: string) => void;
+  onCancel?: () => void;
+}
+
+export function Setup({ current, waiting, onDone, onCancel }: Props) {
   const [path, setPath] = useState(current ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Changes the switch would lose: said, and asked about, before it is done. */
+  const [left, setLeft] = useState(0);
 
   useEffect(() => {
     if (!current) backend.suggestDataDir().then((s) => s && setPath((p) => p || s));
@@ -16,14 +27,16 @@ export function Setup({ current, onDone, onCancel }: { current: string | null; o
     if (picked) setPath(picked);
   };
 
-  const submit = async () => {
+  const submit = async (lose = false) => {
     const p = path.trim();
     if (!p) return;
     setBusy(true);
     setError(null);
     try {
-      await backend.setDataDir(p);
-      onDone(p);
+      // The same folder again loses nothing: its changes go on waiting.
+      const held = await switchFolder(p === current ? null : waiting.current, lose, () => backend.setDataDir(p));
+      setLeft(held);
+      if (!held) onDone(p);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -50,13 +63,21 @@ export function Setup({ current, onDone, onCancel }: { current: string | null; o
           {t("setup.hint")} <code>{t("setup.macPath")}</code>.
         </p>
         {error && <div className="error-box">{error}</div>}
+        {left > 0 && (
+          <div className="error-box" role="alert">
+            {tn("setup.unsaved", left)}{" "}
+            <button className="link" disabled={busy} onClick={() => submit(true)}>
+              {t("setup.lose")}
+            </button>
+          </div>
+        )}
         <div className="setup-actions">
           {onCancel && (
             <button className="btn-ghost" onClick={onCancel}>
               {t("common.cancel")}
             </button>
           )}
-          <button className="btn-primary big" disabled={busy || !path.trim()} onClick={submit}>
+          <button className="btn-primary big" disabled={busy || !path.trim()} onClick={() => submit()}>
             {busy ? "…" : t("setup.go")}
           </button>
         </div>

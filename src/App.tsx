@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Card } from "./types";
 import "./App.css";
 import "./themes.css";
@@ -52,6 +52,7 @@ import { MyWork, myWork, myWorkColumns } from "./components/MyWork";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { CommandPalette, ShortcutsHelp, type Command } from "./components/CommandPalette";
 import { isTyping, modalOpen } from "./lib/keys";
+import type { Waiting } from "./lib/folderSwitch";
 
 const PRESENCE_WINDOW_MS = 3 * 60_000;
 /** A routine finished less than this long ago gets its « comes back on… » notice here. */
@@ -62,29 +63,39 @@ const MERGE_AGENT = "Todoom";
 export default function App() {
   const [dataDir, setDataDir] = useState<string | null | undefined>(undefined);
   const [settings, setSettings] = useState(false);
+  const waiting = useRef<Waiting | null>(null);
 
   useEffect(() => {
     backend.getDataDir().then(setDataDir, () => setDataDir(null));
   }, []);
 
   if (dataDir === undefined) return <div className="splash">💀</div>;
-  if (!dataDir || settings) {
-    return (
-      <Setup
-        current={dataDir}
-        onDone={(dir) => {
-          setDataDir(dir);
-          setSettings(false);
-        }}
-        onCancel={dataDir ? () => setSettings(false) : undefined}
-      />
-    );
-  }
-  return <Workspace key={dataDir} dataDir={dataDir} onSettings={() => setSettings(true)} />;
+  const setup = (!dataDir || settings) && (
+    <Setup
+      current={dataDir}
+      waiting={waiting}
+      onDone={(dir) => {
+        setDataDir(dir);
+        setSettings(false);
+      }}
+      onCancel={dataDir ? () => setSettings(false) : undefined}
+    />
+  );
+  // The folder in use stays open behind: it holds the changes not written yet (TOD-180).
+  return (
+    <>
+      {dataDir && (
+        <div className="workspace" inert={settings}>
+          <Workspace key={dataDir} dataDir={dataDir} waitingRef={waiting} onSettings={() => setSettings(true)} />
+        </div>
+      )}
+      {setup}
+    </>
+  );
 }
 
-function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, reload } = useTodoom(backend, notifyChanges);
+function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -99,6 +110,12 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   }, [language]);
   const updater = useUpdater();
   useCloseGuard(unsaved.length, retryNow);
+  useEffect(() => {
+    waitingRef.current = waiting;
+    return () => {
+      waitingRef.current = null;
+    };
+  }, [waiting, waitingRef]);
   const [boardId, setBoardId] = useState(() => localGet("todoom-board"));
   // The page shown in place of a board, if any; the metrics page carries its scope ("all" or a board id).
   const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string } | { view: string }>(null);
@@ -125,6 +142,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
   // (Cmd on a Mac); ? shows the shortcuts and / searches, unless the user is typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector(".setup")) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
         // Quick capture, inside the app (outside it, the same keys open the capture window).

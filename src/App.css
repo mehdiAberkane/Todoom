@@ -598,8 +598,13 @@ textarea { resize: vertical; }
 .empty-state h2 { color: var(--text); margin: 8px 0 0; }
 .empty-state p { margin: 0 0 16px; }
 .empty-skull, .setup-skull { font-size: 64px; filter: drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.workspace { display: contents; }
+/* Over the folder in use, which stays open behind. */
 .setup {
-  height: 100%;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: auto;
   display: grid;
   place-items: center;
   background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%), var(--bg);

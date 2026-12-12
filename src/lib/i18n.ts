@@ -827,6 +827,9 @@ const fr = {
 
   // Setup and settings
   "setup.tagline": "Tes tickets sont condamnés à être finis.",
+  "setup.unsaved_one": "{n} modification n'est pas encore enregistrée dans le dossier actuel, qui ne répond pas. En changer la perdrait.",
+  "setup.unsaved_other": "{n} modifications ne sont pas encore enregistrées dans le dossier actuel, qui ne répond pas. En changer les perdrait.",
+  "setup.lose": "Changer quand même",
   "setup.label": "Dossier de données (dans ton Google Drive pour la synchro entre PC)",
   "setup.placeholder": "G:\\Mon Drive\\Todoom",
   "setup.browse": "Parcourir…",
@@ -1871,6 +1874,9 @@ const en: Record<Key, string> = {
 
   // Setup and settings
   "setup.tagline": "Your tickets are doomed to get done.",
+  "setup.unsaved_one": "{n} change isn't saved yet in the current folder, which doesn't respond. Changing it would lose it.",
+  "setup.unsaved_other": "{n} changes aren't saved yet in the current folder, which doesn't respond. Changing it would lose them.",
+  "setup.lose": "Change anyway",
   "setup.label": "Data folder (in your Google Drive to sync between computers)",
   "setup.placeholder": "G:\\My Drive\\Todoom",
   "setup.browse": "Browse…",
