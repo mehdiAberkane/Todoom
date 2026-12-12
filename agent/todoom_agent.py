@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import stat
 import socket
 import subprocess
@@ -32,7 +33,7 @@ import sys
 import threading
 import time
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -53,6 +54,10 @@ TARGETS = []
 # Settings shared by all the boards.
 POLL_SECONDS = 30
 TICKET_TIMEOUT = 45 * 60
+# How long one git command may take, hooks included, and one that goes through the network (gh too).
+GIT_TIMEOUT = 5 * 60
+NETWORK_TIMEOUT = 10 * 60
+NETWORK_COMMANDS = {"fetch", "push", "ls-remote"}
 # Optional command that runs Claude elsewhere (container, other account), e.g.
 # ["docker", "run", "--rm", "-v", "{repo}:/work", "-w", "/work", "todoom-agent"].
 SANDBOX = []
@@ -328,9 +333,65 @@ def ensure_columns(board_path):
 GIT_OPTIONS = []
 
 
+def kill_tree(proc):
+    """Stops a command and all it started: git leaves its ssh, its credential helper or a hook running."""
+    if os.name == "nt":
+        with suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+    else:
+        # Asked first: git then removes its lock files.
+        for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 0)):
+            with suppress(OSError):
+                os.killpg(proc.pid, sig)
+            with suppress(subprocess.TimeoutExpired):
+                proc.wait(wait)
+    with suppress(OSError):
+        proc.kill()
+
+
+def run(cmd, timeout, env=None, input=None):
+    """Runs a command in the repository, stopped with all it started after `timeout` seconds (TimeoutExpired).
+
+    Not subprocess.run: it stops the command only, then waits without limit for
+    what it started to close its output.
+    """
+    # Not « with »: leaving it closes the output, which waits for whoever still holds it.
+    proc = subprocess.Popen(cmd, cwd=REPO, env=env, text=True, encoding="utf-8",
+                            stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=os.name != "nt")
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except BaseException:
+        kill_tree(proc)
+        # Its output is read until it closes: a few seconds, then it is let go.
+        with suppress(subprocess.TimeoutExpired, ValueError, OSError):
+            proc.communicate(timeout=5)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def quiet_env():
+    """For git and gh: nobody is there to type a password, they fail instead of asking."""
+    return {"GCM_INTERACTIVE": "never", **os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+
+
+def git_run(*args, check=True):
+    """Runs git; one that doesn't answer in time is a failed command, whatever `check`."""
+    cmd = ["git", *GIT_OPTIONS, *args]
+    timeout = NETWORK_TIMEOUT if args[0] in NETWORK_COMMANDS else GIT_TIMEOUT
+    try:
+        proc = run(cmd, timeout, env=quiet_env())
+    except subprocess.TimeoutExpired as e:
+        raise subprocess.CalledProcessError(-1, cmd, stderr=f"« git {args[0]} » n'a pas répondu en {timeout // 60} minutes : "
+                                            "arrêté (réseau coupé, ou identifiants demandés ?)") from e
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, cmd, proc.stdout, proc.stderr)
+    return proc
+
+
 def git(*args, check=True):
-    return subprocess.run(["git", *GIT_OPTIONS, *args], cwd=REPO, capture_output=True, text=True,
-                          encoding="utf-8", check=check).stdout.strip()
+    return git_run(*args, check=check).stdout.strip()
 
 
 def protect_git():
@@ -734,8 +795,7 @@ def run_with_prompt(prompt, *args, timeout):
     as_argument = bool(SANDBOX) and len(prompt) <= MAX_ARGUMENT
     cmd = claude_cmd("-p", *([prompt] if as_argument else []), *args, *isolation())
     try:
-        return subprocess.run(cmd, cwd=REPO, env=claude_env(), capture_output=True, text=True,
-                              encoding="utf-8", timeout=timeout, **({} if as_argument else {"input": prompt}))
+        return run(cmd, timeout, env=claude_env(), input=None if as_argument else prompt)
     finally:
         # Here, so that no call to Claude, failed ones included, is followed by git without it (TOD-183).
         if SETUP is not None and git_setup_changed(SETUP):
@@ -791,17 +851,19 @@ def push_branch(branch, title):
 
 def push_github(branch, title):
     """Pushes, then opens the pull request with the GitHub CLI (gh), when it is installed."""
-    cmd = ["git", *GIT_OPTIONS, "push", "-u", REMOTE, branch]
-    proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, encoding="utf-8")
-    if proc.returncode:
-        raise subprocess.CalledProcessError(proc.returncode, cmd, proc.stdout, proc.stderr)
+    git("push", "-u", REMOTE, branch)
     gh = shutil.which("gh")
     if not gh:
         log.warning("gh (GitHub CLI) introuvable : pull request à ouvrir à la main")
         return None
-    pr = subprocess.run([gh, "pr", "create", "--base", BASE_BRANCH, "--head", branch,
-                         "--title", " ".join(title.split()), "--body", "Ouverte par l'agent Todoom."],
-                        cwd=REPO, capture_output=True, text=True, encoding="utf-8")
+    try:
+        pr = run([gh, "pr", "create", "--base", BASE_BRANCH, "--head", branch,
+                  "--title", " ".join(title.split()), "--body", "Ouverte par l'agent Todoom."],
+                 NETWORK_TIMEOUT, env=quiet_env())
+    except subprocess.TimeoutExpired:
+        # The branch is pushed: the report says the request is left to open.
+        log.warning("gh n'a pas répondu en %d minutes : pull request à ouvrir à la main", NETWORK_TIMEOUT // 60)
+        return None
     # A pull request that already exists is named, with its address, in the error.
     found = re.search(r"https://\S+/pull/\d+", (pr.stdout or "") + (pr.stderr or ""))
     return found.group(0) if found else None
@@ -810,14 +872,11 @@ def push_github(branch, title):
 def push_gitlab(branch, title):
     """Pushes the branch and opens a merge request through GitLab push options."""
     one_line_title = " ".join(title.split())
-    cmd = ["git", *GIT_OPTIONS, "push", "-u", REMOTE, branch,
-           "-o", "merge_request.create",
-           "-o", f"merge_request.target={BASE_BRANCH}",
-           "-o", f"merge_request.title={one_line_title}",
-           "-o", "merge_request.remove_source_branch"]
-    proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, encoding="utf-8")
-    if proc.returncode:
-        raise subprocess.CalledProcessError(proc.returncode, cmd, proc.stdout, proc.stderr)
+    proc = git_run("push", "-u", REMOTE, branch,
+                   "-o", "merge_request.create",
+                   "-o", f"merge_request.target={BASE_BRANCH}",
+                   "-o", f"merge_request.title={one_line_title}",
+                   "-o", "merge_request.remove_source_branch")
     urls = re.findall(r"https?://\S+/-/merge_requests/\S+", proc.stderr)
     existing = [u for u in urls if re.search(r"/merge_requests/\d+", u)]
     return (existing or urls or [None])[0]

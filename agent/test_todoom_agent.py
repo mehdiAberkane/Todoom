@@ -65,13 +65,13 @@ class BranchNameTest(unittest.TestCase):
     def test_a_bad_suggestion_from_claude_falls_back_to_the_guess(self):
         for answer in ("bugfix/crash-demarrage", "Voici le nom : feature/x", "feature/Avec Espaces", ""):
             proc = mock.Mock(stdout=answer + "\n")
-            with mock.patch.object(agent.subprocess, "run", return_value=proc):
+            with mock.patch.object(agent, "run", return_value=proc):
                 name = agent.suggest_branch(self.card("Corriger le crash au démarrage"))
             expected = answer if answer == "bugfix/crash-demarrage" else "bugfix/corriger-crash-demarrage"
             self.assertEqual(name, expected, answer)
 
     def test_claude_unavailable_falls_back_to_the_guess(self):
-        with mock.patch.object(agent.subprocess, "run", side_effect=OSError("claude introuvable")):
+        with mock.patch.object(agent, "run", side_effect=OSError("claude introuvable")):
             self.assertEqual(agent.suggest_branch(self.card("Ajouter un export CSV")), "feature/ajouter-export-csv")
 
 
@@ -256,7 +256,7 @@ class SandboxTest(unittest.TestCase):
                           "repo = pathlib.Path('.')\n"
                           "git = lambda *a, cwd='.': subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True)\n"
                           f"command = {self.command!r}\n" + plant + "\nprint('{\"result\": \"fait\"}')\n", encoding="utf-8")
-        after, run = [], agent.subprocess.run
+        after, run = [], agent.run
 
         def spy(cmd, *args, **kwargs):
             if cmd[0] == agent.sys.executable:
@@ -267,7 +267,7 @@ class SandboxTest(unittest.TestCase):
 
         with mock.patch.object(agent, "SANDBOX", [agent.sys.executable, str(script)]), \
              mock.patch.object(agent, "update_base"), mock.patch.object(agent, "push_branch", return_value=None), \
-             mock.patch.object(agent.subprocess, "run", side_effect=spy):
+             mock.patch.object(agent, "run", side_effect=spy):
             agent.process(self.card, agent.read_json(self.card), self.cols)
         return after
 
@@ -507,6 +507,87 @@ class ForgeTest(unittest.TestCase):
             self.assertEqual(agent.remote_host(url), host, url)
 
 
+class StuckCommandTest(unittest.TestCase):
+    """A git, gh or Claude that never answers is stopped, with what it started (TOD-185)."""
+
+    cols = {"En cours": "c1", "Agent": "c2", "A verifier": "c3", "Echec": "c4"}
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        # Writes as long as it lives, from a process of its own that holds the output open.
+        self.alive = self.tmp / "alive"
+        child = f"import time\nwhile True:\n    open({str(self.alive)!r}, 'a').write('x')\n    time.sleep(0.05)"
+        self.stuck = [agent.sys.executable, "-c", f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"]
+        for name, value in (("REPO", self.tmp), ("GIT_OPTIONS", []), ("SANDBOX", [])):
+            patch = mock.patch.object(agent, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def assert_nothing_left(self):
+        self.assertTrue(self.alive.exists(), "the child process never started")
+        agent.time.sleep(0.3)
+        size = self.alive.stat().st_size
+        agent.time.sleep(0.5)
+        self.assertEqual(self.alive.stat().st_size, size)
+
+    def test_a_command_out_of_time_is_stopped_with_what_it_started(self):
+        started = agent.time.monotonic()
+        with self.assertRaises(agent.subprocess.TimeoutExpired):
+            agent.run(self.stuck, 3)
+        self.assertLess(agent.time.monotonic() - started, 20)
+        self.assert_nothing_left()
+
+    def test_a_command_already_over_is_not_waited_for_because_of_what_it_left(self):
+        child = "import time; time.sleep(25)"
+        cmd = [agent.sys.executable, "-c", f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}])"]
+        started = agent.time.monotonic()
+        with self.assertRaises(agent.subprocess.TimeoutExpired):
+            agent.run(cmd, 2)
+        self.assertLess(agent.time.monotonic() - started, 20)
+
+    def test_a_stuck_git_is_told_on_the_card_and_the_next_ticket_is_worked(self):
+        board = self.tmp / "boards" / "b"
+        (board / "cards").mkdir(parents=True)
+        agent.write_json(board / "board.json", {"id": "b", "columns": [{"id": v, "name": k} for k, v in self.cols.items()]})
+        for i, name in enumerate(("a", "b")):
+            agent.write_json(board / "cards" / f"{name}.json", {"id": name, "title": name, "columnId": "c1", "order": i})
+        real, asked = agent.run, []
+
+        def run(cmd, timeout, env=None, input=None):
+            asked.append((cmd[1], timeout, env))
+            if cmd[1] == "fetch" and sum(a[0] == "fetch" for a in asked) == 1:
+                return real(self.stuck, 3)
+            return agent.subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(agent, "BOARD_DIR", board), mock.patch.object(agent, "run", side_effect=run), \
+             mock.patch.object(agent, "run_claude", return_value=(False, "vu")) as claude, \
+             mock.patch.object(agent, "suggest_branch", return_value="feature/x"):
+            agent.tick.recovered.clear()
+            agent.tick()
+            card = agent.read_json(board / "cards" / "a.json")
+            self.assertEqual((card["columnId"], card["claimedBy"]), ("c4", None))
+            self.assertIn("« git fetch » n'a pas répondu", agent.comments_of(card)[-1]["text"])
+            claude.assert_not_called()
+            agent.tick()
+            claude.assert_called_once()
+        self.assert_nothing_left()
+        waits = {name: wait for name, wait, _ in asked}
+        self.assertGreater(waits["fetch"], waits["switch"])
+        self.assertTrue(all(env["GIT_TERMINAL_PROMPT"] == "0" for *_, env in asked))
+
+    def test_a_stuck_gh_leaves_the_pushed_branch_to_open_by_hand(self):
+        def run(cmd, timeout, env=None, input=None):
+            if cmd[0] == "gh":
+                raise agent.subprocess.TimeoutExpired(cmd, timeout)
+            return agent.subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(agent, "run", side_effect=run), mock.patch.object(agent.shutil, "which", return_value="gh"):
+            self.assertIsNone(agent.push_github("feature/x", "X"))
+
+
 class VerdictTest(unittest.TestCase):
     def test_success_needs_commits_and_a_clean_tree(self):
         self.assertEqual(agent.verdict(True, "fait", "abc1234 Ajoute l'export", ""), (True, "fait"))
@@ -558,7 +639,7 @@ class RobustTicketTest(unittest.TestCase):
     def test_a_card_without_description_or_checklist_is_worked_on(self):
         self.card()
         proc = mock.Mock(stdout='{"result": "fait"}', returncode=0)
-        with mock.patch.object(agent.subprocess, "run", return_value=proc) as run:
+        with mock.patch.object(agent, "run", return_value=proc) as run:
             self.assertEqual(agent.run_claude(agent.read_json(self.path), "feature/x"), (True, "fait"))
         cmd, options = run.call_args.args[0], run.call_args.kwargs
         # The ticket goes by the standard input, without the user's settings or MCP servers.
@@ -680,7 +761,7 @@ class GitHubTest(unittest.TestCase):
                            stderr="a pull request for branch \"fix/x\" already exists:\nhttps://github.com/o/r/pull/3\n")
         with mock.patch.object(agent, "FORGE", "github"), \
              mock.patch.object(agent.shutil, "which", return_value="gh"), \
-             mock.patch.object(agent.subprocess, "run", side_effect=[ok, exists]) as run:
+             mock.patch.object(agent, "run", side_effect=[ok, exists]) as run:
             self.assertEqual(agent.push_branch("fix/x", "Corriger x"), "https://github.com/o/r/pull/3")
         self.assertEqual(run.call_args_list[0].args[0][:2], ["git", "push"])
         self.assertEqual(run.call_args_list[1].args[0][:3], ["gh", "pr", "create"])
@@ -689,7 +770,7 @@ class GitHubTest(unittest.TestCase):
         ok = mock.Mock(returncode=0, stdout="", stderr="")
         with mock.patch.object(agent, "FORGE", "github"), \
              mock.patch.object(agent.shutil, "which", return_value=None), \
-             mock.patch.object(agent.subprocess, "run", return_value=ok) as run:
+             mock.patch.object(agent, "run", return_value=ok) as run:
             self.assertIsNone(agent.push_branch("fix/x", "Corriger x"))
         self.assertEqual(run.call_count, 1)
 
