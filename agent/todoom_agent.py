@@ -324,9 +324,48 @@ def ensure_columns(board_path):
     return names
 
 
+# Given to every git command of the agent, set by protect_git for each ticket.
+GIT_OPTIONS = []
+
+
 def git(*args, check=True):
-    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True,
+    return subprocess.run(["git", *GIT_OPTIONS, *args], cwd=REPO, capture_output=True, text=True,
                           encoding="utf-8", check=check).stdout.strip()
+
+
+def protect_git():
+    """With SANDBOX, keeps what a ticket can write in the working tree from running here (TOD-183).
+
+    - A repository inside it (a submodule, or one the ticket added) has a config
+      of its own, which git reads when it looks for changes there.
+    - Hooks kept in the repository (core.hooksPath, as Husky does) are files of
+      the ticket. Those of .git/hooks are watched by git_setup, and still run.
+    """
+    global GIT_OPTIONS
+    GIT_OPTIONS = []
+    if not SANDBOX:
+        return
+    options = ["-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false",
+               "-c", "push.recurseSubmodules=no", "-c", "diff.ignoreSubmodules=all"]
+    named = git("config", "--type=path", "--get", "core.hooksPath", check=False)
+    if named:
+        repo, hooks = Path(os.path.realpath(REPO)), Path(os.path.realpath(Path(REPO) / named))
+        if hooks.is_relative_to(repo) and hooks != repo / ".git" / "hooks":
+            options += ["-c", f"core.hooksPath={os.devnull}"]
+            log.info("hooks de %s non lancés : le bac à sable peut les écrire", named)
+    GIT_OPTIONS = options
+
+
+def uncommitted(check=False):
+    """Edits of tracked files left uncommitted."""
+    # On the command line: .gitmodules, a file of the ticket, would win over the option of protect_git.
+    inner = ["--ignore-submodules=all"] if SANDBOX else []
+    return git("status", "--porcelain", "--untracked-files=no", *inner, check=check)
+
+
+def switch(*args, check=True):
+    """Quiet: else git lists the changes left, looking into the repositories inside this one."""
+    git("switch", "--quiet", *args, check=check)
 
 
 def comments_of(card):
@@ -694,8 +733,13 @@ def run_with_prompt(prompt, *args, timeout):
     """
     as_argument = bool(SANDBOX) and len(prompt) <= MAX_ARGUMENT
     cmd = claude_cmd("-p", *([prompt] if as_argument else []), *args, *isolation())
-    return subprocess.run(cmd, cwd=REPO, env=claude_env(), capture_output=True, text=True,
-                          encoding="utf-8", timeout=timeout, **({} if as_argument else {"input": prompt}))
+    try:
+        return subprocess.run(cmd, cwd=REPO, env=claude_env(), capture_output=True, text=True,
+                              encoding="utf-8", timeout=timeout, **({} if as_argument else {"input": prompt}))
+    finally:
+        # Here, so that no call to Claude, failed ones included, is followed by git without it (TOD-183).
+        if SETUP is not None and git_setup_changed(SETUP):
+            raise SetupChanged
 
 
 def isolation():
@@ -747,7 +791,7 @@ def push_branch(branch, title):
 
 def push_github(branch, title):
     """Pushes, then opens the pull request with the GitHub CLI (gh), when it is installed."""
-    cmd = ["git", "push", "-u", REMOTE, branch]
+    cmd = ["git", *GIT_OPTIONS, "push", "-u", REMOTE, branch]
     proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, encoding="utf-8")
     if proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, cmd, proc.stdout, proc.stderr)
@@ -766,7 +810,7 @@ def push_github(branch, title):
 def push_gitlab(branch, title):
     """Pushes the branch and opens a merge request through GitLab push options."""
     one_line_title = " ".join(title.split())
-    cmd = ["git", "push", "-u", REMOTE, branch,
+    cmd = ["git", *GIT_OPTIONS, "push", "-u", REMOTE, branch,
            "-o", "merge_request.create",
            "-o", f"merge_request.target={BASE_BRANCH}",
            "-o", f"merge_request.title={one_line_title}",
@@ -792,28 +836,54 @@ def claude_cmd(*args):
     return [claude_path(), *args]
 
 
+class SetupChanged(Exception):
+    """The git setup changed while Claude ran in the sandbox: no git command may run any more."""
+
+
+# The git setup taken before the ticket's first sandboxed call, else None.
+SETUP = None
+
+
 def git_setup():
     """What of the repository's git setup runs commands: its config, hooks and info files.
 
     With SANDBOX, ticket code can write the repository, .git included when it is
     mounted. A hook or a config entry (core.fsmonitor, core.sshCommand…) planted
     there would run on this computer at the agent's next git command, outside the
-    sandbox: process() takes this before the first sandboxed call, compares it
-    after each one, and stops if it changed.
+    sandbox: work() takes this before the first sandboxed call, run_with_prompt
+    compares it after each one, and the agent stops if it changed.
     """
     git_dir = Path(git("rev-parse", "--absolute-git-dir"))
-    return {"dir": git_dir, "files": read_setup(git_dir)}
+    # Files of the repository that its config includes, there or not: « file:origin », then « key\npath ».
+    repo = Path(os.path.realpath(REPO or "."))
+    found = git("config", "-z", "--show-origin", "--get-regexp", r"^include(if\..*)?\.path$", check=False).split("\0")
+    named = [(repo / origin.removeprefix("file:")).parent / os.path.expanduser(entry.partition("\n")[2])
+             for origin, entry in zip(found[::2], found[1::2])]
+    included = [p for p in (Path(os.path.realpath(p)) for p in named) if p.is_relative_to(repo)]
+    return {"dir": git_dir, "included": included, "files": read_setup(git_dir, included)}
+
+
+def common_dir(git_dir):
+    """Where git reads the config and the hooks: the folder named by commondir, as in a linked worktree."""
+    try:
+        return Path(os.path.abspath(git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        return git_dir
 
 
 def setup_files(git_dir):
-    """config, hooks and info of the repository and of its submodules (.git/modules/…)."""
-    dirs = [git_dir]
-    modules = git_dir / "modules"
+    """What sets git up, in the repository and in its submodules (.git/modules/…).
+
+    config and config.worktree, hooks, info, and commondir: a file that, once
+    made, has git read the config of another folder.
+    """
+    dirs = [git_dir, common_dir(git_dir)]
+    modules = dirs[1] / "modules"
     if modules.is_dir() and not modules.is_symlink():
         dirs += [p.parent for p in modules.rglob("config")]
     files = []
     for d in dirs:
-        files += [d / "config", *(d / "hooks").glob("*"), *(d / "info").glob("*")]
+        files += [d / "config", d / "config.worktree", d / "commondir", *(d / "hooks").glob("*"), *(d / "info").glob("*")]
     return files
 
 
@@ -833,9 +903,9 @@ def read_entry(p):
     return None
 
 
-def read_setup(git_dir):
+def read_setup(git_dir, included=()):
     """The setup files, plus the repository's own .git entry: a .git file (« gitdir: … ») sends git elsewhere."""
-    entries = {str(p): read_entry(p) for p in setup_files(git_dir)}
+    entries = {str(p): read_entry(p) for p in [*setup_files(git_dir), *included]}
     entries = {k: v for k, v in entries.items() if v is not None}
     if REPO is not None:
         entries[".git"] = read_entry(Path(REPO) / ".git") or ("dir",)
@@ -843,7 +913,7 @@ def read_setup(git_dir):
 
 
 def git_setup_changed(before):
-    return read_setup(before["dir"]) != before["files"]
+    return read_setup(before["dir"], before["included"]) != before["files"]
 
 
 def claude_env():
@@ -884,7 +954,7 @@ def run_claude(card, branch):
 
 def update_base():
     """Merge requests are merged on GitLab, so the local base has to catch up first."""
-    git("switch", BASE_BRANCH)
+    switch(BASE_BRANCH)
     git("fetch", REMOTE, BASE_BRANCH)
     new_commits = git("rev-list", "--count", f"{BASE_BRANCH}..{REMOTE}/{BASE_BRANCH}")
     git("merge", "--ff-only", f"{REMOTE}/{BASE_BRANCH}")
@@ -935,7 +1005,8 @@ def process(card_path, card, cols):
         return False
     card = fresh
     title = card["title"]
-    if git("status", "--porcelain", "--untracked-files=no"):
+    protect_git()
+    if uncommitted(check=True):
         log.warning("dépôt modifié, ticket « %s » laissé en attente", title)
         return False
     if MAX_ATTEMPTS and failures(card) >= MAX_ATTEMPTS:
@@ -999,8 +1070,8 @@ def give_back(card_path, cols, why):
     if SANDBOX:
         return
     try:
-        if not git("status", "--porcelain", "--untracked-files=no", check=False):
-            git("switch", BASE_BRANCH, check=False)
+        if not uncommitted():
+            switch(BASE_BRANCH, check=False)
     except Exception:
         log.exception("retour sur %s impossible", BASE_BRANCH)
 
@@ -1034,6 +1105,7 @@ def recover(cols):
 
 
 def work(card_path, card, cols, claim_events):
+    global SETUP
     title = card["title"]
     if claim_events:
         record_history(card, claim_events)
@@ -1041,32 +1113,29 @@ def work(card_path, card, cols, claim_events):
     log.info("=== NOUVEAU TICKET : « %s »", title)
 
     branch, commits, dirty, mr_url = "", "", "", None
-    setup = None
+    SETUP = None
     try:
         # Before the first sandboxed call: naming the branch already runs Claude there.
-        setup = git_setup() if SANDBOX else None
+        SETUP = git_setup() if SANDBOX else None
         update_base()
         branch = branch_for(card)
-        # Checked before the next git command on this computer (switch runs hooks).
-        if setup is not None and git_setup_changed(setup):
-            stop_on_changed_setup(card_path, card, cols)
         log.info("ticket « %s » -> branche %s", title, branch)
         # A failed ticket sent back to En cours resumes on its existing branch.
-        git("switch", *([branch] if git("branch", "--list", branch) else ["-c", branch]))
+        switch(*([branch] if git("branch", "--list", branch) else ["-c", branch]))
         ok, summary = run_claude(card, branch)
+    except SetupChanged:
+        stop_on_changed_setup(card_path, card, cols)
     except subprocess.TimeoutExpired:
         ok, summary = False, f"Arrêté après {TICKET_TIMEOUT // 60} minutes."
     except subprocess.CalledProcessError as e:
         ok, summary = False, f"Erreur git : {(e.stderr or str(e)).strip()}"
     except OSError as e:
         ok, summary = False, f"Impossible de lancer Claude : {e}"
-    if setup is not None and git_setup_changed(setup):
-        stop_on_changed_setup(card_path, card, cols)
     if branch and git("branch", "--list", branch):
         commits = git("log", "--oneline", f"{BASE_BRANCH}..{branch}", check=False)
-    dirty = git("status", "--porcelain", "--untracked-files=no", check=False)
+    dirty = uncommitted()
     if not dirty:
-        git("switch", BASE_BRANCH, check=False)
+        switch(BASE_BRANCH, check=False)
 
     ok, summary = verdict(ok, summary, commits, dirty)
 

@@ -8,7 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Déplacer une carte vers un autre tableau.** Les modifications faites dans la carte ouverte la suivent, au lieu d'être perdues. Annuler le déplacement les garde aussi.
-- **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom.
+- **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés.
 
 ## v0.30.2
 

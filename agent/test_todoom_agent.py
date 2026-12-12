@@ -211,21 +211,114 @@ class SyncedFolderTest(unittest.TestCase):
                 self.skipTest("creating a link needs rights here")
             self.assertTrue(agent.git_setup_changed(before))
 
-    def test_the_setup_is_taken_before_naming_the_branch_and_checked_before_switching(self):
-        calls = []
-        card = {"id": "abc123", "title": "t", "description": "", "checklist": []}
-        setup = {"dir": Path("x"), "files": {}}
 
-        def git(*args, **kwargs):
-            calls.append(("git",) + args)
-            return ""
+def has_git():
+    return agent.shutil.which("git") is not None
 
-        with mock.patch.object(agent, "BOARD_DIR", Path("board")), mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "still_to_take", return_value=card),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
-            with self.assertRaises(SystemExit):
-                agent.process(Path("c.json"), card, {})
-        order = [c for c in calls if isinstance(c, str)]
-        self.assertEqual(order, ["setup", "update", "branch", "check"])
-        self.assertNotIn(("git", "switch"), [c[:2] for c in calls if isinstance(c, tuple)])
+
+@unittest.skipUnless(has_git(), "git is not installed")
+class SandboxTest(unittest.TestCase):
+    """What a ticket plants from the sandbox never runs through the agent's own git (TOD-183).
+
+    A real repository, and a « sandbox » that plants something each time it runs.
+    """
+
+    cols = {"En cours": "c1", "Agent": "c2", "A verifier": "c3", "Echec": "c4"}
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(os.path.realpath(tmp.name))
+        self.repo, self.ran = self.tmp / "repo", self.tmp / "ran"
+        self.board = self.tmp / "boards" / "b"
+        (self.board / "cards").mkdir(parents=True)
+        self.card = self.board / "cards" / "abc123.json"
+        me = {f"GIT_{who}_{what}": "t@t" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+        env = {**os.environ, **me, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(agent, "BOARD_DIR", self.board),
+                      mock.patch.object(agent, "REPO", self.repo), mock.patch.object(agent, "ENV_KEEP", list(me) + ["GIT_CONFIG_GLOBAL"]),
+                      mock.patch.object(agent, "GIT_OPTIONS", []), mock.patch.object(agent, "SETUP", None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.tmp)
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
+        self.command = f"touch '{self.ran.as_posix()}'; false"
+
+    def git(self, *args, cwd=None):
+        return agent.subprocess.run(["git", *args], cwd=cwd or self.repo, check=True, capture_output=True, text=True).stdout
+
+    def run_ticket(self, plant):
+        """Works the card with a sandbox running `plant` (Python, in the repository); returns the git commands run after it."""
+        script = self.tmp / "sandbox.py"
+        script.write_text("import os, pathlib, subprocess\n"
+                          "repo = pathlib.Path('.')\n"
+                          "git = lambda *a, cwd='.': subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True)\n"
+                          f"command = {self.command!r}\n" + plant + "\nprint('{\"result\": \"fait\"}')\n", encoding="utf-8")
+        after, run = [], agent.subprocess.run
+
+        def spy(cmd, *args, **kwargs):
+            if cmd[0] == agent.sys.executable:
+                after.clear()
+            else:
+                after.append(cmd[len(agent.GIT_OPTIONS) + 1])
+            return run(cmd, *args, **kwargs)
+
+        with mock.patch.object(agent, "SANDBOX", [agent.sys.executable, str(script)]), \
+             mock.patch.object(agent, "update_base"), mock.patch.object(agent, "push_branch", return_value=None), \
+             mock.patch.object(agent.subprocess, "run", side_effect=spy):
+            agent.process(self.card, agent.read_json(self.card), self.cols)
+        return after
+
+    def test_a_setup_changed_while_naming_the_branch_stops_the_agent_before_any_git(self):
+        for plant in ("open('.git/config', 'a').write('[core]\\n\\tsshCommand = ' + command)",
+                      "pathlib.Path('.git/commondir').write_text('../elsewhere')",
+                      "pathlib.Path('.git/hooks/post-checkout').write_text(command)",
+                      "pathlib.Path('.git/config.worktree').write_text('[core]')"):
+            with self.subTest(plant):
+                self.setUp()
+                after = []
+                with self.assertRaises(SystemExit), mock.patch.object(agent, "branch_exists", side_effect=AssertionError("git must not run")):
+                    after = self.run_ticket(plant)
+                self.assertEqual(after, [])
+                self.assertFalse(self.ran.exists())
+                self.assertEqual(agent.read_json(self.card)["columnId"], "c4")
+
+    def test_a_config_included_from_the_repository_is_watched(self):
+        (self.repo / "shared.cfg").write_text("[core]\n")
+        self.git("config", "include.path", "../shared.cfg")
+        with self.assertRaises(SystemExit):
+            self.run_ticket("pathlib.Path('shared.cfg').write_text('[core]')")
+
+    def test_a_repository_added_by_the_ticket_has_its_config_left_alone(self):
+        plant = """
+if not (repo / 'sub').exists():
+    git('init', '-q', 'sub')
+    git('commit', '-q', '--allow-empty', '-m', 'y', cwd='sub')
+    (repo / '.gitmodules').write_text('[submodule "sub"]\\n\\tpath = sub\\n\\turl = ./sub\\n\\tignore = none\\n')
+    git('add', '.')
+    git('-C', 'sub', 'config', 'core.fsmonitor', command)
+    git('-c', 'diff.ignoreSubmodules=all', 'commit', '-q', '-m', 'sub')
+    pathlib.Path(command.split("'")[1]).unlink(missing_ok=True)
+"""
+        self.assertIn("status", self.run_ticket(plant))
+        self.assertFalse(self.ran.exists())
+
+    def test_hooks_kept_in_the_repository_do_not_run_but_those_of_git_do(self):
+        hook = "#!/bin/sh\n" + self.command
+        (self.repo / ".husky").mkdir()
+        self.git("config", "core.hooksPath", ".husky")
+        self.run_ticket(f"(repo / '.husky/post-checkout').write_text({hook!r}); os.chmod('.husky/post-checkout', 0o755)")
+        self.assertFalse(self.ran.exists())
+        self.git("config", "--unset", "core.hooksPath")
+        own = self.repo / ".git" / "hooks" / "post-checkout"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text(hook)
+        own.chmod(0o755)
+        agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
+        self.run_ticket("")
+        self.assertTrue(self.ran.exists())
 
 
 class FreshCardTest(unittest.TestCase):
