@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { FOCUSABLE, trapTarget } from "../lib/focusTrap";
 import { t } from "../lib/i18n";
+import { LIMITS } from "../lib/validate";
 import { focusCard } from "../lib/keys";
 
 const stop = (e: React.PointerEvent) => e.stopPropagation();
@@ -12,11 +13,13 @@ export function InlineEdit({
   onSave,
   className = "",
   placeholder,
+  maxLength = LIMITS.name,
 }: {
   value: string;
   onSave: (v: string) => void;
   className?: string;
   placeholder?: string;
+  maxLength?: number;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -47,6 +50,7 @@ export function InlineEdit({
     <input
       className={`inline-edit-input ${className}`}
       autoFocus
+      maxLength={maxLength}
       value={draft}
       onPointerDown={stop}
       onChange={(e) => setDraft(e.target.value)}
@@ -61,12 +65,35 @@ export function InlineEdit({
   );
 }
 
-/** Two-step delete: first click arms it, second click within 3s confirms. */
+/** How long a text is, shown once it comes near the most it can be. Nothing is cut: it is for the user to shorten. */
+export function CharCount({ value, max }: { value: string; max: number }) {
+  if (value.length <= max * 0.9) return null;
+  const over = value.length > max;
+  return (
+    <span className={`char-count ${over ? "over" : "muted"}`} role={over ? "alert" : undefined}>
+      {t("limit.count", { n: value.length, max })}
+    </span>
+  );
+}
+
+/** Why a window stays open: what it holds couldn't be read back once written. Nothing is lost unless the user says so. */
+export function LimitBanner({ text, onDiscard }: { text: string; onDiscard: () => void }) {
+  return (
+    <div className="limit-banner" role="alert">
+      <span>{text}</span>
+      <DangerButton className="btn-ghost small" onConfirm={onDiscard} confirmLabel={t("common.sureQ")}>
+        {t("limit.discard")}
+      </DangerButton>
+    </div>
+  );
+}
+
 /** Something still going (TOD-123): a small ring turning, in the colour of the text around it. */
 export function Spinner() {
   return <span className="spinner" aria-hidden="true" />;
 }
 
+/** Two-step delete: first click arms it, second click within 3s confirms. */
 export function DangerButton({
   onConfirm,
   children,

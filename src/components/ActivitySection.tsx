@@ -3,7 +3,8 @@ import type { CardComment, HistoryEvent } from "../types";
 import { authorLabel } from "../lib/activity";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
 import { t } from "../lib/i18n";
-import { DangerButton } from "./ui";
+import { CharCount, DangerButton } from "./ui";
+import { LIMITS } from "../lib/validate";
 import { Markdown } from "./Markdown";
 import { mrLabel, MR_STATES } from "../lib/dev";
 import type { MergeRequestState } from "../types";
@@ -34,13 +35,14 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
 
   const post = () => {
     const value = text.trim();
-    if (!value) return;
+    if (!value || value.length > LIMITS.text) return;
     onComment(value);
     setText("");
   };
 
   const keep = (comment: CardComment) => {
     const value = editing?.text.trim();
+    if (value && value.length > LIMITS.text) return;
     if (value && value !== comment.text) onEditComment(comment, value);
     setEditing(null);
   };
@@ -81,8 +83,9 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
             }
           }}
         />
+        <CharCount value={text} max={LIMITS.text} />
         {text.trim() && (
-          <button className="btn-primary" onClick={post} title={t("activity.postTitle")}>
+          <button className="btn-primary" onClick={post} disabled={text.trim().length > LIMITS.text} title={t("activity.postTitle")}>
             {t("activity.post")}
           </button>
         )}
@@ -121,7 +124,8 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
                       else setEditing(null);
                     }}
                   />
-                  <button className="btn-primary" onClick={() => keep(e.comment)} disabled={!editing.text.trim()}>
+                  <CharCount value={editing.text} max={LIMITS.text} />
+                  <button className="btn-primary" onClick={() => keep(e.comment)} disabled={!editing.text.trim() || editing.text.trim().length > LIMITS.text}>
                     {t("activity.editSave")}
                   </button>
                   <button className="btn-ghost" onClick={() => setEditing(null)}>

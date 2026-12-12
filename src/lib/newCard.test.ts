@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { indexCards, withLink } from "./links";
-import { isEmptyNew, linkedBack, onBoard, placed } from "./newCard";
+import { clipTitle, fitTitle, isEmptyNew, linkedBack, onBoard, placed } from "./newCard";
+import { LIMITS } from "./validate";
 
 const board = (id: string, columns: string[], patch: Partial<Board> = {}): Board => ({
   id,
@@ -93,5 +94,18 @@ describe("a new card (TOD-105)", () => {
       ["o", [{ type: "blocks", cardId: "new" }]],
       ["k", [{ type: "dependsOn", cardId: "new" }]],
     ]);
+  });
+});
+
+describe("a title longer than a card's can be (TOD-181)", () => {
+  it("keeps its start as the title and all of it in the description", () => {
+    expect(fitTitle("Court")).toEqual({ title: "Court", description: "" });
+    const long = "mot ".repeat(300);
+    const { title, description } = fitTitle(long);
+    expect(title.length).toBeLessThanOrEqual(LIMITS.title);
+    expect(title.endsWith("mot…")).toBe(true);
+    expect(description).toBe(long);
+    expect(clipTitle("x".repeat(LIMITS.title))).toHaveLength(LIMITS.title);
+    expect(clipTitle("x".repeat(LIMITS.title + 8))).toHaveLength(LIMITS.title);
   });
 });
