@@ -1289,7 +1289,7 @@ describe("the shared settings from the command (TOD-100)", () => {
     expect(() => store.setSettings({ theme: "pink" })).toThrow(/dark, light, system/);
     expect(() => store.setSettings({ palette: "pink" })).toThrow(/base, foret/);
     expect(() => store.setSettings({ inbox: "peut-être" })).toThrow(/on ou off/);
-    expect(() => store.setSettings({ snapshotKeep: 0 })).toThrow(/de 1 à 365/);
+    expect(() => store.setSettings({ snapshotKeep: 0 })).toThrow(/de 7 à 365/);
     expect(() => store.setSettings({ compact: true, backgroundDim: 2 })).toThrow(/de 0 à 0.9/);
     expect(() => store.setSettings({ captureBoard: "Inconnu" })).toThrow(/introuvable/);
     expect(() => store.setSettings({})).toThrow(/Rien à modifier/);
@@ -1374,8 +1374,8 @@ describe("this computer's settings from the command (TOD-121)", () => {
 
   it("reads the language and the snapshots kept of this computer", () => {
     sharedFile({ language: "en", snapshotKeep: 30 });
-    store.setSettings({ language: "fr", snapshotKeep: 5 });
-    expect(store.settings().settings).toMatchObject({ language: "fr", snapshotKeep: 5 });
+    store.setSettings({ language: "fr", snapshotKeep: 8 });
+    expect(store.settings().settings).toMatchObject({ language: "fr", snapshotKeep: 8 });
     expect(() => store.card("TOD-999")).toThrow(/introuvable|not found/);
   });
 });
@@ -1540,12 +1540,19 @@ describe("snapshots (TOD-109)", () => {
     expect(list[1]).toMatchObject({ kind: "daily", day: "2026-01-01", time: null });
   });
 
-  it("keeps only as many daily ones as the setting says", () => {
-    store.setSettings({ snapshotKeep: 2 });
+  it("keeps only as many daily ones as the setting says, seven at least (TOD-188)", () => {
+    const daily = () => store.snapshots().snapshots.filter((s) => s.kind === "daily").map((s) => s.name);
+    store.setSettings({ snapshotKeep: 8 });
     mkdirSync(store.snapshotDir, { recursive: true });
-    for (const day of ["2026-01-01", "2026-01-02", "2026-01-03"]) writeFileSync(join(store.snapshotDir, `${day}.json`), "{}");
+    for (let day = 10; day < 20; day++) writeFileSync(join(store.snapshotDir, `2026-01-${day}.json`), "{}");
     store.takeSnapshot();
-    expect(store.snapshots().snapshots.filter((s) => s.kind === "daily").map((s) => s.name)).toEqual(["2026-01-03", "2026-01-02"]);
+    expect(daily()).toHaveLength(8);
+    // A shared settings file written with less: refused by the command, and not followed when it is there.
+    expect(() => store.setSettings({ snapshotKeep: 1 })).toThrow(/de 7 à 365/);
+    store.setSettings({ snapshotKeep: null });
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ snapshotKeep: 1 }));
+    store.takeSnapshot();
+    expect(daily()).toHaveLength(7);
   });
 
   it("restores one: files written back, those made since removed, the current state kept first", () => {

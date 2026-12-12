@@ -12,6 +12,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Changer de dossier de données.** Les modifications qui attendent d'être enregistrées ne sont plus perdues : Todoom réessaie de les écrire, demande avant d'y renoncer, et « Annuler » les garde.
 - **Commande et serveur MCP.** Restaurer une carte archivée refuse un sous-dossier remplacé par un lien, au lieu de déplacer dans Todoom les fichiers vers lesquels il mène.
 - **Import Trello et GitLab.** Une date de commentaire illisible n'arrête plus l'import au milieu : le commentaire prend la date de l'import. Les cartes et commentaires que Todoom ne peut pas relire sont annoncés, au lieu d'être sautés en silence.
+- **Instantanés.** Les 7 derniers quotidiens sont toujours gardés, même si le réglage partagé est plus bas. Les Paramètres n'acceptent plus moins de 7.
 - **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés. Une commande git ou gh qui ne répond pas est arrêtée, la carte passe en « Echec » avec la raison, et l'agent continue. Son compte rendu distingue les commits de cet essai de ceux des essais précédents, et nomme les nouveaux fichiers oubliés hors de git.
 
 ## v0.30.2

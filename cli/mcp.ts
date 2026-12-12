@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { MAX_KEEP, MIN_KEEP } from "../src/lib/snapshots";
 import { identity, listed, MAX_BATCH, normalize, Store, TodoomError } from "./store";
 import { page } from "./page";
 import { prioritiesOf } from "../src/lib/priority";
@@ -757,7 +758,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         "reviewNotifications.releaseStarted": z.boolean().nullable().optional(),
         "reviewNotifications.releaseFinished": z.boolean().nullable().optional(),
         boardTemplate: z.string().nullable().optional().describe("simple, dev, or the name of a board to copy"),
-        snapshotKeep: z.number().int().min(7).max(365).nullable().optional().describe("Daily snapshots kept on each computer (7 at least)"),
+        snapshotKeep: z.number().int().min(MIN_KEEP).max(MAX_KEEP).nullable().optional().describe("Daily snapshots kept on each computer (7 at least)"),
         captureBoard: z.string().nullable().optional().describe("Board (name) quick capture and the phone's ideas go to"),
         readingCopy: z.boolean().nullable().optional().describe("Text summaries for the phone (« lecture » folder)"),
         weeklySummary: z.boolean().nullable().optional().describe("A summary of each past week in « lecture »"),
