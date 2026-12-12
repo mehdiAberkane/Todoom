@@ -844,12 +844,13 @@ export class Store {
    */
   private bringBack(board: Board, cardId: string) {
     const cold = join(this.dir, archiveDir(board.id, cardId));
-    refuseLinks(this.dir, cold);
-    for (const kind of ["comments", "history", "attachments"] as const) {
-      const from = join(cold, kind);
+    const card = join(cold, "card.json");
+    const live = join(this.boardDir(board.id), "cards", `${cardId}.json`);
+    const folders = (["comments", "history", "attachments"] as const).map((kind) => ({ from: join(cold, kind), to: this.followers(board, kind, cardId) }));
+    // Both ends of every move, before the first one: a link would take files from outside the folder (TOD-184).
+    for (const path of [card, live, ...folders.flatMap(({ from, to }) => [from, to])]) refuseLinks(this.dir, path);
+    for (const { from, to } of folders) {
       if (!existsSync(from)) continue;
-      const to = this.followers(board, kind, cardId);
-      refuseLinks(this.dir, to);
       for (const e of readdirSync(from, { withFileTypes: true })) {
         if (!e.isFile()) continue;
         mkdirUnder(this.dir, to);
@@ -857,9 +858,6 @@ export class Store {
       }
       rmSync(from, { recursive: true, force: true });
     }
-    const card = join(cold, "card.json");
-    const live = join(this.boardDir(board.id), "cards", `${cardId}.json`);
-    refuseLinks(this.dir, live);
     if (existsSync(card)) {
       if (existsSync(live)) rmSync(card, { force: true });
       else renameSync(card, live);
@@ -1878,6 +1876,8 @@ export class Store {
     const there = this.readCard(target, cardId);
     // Same id, created at another moment: two cards, not one move.
     if (old.createdAt !== there.createdAt) return null;
+    const folders = ["comments", "history", "attachments"].map((kind) => ({ kind, from: join(this.boardDir(source.id), kind, cardId), to: join(this.boardDir(target.id), kind, cardId) }));
+    for (const { from, to } of folders) for (const path of [from, to]) refuseLinks(this.dir, path);
     let kept = there;
     // Changed on its old board since the move was cut: that content is the latest.
     if ((old.updatedAt ?? "") > (there.updatedAt ?? "")) {
@@ -1885,9 +1885,7 @@ export class Store {
       checkCard(kept);
       writeAtomic(this.dir, join(this.boardDir(target.id), "cards", `${cardId}.json`), kept);
     }
-    for (const kind of ["comments", "history", "attachments"]) {
-      this.carry(join(this.boardDir(source.id), kind, cardId), join(this.boardDir(target.id), kind, cardId), kind === "history");
-    }
+    for (const { kind, from, to } of folders) this.carry(from, to, kind === "history");
     this.putAwayCopies(source, cardId);
     rmSync(join(this.boardDir(source.id), "cards", `${cardId}.json`), { force: true });
     this.recordMove(old, source, kept, target);
