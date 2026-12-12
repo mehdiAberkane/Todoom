@@ -9,6 +9,9 @@ from unittest import mock
 
 import todoom_agent as agent
 
+# Never the real config.json of this computer, which names a real board.
+agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
+
 
 class ClaudeEnvTest(unittest.TestCase):
     def test_secrets_are_not_passed_to_claude(self):
@@ -217,7 +220,7 @@ class SyncedFolderTest(unittest.TestCase):
             calls.append(("git",) + args)
             return ""
 
-        with mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "still_to_take", return_value=card),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
+        with mock.patch.object(agent, "BOARD_DIR", Path("board")), mock.patch.object(agent, "SANDBOX", ["docker"]),              mock.patch.object(agent, "git", side_effect=git),              mock.patch.object(agent, "git_setup", side_effect=lambda: calls.append("setup") or setup),              mock.patch.object(agent, "git_setup_changed", side_effect=lambda b: calls.append("check") or True),              mock.patch.object(agent, "update_base", side_effect=lambda: calls.append("update")),              mock.patch.object(agent, "branch_for", side_effect=lambda c: calls.append("branch") or "feature/t"),              mock.patch.object(agent, "stop_on_changed_setup", side_effect=SystemExit("stopped")),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "move"), mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "still_to_take", return_value=card),              mock.patch.object(agent, "run_claude", side_effect=AssertionError("Claude must not run")):
             with self.assertRaises(SystemExit):
                 agent.process(Path("c.json"), card, {})
         order = [c for c in calls if isinstance(c, str)]
@@ -236,7 +239,7 @@ class FreshCardTest(unittest.TestCase):
     def test_the_card_is_read_again_before_it_is_taken(self):
         import tempfile
         card = {"id": "abc", "title": "T", "columnId": "c1"}
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(agent, "BOARD_DIR", Path(tmp)):
             path = self.on_disk(tmp, {**card, "description": "changée entre-temps"})
             self.assertEqual(agent.still_to_take(path, self.cols)["description"], "changée entre-temps")
             for changed in ({"columnId": "c3"}, {"archivedAt": "2026-11-29T10:00:00.000Z"},
@@ -255,7 +258,7 @@ class FreshCardTest(unittest.TestCase):
         stale = {"id": "abc", "title": "T", "columnId": "c1", "description": "vieille"}
         fresh = {**stale, "description": "nouvelle"}
         written = []
-        with mock.patch.object(agent, "still_to_take", return_value=fresh),              mock.patch.object(agent, "git", return_value=""),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "move", side_effect=lambda p, c, col, cols: written.append(dict(c)) or (_ for _ in ()).throw(SystemExit)):
+        with mock.patch.object(agent, "BOARD_DIR", Path("board")), mock.patch.object(agent, "still_to_take", return_value=fresh),              mock.patch.object(agent, "git", return_value=""),              mock.patch.object(agent, "set_claim", return_value=[]),              mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "move", side_effect=lambda p, c, col, cols: written.append(dict(c)) or (_ for _ in ()).throw(SystemExit)):
             with self.assertRaises(SystemExit):
                 agent.process(Path("abc.json"), stale, self.cols)
         self.assertEqual(written[0]["description"], "nouvelle")
@@ -328,9 +331,11 @@ class LinksTest(unittest.TestCase):
         link_dir(self.outside, self.board / "cards")
         with self.assertRaises(agent.LinkRefused):
             agent.read_json(self.board / "cards" / "secret.json")
-        # Outside the data folder (config.json): not concerned.
+        # Outside the data folder: refused as data (TOD-182), read as the agent's own config.json.
         (self.outside / "config.json").write_text("{}", encoding="utf-8")
-        self.assertEqual(agent.read_json(self.outside / "config.json"), {})
+        with self.assertRaises(agent.LinkRefused):
+            agent.read_json(self.outside / "config.json")
+        self.assertEqual(agent.load_json(self.outside / "config.json"), {})
 
     def test_a_comment_is_not_written_through_a_linked_folder(self):
         (self.board / "comments").mkdir()
@@ -344,6 +349,34 @@ class LinksTest(unittest.TestCase):
         with self.assertRaises(agent.LinkRefused):
             agent.make_dir(self.board / "history" / "abc")
         self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_a_card_whose_id_leads_out_of_the_folder_writes_nothing_there(self):
+        # A merged branch made the agent write that card's history wherever its id said (TOD-182).
+        url = "https://github.com/o/r/pull/1"
+        for name, card_id in (("a", str(self.outside / "absolute")), ("b", "../../../../outside/relative")):
+            card = {"id": card_id, "title": "T", "branch": "fix/x", "mergeRequest": {"url": url, "state": "open"}}
+            agent.write_json(self.board / "cards" / f"{name}.json", card)
+            agent.write_json(self.board / "cards" / f"{name}2.json", {**card, "id": f"{name}2", "boardId": "other"})
+        before = {p.name: p.read_text(encoding="utf-8") for p in (self.board / "cards").iterdir()}
+        agent.read_card.bad_logged.clear()
+        with mock.patch.object(agent, "git", return_value="  fix/x"), self.assertLogs(agent.log, "WARNING"):
+            agent.mark_merged()
+        self.assertEqual(list(self.outside.iterdir()), [])
+        self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in (self.board / "cards").iterdir()}, before)
+        # Even a card that got past the check is written nowhere outside.
+        with self.assertRaises(agent.LinkRefused):
+            agent.add_comment({"id": str(self.outside / "absolute")}, "Bonjour")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_conflict_copies_stay_in_place_when_their_folder_is_a_link(self):
+        link_dir(self.outside, self.board / "conflicts")
+        cards = self.board / "cards"
+        agent.write_json(cards / "c1.json", {"id": "c1", "title": "Ancienne", "updatedAt": "1"})
+        agent.write_json(cards / "c1 (1).json", {"id": "c1", "title": "Recente", "updatedAt": "2"})
+        with self.assertLogs(agent.log, "WARNING"):
+            agent.settle_conflicts()
+        self.assertEqual(list(self.outside.iterdir()), [])
+        self.assertEqual([agent.read_json(cards / n)["title"] for n in ("c1.json", "c1 (1).json")], ["Ancienne", "Recente"])
 
     def test_a_temp_file_left_as_a_link_is_not_written_through(self):
         card = self.board / "cards" / "abc.json"
@@ -494,8 +527,15 @@ class ConflictCopyTest(unittest.TestCase):
 
 
 class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        # load_config sets the board handled: not for the tests that follow.
+        for name in ("BOARD_DIR", "REPO"):
+            patch = mock.patch.object(agent, name, None)
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def load(self, cfg):
-        with mock.patch.object(agent, "read_json", return_value=cfg):
+        with mock.patch.object(agent, "load_json", return_value=cfg):
             agent.load_config()
 
     def test_sandbox_defaults_to_none(self):
