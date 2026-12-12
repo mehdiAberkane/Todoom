@@ -1485,6 +1485,13 @@ describe("import (TOD-109)", () => {
     expect(store.cards(store.board(name)).some((c) => c.title === "x".repeat(500))).toBe(true);
   });
 
+  it("imports everything around a comment whose date can't be read (TOD-187)", () => {
+    const actions = ["2026-99-99T10:00:00Z", "hier"].map((date) => ({ type: "commentCard", date, data: { card: { id: trello.cards[0].id }, text: "Sans date" } }));
+    const { name, imported } = store.importBoard(file("dates.json", JSON.stringify({ ...trello, name: "Dates", actions })));
+    expect(imported).toEqual({ source: "trello", cards: 3, comments: 2 });
+    expect(store.cards(store.board(name))).toHaveLength(3);
+  });
+
   it("refuses a file over 20 MB", () => {
     const big = file("big.json", "");
     truncateSync(big, 20 * 1024 * 1024 + 1);

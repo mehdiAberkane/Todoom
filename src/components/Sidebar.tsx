@@ -14,6 +14,7 @@ import { t, tn } from "../lib/i18n";
 import { issueText } from "../lib/doctor";
 import { LIMITS } from "../lib/validate";
 import { backend } from "../lib/backend";
+import type { PreparedImport } from "../lib/importBoard";
 import type { SavedView } from "../lib/views";
 
 
@@ -30,7 +31,8 @@ interface Props {
   onToggleSweep: () => void;
   onCreate: (name: string, template: string) => void;
   /** A board read from a Trello or GitLab file. */
-  onImport: (board: ImportedBoard) => void;
+  /** Returns what couldn't be imported. */
+  onImport: (board: ImportedBoard) => PreparedImport["skipped"];
   /** The template chosen in the settings, preselected for a new board. */
   defaultTemplate: string;
   onMove: (movedId: string, ids: string[]) => void;
@@ -75,12 +77,12 @@ interface Props {
 }
 
 /** « Import (Trello, GitLab)… »: reads the chosen file and makes a board of it. */
-function ImportLink({ onImport }: { onImport: (board: ImportedBoard) => void }) {
+function ImportLink({ onImport }: { onImport: Props["onImport"] }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!error) return;
-    const id = window.setTimeout(() => setError(null), 10_000);
+    const id = window.setTimeout(() => setError(null), 20_000);
     return () => window.clearTimeout(id);
   }, [error]);
   const read = async (file: File | undefined) => {
@@ -89,7 +91,9 @@ function ImportLink({ onImport }: { onImport: (board: ImportedBoard) => void }) 
     try {
       const board = importFile(file.name, await file.text());
       if (!board.cards.length) throw new ImportError("empty");
-      onImport(board);
+      const { cards, comments } = onImport(board);
+      const left = [cards.length && tn("import.skippedCards", cards.length, { titles: cards.slice(0, 3).map((c) => `« ${c.slice(0, 40)} »`).join(", ") + (cards.length > 3 ? "…" : "") }), comments && tn("import.skippedComments", comments)];
+      if (cards.length || comments) setError(t("import.skipped", { what: left.filter(Boolean).join(" ; ") }));
     } catch (e) {
       setError(e instanceof ImportError ? t(`import.error.${e.message}` as "import.error.json") : String(e));
     } finally {
