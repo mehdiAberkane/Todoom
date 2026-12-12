@@ -16,6 +16,7 @@ import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./t
 import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
 import { writeOver } from "./writeOver";
+import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
 import { readAsBase64 } from "./fileData";
@@ -175,7 +176,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // The revision of the data shown (see afterLoad): set only once that data is in place.
   const revision = useRef<string | undefined>(undefined);
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
-  const reload = useCallback(async (): Promise<boolean> => {
+  const readFolder = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
     if (flushing.current) {
       reloadAsked.current = true;
@@ -217,6 +218,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       setSlow(false);
     }
   }, [backend]);
+  // Asked by the folder's watcher, the window coming back, a timer, Drive: one read at a time, the last one asked wins.
+  const reload = useMemo(() => oneAtATime(readFolder), [readFolder]);
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
