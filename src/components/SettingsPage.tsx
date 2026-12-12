@@ -7,6 +7,7 @@ import { ensurePermission, notifyPermission, show } from "../lib/notifier";
 import { imageToBackground } from "../lib/image";
 import { t } from "../lib/i18n";
 import { boardSetup, defaultTemplate } from "../lib/templates";
+import { CardTemplatesSection } from "./CardTemplatesSection";
 import { PALETTES, resolvePalette, THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
 import { previewAppearance } from "../lib/theme";
 import { SnapshotsSection } from "./SnapshotsSection";
@@ -277,6 +278,8 @@ export function SettingsPage({
         <p className="hint">{t("settings.boardTemplateColumns", { columns: boardSetup(template, boards).columns.map((c) => c.name).join(" · ") })}</p>
         <p className="hint">{t("settings.boardTemplateHint")}</p>
       </section>
+
+      <CardTemplatesSection templates={settings.cardTemplates ?? []} boards={boards} onSave={(cardTemplates) => onSave({ ...settings, backgroundDim: dim, cardTemplates })} />
 
       <section className="settings-section">
         <h2>{t("settings.notifications")}</h2>

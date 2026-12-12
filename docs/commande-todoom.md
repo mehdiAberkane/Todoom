@@ -65,6 +65,9 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom priority add\|rename\|color\|remove <tableau> <nom> […]` | pareil pour les niveaux de priorité : un niveau ajouté est le plus bas ; un niveau supprimé laisse ses cartes sans priorité. Le premier changement écrit P1, P2, P3 dans le tableau |
 | `todoom priority move <tableau> <nom> <position>` | change l'ordre des niveaux : 1 = le plus haut |
 | `todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]` | nouveau tableau, comme dans l’application : modèle « dev » par défaut (À faire, En cours, A verifier, Terminé, Backlog et leurs étiquettes), « simple », ou la configuration d’un tableau existant ; clé des cartes donnée tout de suite ; refusé si le nom existe déjà |
+| `todoom templates` | modèles de carte : les tiens, communs à tous les tableaux, puis `bug`, `feature` et `audit`. `todoom create … --template <nom>` part de l’un d’eux |
+| `todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>] [--item <texte>]... [--label <nom>]... [--priority <nom> \| --no-priority]` | crée ou modifie un modèle ; `--from` reprend une carte, `--item` remplace la checklist |
+| `todoom templates delete <nom>` | supprime un de ses modèles ; les cartes déjà créées ne changent pas |
 | `todoom cards <tableau> [--column <nom>] [--search <texte>] [--archived \| --waiting]` | cartes, colonne par colonne, sans description ; la prochaine carte d'une routine n'y est qu'à partir de quelques jours avant son échéance (`--waiting` liste celles qui attendent) |
 | `todoom checklist <carte> [--add <texte>]… [--check <élément>]… [--uncheck <élément>]… [--remove <élément>]…` | coche, décoche, ajoute ou retire des éléments de la checklist ; un élément se désigne par sa position (1 = le premier), son identifiant ou le début unique de son texte |
 | `todoom search [<texte>] [--archived] [--label <nom>] [--priority <nom>] [--column <nom>] [--claimed <nom>] [--since AAAA-MM-JJ]` | cartes de tous les tableaux qui ont le texte dans le titre, la description, la checklist ou les commentaires (`foundIn` dit où), et/ou qui passent les filtres |
@@ -142,7 +145,11 @@ section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sh
 `create_cards`, `wait_for_change`, `check_folder`, `repair_folder`, `unstick_card`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
-l'import, les instantanés et `update_settings` sont refusés (ils valent pour tout le dossier).
+l'import, les instantanés, `update_settings` et le changement des modèles de carte sont refusés (ils valent pour tout le dossier).
+
+**Modèles de carte** : `list_card_templates`, `save_card_template` (créer, modifier, renommer, ou partir d'une carte avec `from`) et
+`delete_card_template` ; `template` dans `create_card` et `create_cards` part d'un modèle. Une étiquette ou une priorité absente du
+tableau est ignorée. `--no-destructive` enlève les deux outils qui les changent.
 
 **Longues listes** : `list_cards` (100 cartes), `search_cards` (50) et `activity` (100 lignes) répondent par pages.
 Quand il en reste, la réponse le dit et donne le `cursor` de la suite ; `limit` change la taille d'une page (au plus 1000).

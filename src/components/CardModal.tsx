@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Board, Card, Claim } from "../types";
+import type { Board, Card, Claim, CustomTemplate } from "../types";
 import { addDays, dueStatus, formatDateTime, formatDue, now, uid } from "../lib/utils";
 import { conflicts, editsOf, mergeEdits, rebase, type Field } from "../lib/merge";
 import { t } from "../lib/i18n";
@@ -13,7 +13,8 @@ import { LinkSection, Mentions, type LinkProps } from "./LinkSection";
 import { ActivitySection, type ActivityProps } from "./ActivitySection";
 import { MarkdownView } from "./Markdown";
 import { toggleTask } from "../lib/markdown";
-import { applyTemplate, CARD_TEMPLATES } from "../lib/templates";
+import { applyTemplate, CARD_TEMPLATES, checkTemplates, putTemplate, templateOf } from "../lib/templates";
+import { SaveAsTemplate } from "./CardTemplatesSection";
 import { AttachmentsSection, filesOf, type AttachmentProps } from "./AttachmentsSection";
 import { branchName, branchUrl, MR_STATES, webUrl } from "../lib/dev";
 import { CARD_COLORS, toISODate } from "../lib/utils";
@@ -78,6 +79,9 @@ interface Props {
   };
   /** A message shown on opening, such as a file that couldn't be attached when the card was created. */
   notice?: string | null;
+  /** The user's card templates (TOD-192). */
+  templates: CustomTemplate[];
+  onSaveTemplates: (templates: CustomTemplate[]) => void;
 }
 
 /**
@@ -86,7 +90,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, onRestore, attachments, onItemToCard, transfer, create, notice }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -377,6 +381,19 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                   }}
                 >
                   {t(`tpl.cardName.${tpl}`)}
+                </button>
+              ))}
+              {templates.map((tpl) => (
+                <button
+                  key={tpl.name}
+                  className="filter-chip"
+                  title={t("ctpl.use")}
+                  onClick={() => {
+                    setDraft((d) => applyTemplate(d, tpl, board));
+                    if (tpl.description) setEditingDesc(true);
+                  }}
+                >
+                  {tpl.name}
                 </button>
               ))}
             </div>
@@ -797,6 +814,16 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               )}
             </div>
           )}
+          <SaveAsTemplate
+            title={draft.title}
+            templates={templates}
+            onSave={(name) => {
+              const next = putTemplate(templates, templateOf(draft, board, name));
+              const problem = checkTemplates(next);
+              if (!problem) onSaveTemplates(next);
+              return problem;
+            }}
+          />
           {!isNew && !card.archivedAt && (
             <button className="btn-ghost full" onClick={archive} title={t("cardModal.archiveTitle")}>
               {t("cardModal.archive")}

@@ -144,7 +144,7 @@ export interface McpOptions {
 }
 
 /** The tools --no-destructive takes away (TOD-163). */
-const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card"];
+const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template"];
 
 /** The parameters it takes away from the others: forcing, and what holds for every computer or prunes snapshots. */
 const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
@@ -579,11 +579,12 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         createLabels: z.boolean().optional().describe("Creates the labels the board doesn't have yet"),
         priority: z.string().optional().describe("Priority level name, e.g. P1; see list_boards"),
         due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Due date, YYYY-MM-DD"),
+        template: z.string().optional().describe("Card template by name (list_card_templates); description and priority given here win over its own"),
       },
       annotations: writes,
     },
-    ({ board, title, column, description, labels, createLabels, priority, due }) =>
-      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due })),
+    ({ board, title, column, description, labels, createLabels, priority, due, template }) =>
+      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due, template })),
   );
 
   server.registerTool(
@@ -602,6 +603,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
               labels: z.array(z.string()).optional(),
               priority: z.string().optional(),
               due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+              template: z.string().optional().describe("Card template by name"),
             }),
           )
           .min(1)
@@ -612,6 +614,49 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     },
     ({ board, cards, createLabels }) =>
       run(() => store.createMany(board, cards, { createLabels }).map((c) => ({ id: c.id, ref: c.ref, title: c.title, column: c.column }))),
+  );
+
+  server.registerTool(
+    "list_card_templates",
+    {
+      title: "List card templates",
+      description:
+        "The templates a new card can start from, for create_card's and create_cards' `template`: the user's (description, checklist, labels, priority; shared by every board), then the built-in bug, feature and audit. A label or priority the board doesn't have is left out of the card.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.cardTemplates()),
+  );
+
+  server.registerTool(
+    "save_card_template",
+    {
+      title: "Create or change a card template",
+      description:
+        "Creates one of the user's card templates, or changes the one of that name: the fields given, the others kept. Only when the user asks: templates hold for every board and computer. The built-in ones can't be changed.",
+      inputSchema: {
+        name: z.string().min(1).describe("Template name (case and accents ignored)"),
+        rename: z.string().min(1).optional().describe("Its new name"),
+        from: z.string().optional().describe("Card to take the description, checklist, labels and priority of (short id or id)"),
+        description: z.string().optional().describe("Markdown"),
+        checklist: z.array(z.string()).optional().describe("Replaces the whole checklist"),
+        labels: z.array(z.string()).optional().describe("Label names; those a board doesn't have are left out there"),
+        priority: z.string().nullable().optional().describe("Priority level name, or null for none"),
+      },
+      annotations: replaces,
+    },
+    ({ name, ...changes }) => run(() => store.saveCardTemplate(name, changes)),
+  );
+
+  server.registerTool(
+    "delete_card_template",
+    {
+      title: "Delete a card template",
+      description: "Deletes one of the user's card templates, for every board and computer; only when the user asks. The cards made from it don't change.",
+      inputSchema: { name: z.string().min(1) },
+      annotations: replaces,
+    },
+    ({ name }) => run(() => store.deleteCardTemplate(name)),
   );
 
   server.registerTool(

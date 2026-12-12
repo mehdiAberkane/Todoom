@@ -101,6 +101,7 @@ describe("schemas follow the code (TOD-94)", () => {
       readingCopy: true,
       weeklySummary: true,
       inbox: true,
+      cardTemplates: [{ name: "Revue", description: "", checklist: ["Lire"], labels: ["Bug"], priority: "P2" }],
       updatedAt: "2026-11-30T00:00:00Z",
     };
     expect(undescribed(settings, schema("settings"))).toEqual([]);

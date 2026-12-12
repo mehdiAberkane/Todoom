@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
-import { applyTemplate, boardSetup, defaultTemplate, fromSetup } from "./templates";
+import { applyTemplate, boardSetup, checkTemplates, defaultTemplate, fromSetup, MAX_TEMPLATES, putTemplate, templateOf } from "./templates";
+import { settingsProblem } from "./validate";
 
 // The templates follow the app's language, which defaults to the system's:
 // pin it so the test reads the same on a French PC and an English CI runner.
@@ -97,5 +98,51 @@ describe("card templates", () => {
     expect(applyTemplate(feature, "feature", source).labels).toEqual(["l1"]);
     expect(applyTemplate(card, "bug", source).labels).toEqual([]);
     expect(applyTemplate(card, "bug", source).title).toBe("Export");
+  });
+});
+
+describe("the user's card templates (TOD-192)", () => {
+  const review = { name: "Revue", description: "## À lire", checklist: ["Tests", "Sécurité"], labels: ["FONCTIONNALITE", "Absente"], priority: "haute" };
+  const blank = { title: "Export", description: "Mon texte", labels: [], checklist: [], priority: null } as unknown as Card;
+
+  it("fills a card, leaving out a label or priority the board doesn't have", () => {
+    const card = applyTemplate(blank, review, source);
+    expect(card).toMatchObject({ title: "Export", description: "## À lire", labels: ["l1"], priority: "p" });
+    expect(card.checklist.map((i) => [i.text, i.done])).toEqual([["Tests", false], ["Sécurité", false]]);
+    expect(applyTemplate(blank, { ...review, priority: "Urgent" }, source).priority).toBeNull();
+    // Clicked twice: nothing twice. Without a description, the card keeps its own.
+    expect(applyTemplate(card, review, source).checklist).toHaveLength(2);
+    expect(applyTemplate(blank, { ...review, description: "" }, source).description).toBe("Mon texte");
+  });
+
+  it("is made of a card, by names, and gives that card back", () => {
+    const card = applyTemplate(blank, review, source);
+    const made = templateOf({ ...card, checklist: card.checklist.map((i) => ({ ...i, done: true })) }, source, "Copie");
+    expect(made).toEqual({ name: "Copie", description: "## À lire", checklist: ["Tests", "Sécurité"], labels: ["Fonctionnalité"], priority: "Haute" });
+    expect(applyTemplate(blank, made, source).checklist.every((i) => !i.done)).toBe(true);
+  });
+
+  it("replaces the one of the same name, or the one renamed, and adds the others", () => {
+    const list = putTemplate([], { ...review, checklist: [" Tests ", "", "Tests"] });
+    expect(list[0].checklist).toEqual(["Tests"]);
+    expect(putTemplate(list, { ...review, name: "revue", description: "x" }).map((x) => x.description)).toEqual(["x"]);
+    expect(putTemplate(list, { ...review, name: "Relecture" }, "Revue").map((x) => x.name)).toEqual(["Relecture"]);
+    expect(putTemplate(list, { ...review, name: "Autre" })).toHaveLength(2);
+  });
+
+  it("says why a list can't be kept", () => {
+    const many = (n: number, description = "") => Array.from({ length: n }, (_, i) => ({ ...review, name: `M${i}`, description }));
+    expect(checkTemplates(many(MAX_TEMPLATES))).toBeNull();
+    expect(checkTemplates(many(MAX_TEMPLATES + 1))).toBe("full");
+    expect(checkTemplates(many(11, "x".repeat(100_000)))).toBe("big");
+    expect(checkTemplates([{ ...review, name: "" }])).toBe("name");
+    expect(checkTemplates([{ ...review, checklist: ["x".repeat(2_001)] }])).toBe("long");
+  });
+
+  it("is checked when the settings are read", () => {
+    const why = (cardTemplates: unknown) => settingsProblem({ cardTemplates });
+    expect(why([review])).toBeNull();
+    for (const bad of [{}, [null], [{ ...review, name: "" }], [{ ...review, description: 3 }], [{ ...review, checklist: [1] }], [{ ...review, checklist: undefined }], [{ ...review, labels: "Bug" }], [{ ...review, priority: 1 }]])
+      expect(why(bad)).toEqual({ code: "bad_field", field: "cardTemplates" });
   });
 });

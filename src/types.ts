@@ -238,7 +238,18 @@ export interface AppSettings {
   weeklySummary?: boolean;
   /** Ideas dropped from the phone into « boîte de réception » become cards; absent means on. */
   inbox?: boolean;
+  /** The user's card templates (TOD-192), for every board and computer; the three built-in ones aren't in it. */
+  cardTemplates?: CustomTemplate[];
   updatedAt: string;
+}
+
+/** A card template of the user's. Labels and priority by name: a board without them does without. */
+export interface CustomTemplate {
+  name: string;
+  description: string;
+  checklist: string[];
+  labels: string[];
+  priority?: string;
 }
 
 /** A data file read from the folder. */

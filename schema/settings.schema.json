@@ -131,6 +131,22 @@
       "type": "boolean",
       "description": "Files dropped into the data folder's « boîte de réception » (from a phone, « Share › Save to Drive ») become cards on the quick capture board, then are removed. Default true."
     },
+    "cardTemplates": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "The user's card templates, for every board and computer, besides the built-in ones (bug, feature, audit). The app and the command write at most 50.",
+      "items": {
+        "type": "object",
+        "required": ["name", "description", "checklist", "labels"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Unique among the templates, case and accents ignored." },
+          "description": { "type": "string", "maxLength": 100000, "description": "Markdown." },
+          "checklist": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 2000 } },
+          "labels": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 200 }, "description": "Label names; those a board doesn't have are left out of its cards." },
+          "priority": { "type": "string", "maxLength": 200, "description": "Priority level name; left out on a board without it." }
+        }
+      }
+    },
     "updatedAt": {
       "type": "string"
     }

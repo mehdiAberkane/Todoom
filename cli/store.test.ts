@@ -1788,3 +1788,44 @@ describe("a board's project sheet (TOD-127)", () => {
     expect(isRestorable("boards/../info.json")).toBe(false);
   });
 });
+
+describe("card templates from the command (TOD-192)", () => {
+  const written = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+
+  it("creates, uses, changes, renames and deletes one, keeping the other settings", () => {
+    store.setSettings({ theme: "light" }, { shared: true });
+    store.saveCardTemplate("Revue", { description: "## À lire", checklist: ["Tests"], labels: ["bug", "Absente"], priority: "P1" });
+    const card = store.create("Todoom", "Relire", { template: "revue" });
+    expect(card).toMatchObject({ title: "Relire", description: "## À lire", labels: ["Bug"], priority: "P1", checklist: [{ text: "Tests", done: false }] });
+    expect(store.create("Todoom", "À moi", { template: "Revue", description: "Autre", priority: "P3" })).toMatchObject({ description: "Autre", priority: "P3", labels: ["Bug"] });
+    expect(store.createMany("Todoom", [{ title: "Lot", template: "Revue" }])[0].description).toBe("## À lire");
+
+    store.saveCardTemplate("revue", { rename: "Relecture", priority: null });
+    expect(written()).toMatchObject({ theme: "light", cardTemplates: [{ name: "Relecture", description: "## À lire", checklist: ["Tests"] }] });
+    expect(written().cardTemplates[0].priority).toBeUndefined();
+    expect(store.deleteCardTemplate("relecture")).toEqual({ deleted: "Relecture" });
+    expect(written()).toMatchObject({ theme: "light", cardTemplates: [] });
+    expect(store.card(card.id).card.description).toBe("## À lire");
+  });
+
+  it("takes one from a card, and knows the built-in ones", () => {
+    const card = store.create("Todoom", "Modèle", { template: "bug", priority: "P2" });
+    expect(card).toMatchObject({ labels: ["Bug"], description: expect.stringContaining("## Constat") });
+    expect(store.saveCardTemplate("Le mien", { from: card.id, checklist: ["Lire"] })).toMatchObject({ labels: ["Bug"], priority: "P2", checklist: ["Lire"], description: card.description });
+    expect(store.cardTemplates().map((x) => x.name)).toEqual(["Le mien", "bug", "feature", "audit"]);
+  });
+
+  it("refuses an unknown or taken name, a built-in one, and any change limited to one board", () => {
+    expect(() => store.create("Todoom", "X", { template: "Rien" })).toThrow(/introuvable.*bug, feature, audit/);
+    expect(store.cards(store.board("Todoom"))).toHaveLength(0);
+    expect(() => store.deleteCardTemplate("bug")).toThrow(/d'origine/);
+    store.saveCardTemplate("A");
+    store.saveCardTemplate("B");
+    expect(() => store.saveCardTemplate("A", { rename: "b" })).toThrow(/existe déjà/);
+    expect(() => store.saveCardTemplate("C", { description: "x".repeat(100_001) })).toThrow(/trop long/);
+    const scoped = new Store(dir);
+    scoped.restrictTo("Todoom");
+    expect(() => scoped.saveCardTemplate("D")).toThrow(/--board/);
+    expect(scoped.create("Todoom", "Y", { template: "A" }).title).toBe("Y");
+  });
+});

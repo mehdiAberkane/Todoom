@@ -42,7 +42,7 @@ describe("MCP modes (TOD-163)", () => {
 
   it("announces only reading tools with --read-only, and refuses the others by name", async () => {
     const server = await connect({ readOnly: true });
-    expect(server.names.sort()).toEqual(["activity", "board_metrics", "check_folder", "dependency_graph", "due_cards", "export_board", "get_board", "get_board_info", "get_card", "get_settings", "list_attachments", "list_boards", "list_cards", "list_columns", "list_labels", "list_snapshots", "my_cards", "next_card", "project_sheet_guide", "search_cards", "wait_for_change"]);
+    expect(server.names.sort()).toEqual(["activity", "board_metrics", "check_folder", "dependency_graph", "due_cards", "export_board", "get_board", "get_board_info", "get_card", "get_settings", "list_attachments", "list_boards", "list_card_templates", "list_cards", "list_columns", "list_labels", "list_snapshots", "my_cards", "next_card", "project_sheet_guide", "search_cards", "wait_for_change"]);
     const refused = await server.call("create_card", { board: "Todoom", title: "Non" });
     expect(refused).toMatchObject({ isError: true });
     expect(refused.text).toContain("--read-only");
@@ -52,7 +52,7 @@ describe("MCP modes (TOD-163)", () => {
 
   it("keeps writing but nothing destructive with --no-destructive, also on one board", async () => {
     const server = await connect({ noDestructive: true, board: "Todoom" });
-    for (const gone of ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card"]) expect(server.names).not.toContain(gone);
+    for (const gone of ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template"]) expect(server.names).not.toContain(gone);
     expect(server.names).toEqual(expect.arrayContaining(["create_card", "claim_card", "archive_card", "trash_board", "update_settings"]));
     expect(params(server.tools, "claim_card")).not.toContain("force");
     expect(params(server.tools, "update_settings")).not.toContain("shared");

@@ -22,7 +22,7 @@ import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer
 import { ImportRefused, prepareImport, type PreparedImport } from "../src/lib/importBoard";
 import { captureBoard } from "../src/lib/capture";
 import { applyPatch, isSharedOnly, mergeSettings, parseLocal, settingOrigin, splitSave, type LocalSettings, type SettingOrigin } from "../src/lib/localSettings";
-import type { AppSettings } from "../src/types";
+import type { AppSettings, CustomTemplate } from "../src/types";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
@@ -40,7 +40,7 @@ import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_
 import { archiveDir, isCold } from "../src/lib/coldStorage";
 import { emptyInfo, INFO_SECTIONS, infoPath, isInfoSection, writeSection, type BoardInfo } from "../src/lib/boardInfo";
 import { boardInfoProblem } from "../src/lib/validate";
-import { boardSetup, defaultTemplate, fromSetup } from "../src/lib/templates";
+import { applyTemplate, boardSetup, CARD_TEMPLATES, checkTemplates, defaultTemplate, fromSetup, MAX_TEMPLATES, putTemplate, sameName, templateOf, type CardTemplate } from "../src/lib/templates";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
 import { byOrder, COLUMN_SORTS, columnSort, dropPlan, orderColumn, type ColumnSort } from "../src/lib/sorting";
@@ -538,6 +538,20 @@ export interface NewCard {
   labels?: string[];
   priority?: string | null;
   due?: string | null;
+  /** A card template by name, one of the user's or « bug », « feature », « audit » (TOD-192): the fields given win over it. */
+  template?: string;
+}
+
+/** What saveCardTemplate may set; a field left out is kept, or empty on a new template. */
+export interface TemplateChanges {
+  /** Renames it. */
+  rename?: string;
+  /** Takes the description, checklist, labels and priority of this card. */
+  from?: string;
+  description?: string;
+  checklist?: string[];
+  labels?: string[];
+  priority?: string | null;
 }
 
 /** The most cards or links one batch takes (TOD-164). */
@@ -1050,17 +1064,10 @@ export class Store {
     });
     if (opts.shared && tops.length) throw new TodoomError("reset revient aux réglages partagés pour ce PC : sans shared.");
 
-    const writeShared = (next: Record<string, unknown>) => {
-      next.updatedAt = nextUpdatedAt(raw.updatedAt as string | undefined);
-      const problem = settingsProblem(next);
-      if (problem) throw new TodoomError(refusal("Paramètres", problem));
-      writeAtomic(this.dir, join(this.dir, "settings.json"), next);
-    };
-
     if (opts.shared) {
       let next: Record<string, unknown> = { background: null, backgroundDim: 0.45, language: null, ...raw };
       for (const [key, value] of parsed) next = setPath(next, key, value);
-      writeShared(next);
+      this.writeSharedSettings(next);
       return this.settings();
     }
 
@@ -1075,7 +1082,7 @@ export class Store {
     const after = applyPatch(local, { set: split.patch.set, remove: [...split.patch.remove, ...tops] });
     const problemNext = settingsProblem({ ...mergeSettings(base, after), updatedAt: "" });
     if (problemNext) throw new TodoomError(refusal("Paramètres", problemNext));
-    if (split.base) writeShared({ ...split.base } as unknown as Record<string, unknown>);
+    if (split.base) this.writeSharedSettings({ ...split.base } as unknown as Record<string, unknown>);
     if (!problem && (Object.keys(split.patch.set).length || split.patch.remove.length || tops.length)) this.writeLocal(after);
     return this.settings();
   }
@@ -1710,16 +1717,16 @@ export class Store {
     const column = wanted.column ? this.column(board, wanted.column) : board.columns[0];
     if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a aucune colonne`);
     const at = new Date().toISOString();
-    return {
+    const bare: Card = {
       id: uid(),
       number: nextNumber(onBoard, board.archivedNumber),
       boardId: board.id,
       columnId: column.id,
       order: this.position(board, column.id, "bottom", undefined, onBoard),
       title: wanted.title.trim(),
-      description: wanted.description ?? "",
+      description: "",
       labels: this.labelIds(board, wanted.labels ?? []),
-      priority: this.priorityId(board, wanted.priority),
+      priority: null,
       due: wanted.due ?? null,
       checklist: [],
       links: [],
@@ -1730,6 +1737,88 @@ export class Store {
       createdAt: at,
       updatedAt: at,
     };
+    const card = wanted.template ? applyTemplate(bare, this.cardTemplate(wanted.template), board) : bare;
+    return { ...card, description: wanted.description ?? card.description, priority: this.priorityId(board, wanted.priority) ?? card.priority };
+  }
+
+  private customTemplates(): CustomTemplate[] {
+    return (this.rawSettings() as unknown as AppSettings).cardTemplates ?? [];
+  }
+
+  /** A template by name: the user's first, else a built-in one (by its id, or its name in the interface's language). */
+  private cardTemplate(wanted: string): CardTemplate | CustomTemplate {
+    setLang(this.language());
+    const mine = this.customTemplates();
+    const builtIn = CARD_TEMPLATES.find((id) => sameName(id, wanted) || sameName(t(`tpl.cardName.${id}`), wanted));
+    const found = mine.find((x) => sameName(x.name, wanted)) ?? builtIn;
+    if (!found) throw new TodoomError(`Modèle de carte introuvable : « ${wanted} ». Modèles : ${[...mine.map((x) => x.name), ...CARD_TEMPLATES].join(", ")}`);
+    return found;
+  }
+
+  /** The card templates (TOD-192): the user's, for every board, then the three built-in ones. */
+  cardTemplates() {
+    setLang(this.language());
+    return [
+      ...this.customTemplates().map((x) => ({ name: x.name, description: x.description, checklist: x.checklist, labels: x.labels, priority: x.priority ?? null, builtIn: false })),
+      ...CARD_TEMPLATES.map((id) => ({ name: id, title: t(`tpl.cardName.${id}`), description: t(`tpl.card.${id}`), builtIn: true })),
+    ];
+  }
+
+  /** Creates or changes one of the user's templates; with `from`, what it doesn't say otherwise comes from that card. */
+  saveCardTemplate(name: string, changes: TemplateChanges = {}) {
+    this.refuseScopedTemplates();
+    const templates = this.customTemplates();
+    const known = templates.find((x) => sameName(x.name, name));
+    const newName = (changes.rename ?? known?.name ?? name).trim();
+    if (!newName) throw new TodoomError("Modèle de carte : nom vide");
+    if (changes.rename !== undefined && !known) throw new TodoomError(`Modèle de carte introuvable : « ${name} ». Les modèles d'origine ne se modifient pas.`);
+    if (templates.some((x) => x !== known && sameName(x.name, newName))) throw new TodoomError(`Un modèle « ${newName} » existe déjà`);
+    const source = changes.from ? this.card(changes.from) : null;
+    const base: CustomTemplate = source ? templateOf(source.card, source.board, newName) : (known ?? { name: newName, description: "", checklist: [], labels: [] });
+    const { priority: before, ...rest } = base;
+    const priority = changes.priority === undefined ? before : changes.priority?.trim() || undefined;
+    const next = putTemplate(
+      templates,
+      {
+        ...rest,
+        name: newName,
+        description: changes.description ?? base.description,
+        checklist: changes.checklist ?? base.checklist,
+        labels: changes.labels ?? base.labels,
+        ...(priority ? { priority } : {}),
+      },
+      known?.name,
+    );
+    const problem = checkTemplates(next);
+    if (problem) throw new TodoomError(`Modèle refusé : ${{ name: "nom vide", long: "un des textes est trop long", full: `${MAX_TEMPLATES} modèles au plus`, big: "les modèles prendraient trop de place" }[problem]}`);
+    this.writeTemplates(next);
+    return this.cardTemplates().find((x) => !x.builtIn && x.name === newName);
+  }
+
+  /** Deletes one of the user's templates; the cards made from it keep everything. */
+  deleteCardTemplate(name: string) {
+    this.refuseScopedTemplates();
+    const templates = this.customTemplates();
+    const found = templates.find((x) => sameName(x.name, name));
+    if (!found) throw new TodoomError(`Modèle de carte introuvable : « ${name} ». Les modèles d'origine ne se suppriment pas.`);
+    this.writeTemplates(templates.filter((x) => x !== found));
+    return { deleted: found.name };
+  }
+
+  private refuseScopedTemplates() {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les modèles de carte valent pour tous les tableaux.");
+  }
+
+  private writeTemplates(cardTemplates: CustomTemplate[]) {
+    this.writeSharedSettings({ background: null, backgroundDim: 0.45, language: null, ...this.rawSettings(), cardTemplates });
+  }
+
+  /** Writes settings.json, as a newer version of it, checked first. */
+  private writeSharedSettings(next: Record<string, unknown>) {
+    const written = { ...next, updatedAt: nextUpdatedAt(this.rawSettings().updatedAt as string | undefined) };
+    const problem = settingsProblem(written);
+    if (problem) throw new TodoomError(refusal("Paramètres", problem));
+    writeAtomic(this.dir, join(this.dir, "settings.json"), written);
   }
 
   update(cardId: string, changes: CardChanges): CardView {

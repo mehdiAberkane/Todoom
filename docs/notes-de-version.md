@@ -16,6 +16,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Dossier de données.** Todoom ne parcourt plus que ses propres dossiers : des fichiers JSON étrangers déposés là ne sont plus ni lus ni gardés en mémoire. Au-delà de 100 000 fichiers ou de 500 Mo, le chargement s'arrête avec un message. La raison d'une erreur de lecture s'affiche maintenant en bas à gauche.
 - **Rechargement.** Le dossier n'est plus lu deux fois en même temps : un état plus ancien ne peut plus s'afficher un instant par-dessus un plus récent.
 - **Recherche dans tous les tableaux.** Plus rapide quand les cartes ont beaucoup de commentaires.
+- **Modèles de carte.** Tu peux créer les tiens : « Enregistrer comme modèle » dans une carte, ou Paramètres › Modèles de carte. Ils remplissent la description, la checklist, les étiquettes et la priorité, sur tous les tableaux. Aussi dans la commande (`todoom templates`) et le serveur MCP.
 - **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés. Une commande git ou gh qui ne répond pas est arrêtée, la carte passe en « Echec » avec la raison, et l'agent continue. Son compte rendu distingue les commits de cet essai de ceux des essais précédents, et nomme les nouveaux fichiers oubliés hors de git.
 
 ## v0.30.2

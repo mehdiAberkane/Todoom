@@ -69,7 +69,14 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom show <carte>
   todoom create <tableau> <titre> [--column <nom>] [--description <texte>]
                 [--label <nom>]... [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]
-                                              --create-labels : crée les étiquettes qui manquent
+                [--template <nom>]            --create-labels : crée les étiquettes qui manquent
+                                              --template : part d'un modèle de carte
+  todoom templates                            modèles de carte : les tiens, puis bug, feature et audit
+  todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>]
+                [--item <texte>]... [--label <nom>]... [--priority <nom> | --no-priority]
+                                              crée ou modifie un modèle, commun à tous les tableaux
+                                              --item : remplace la checklist
+  todoom templates delete <nom>               supprime un de ses modèles
   todoom update <carte> [--title <texte>] [--description <texte>] [--append <texte>]
                 [--label <nom>]... [--create-labels] [--unlabel <nom>]... [--priority <nom> | --no-priority]
                 [--due AAAA-MM-JJ | --no-due] [--branch <nom> | --no-branch]
@@ -99,7 +106,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
         [--since <date>]                      sans --timeout)
   todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
-        [--create-labels]                     column, description, labels, priority, due)
+        [--create-labels]                     column, description, labels, priority, due, template)
   todoom link-many <f.json | ->               plusieurs liens (liste d'objets card, type, other)
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
   todoom settings                             réglages de ce PC, et d'où ils viennent (ce PC, partagés, par défaut)
@@ -274,6 +281,9 @@ export async function main(argv: string[]): Promise<number> {
       csv: { type: "boolean" },
       details: { type: "boolean" },
       template: { type: "string" },
+      from: { type: "string" },
+      rename: { type: "string" },
+      item: { type: "string", multiple: true },
       repo: { type: "string" },
       section: { type: "string" },
       set: { type: "string" },
@@ -614,9 +624,21 @@ export async function main(argv: string[]): Promise<number> {
           createLabels: o["create-labels"],
           priority: o.priority ?? null,
           due: o.due ?? null,
+          template: o.template,
         }),
       );
       return 0;
+
+    case "templates": {
+      const [action, ...words] = rest;
+      const name = words.join(" ");
+      if (!action) out(store().cardTemplates());
+      else if (action === "save" && name)
+        out(store().saveCardTemplate(name, { rename: o.rename, from: o.from, description: text(o.description), checklist: o.item, labels: o.label, priority: o["no-priority"] ? null : o.priority }));
+      else if (action === "delete" && name) out(store().deleteCardTemplate(name));
+      else throw new TodoomError("Usage : todoom templates [save <nom> … | delete <nom>]");
+      return 0;
+    }
 
     case "update": {
       need(1, "update <carte> [--title …] [--description …] [--append …] [--label …] [--due …]");
