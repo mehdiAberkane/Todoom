@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, Card, Claim } from "../types";
 import { addDays, dueStatus, formatDateTime, formatDue, now, uid } from "../lib/utils";
-import { conflicts, mergeEdits, rebase, type Field } from "../lib/merge";
+import { conflicts, editsOf, mergeEdits, rebase, type Field } from "../lib/merge";
 import { t } from "../lib/i18n";
 import { priorityOf, prioritiesOf } from "../lib/priority";
 
@@ -53,7 +53,8 @@ interface Props {
   transfer?: {
     boards: Board[];
     onDuplicate: (current: Card) => void;
-    onMoveToBoard: (current: Card, boardId: string, columnId: string) => Promise<void>;
+    /** `edits`: what was changed in the window and not saved yet, to move along (TOD-179). */
+    onMoveToBoard: (edits: Partial<Card>, boardId: string, columnId: string) => Promise<void>;
   };
   /**
    * A new card (with `isNew`): links, claim, files and a first comment are kept here
@@ -102,9 +103,10 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   };
   const doMove = async () => {
     if (!transfer || !moveTo?.columnId) return;
+    if (pending.length) return close(); // a field also changed elsewhere: choose first
     setMoveError(null);
     try {
-      await transfer.onMoveToBoard(current(), moveTo.boardId, moveTo.columnId);
+      await transfer.onMoveToBoard(editsOf(base, cleaned()), moveTo.boardId, moveTo.columnId);
     } catch (e) {
       setMoveError(e instanceof Error ? e.message : String(e));
     }
@@ -736,6 +738,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                 className="btn-ghost full"
                 title={t("transfer.duplicateTitle")}
                 onClick={() => {
+                  if (pending.length) return close(); // a field also changed elsewhere: choose first
                   const now = current();
                   finish(false, new Set());
                   transfer.onDuplicate(now);

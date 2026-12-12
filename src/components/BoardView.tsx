@@ -849,10 +849,10 @@ export function BoardView({
                 const copy = actions.duplicateCard(current);
                 setTimeout(() => setOpenCardId(copy.id), 0);
               },
-              onMoveToBoard: async (current, boardId, columnId) => {
+              onMoveToBoard: async (edits, boardId, columnId) => {
                 const target = allBoards.find((b) => b.id === boardId);
                 if (!target) return;
-                const moved = await actions.moveCardToBoard(current, target, columnId);
+                const moved = await actions.moveCardToBoard(openCard, edits, target, columnId);
                 onOpenElsewhere(target.id, moved.id);
               },
             }}

@@ -2,6 +2,7 @@
 
 import type { Board, Card } from "../types";
 import { prioritiesOf } from "./priority";
+import { nextNumber } from "./shortid";
 import { uid } from "./ids";
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -15,6 +16,19 @@ export function mapByName(card: Pick<Card, "labels" | "priority">, from: Board, 
   const priorityName = prioritiesOf(from).find((p) => p.id === card.priority)?.name;
   const priority = priorityName ? (prioritiesOf(to).find((p) => plain(p.name) === plain(priorityName))?.id ?? null) : null;
   return { labels: [...new Set(labels)], priority };
+}
+
+/**
+ * A card as it goes to another board, at the bottom of a column: `edits` is what
+ * its open window holds and has not saved yet (TOD-179), put over the latest
+ * version. `before` is the card with them, still on its board: what an undo gives back.
+ */
+export function movedTo(latest: Card, edits: Partial<Card>, from: Board, to: Board, columnId: string, targetCards: Card[]): { before: Card; moved: Card } {
+  const before: Card = { ...latest, ...edits };
+  const others = targetCards.filter((c) => c.id !== latest.id);
+  const order = others.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+  const moved = { ...before, ...mapByName(before, from, to), boardId: to.id, columnId, order, number: nextNumber(others, to.archivedNumber) };
+  return { before, moved };
 }
 
 /**

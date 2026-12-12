@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Déplacer une carte vers un autre tableau.** Les modifications faites dans la carte ouverte la suivent, au lieu d'être perdues. Annuler le déplacement les garde aussi.
+
 ## v0.30.2
 
 - **Menu Exporter.** Sur un tableau avec une image de fond, ses choix passaient sous les colonnes et ne se cliquaient pas. Ils s'affichent maintenant par-dessus.
