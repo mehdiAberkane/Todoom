@@ -41,7 +41,7 @@ import { BoardContext, contextSummary } from "./BoardContext";
 import { BulkBar } from "./BulkBar";
 import { LanesView } from "./LanesView";
 import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
-import type { Attachment, Column } from "../types";
+import type { Attachment, Column, CustomTemplate } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
 import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
 import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
@@ -77,6 +77,8 @@ export function BoardView({
   attachments,
   allBoards,
   info,
+  templates,
+  onSaveTemplates,
 }: {
   board: Board;
   cards: Card[];
@@ -105,6 +107,9 @@ export function BoardView({
   allBoards: Board[];
   /** The board's project sheet (TOD-129), if it has one. */
   info?: BoardInfo;
+  /** The user's card templates (TOD-192). */
+  templates: CustomTemplate[];
+  onSaveTemplates: (templates: CustomTemplate[]) => void;
 }) {
   // Everything below works on the cards still on the board; archived ones only show in the archive.
   // The next cards of routines wait off the board until a few days before they are due (TOD-82).
@@ -829,6 +834,8 @@ export function BoardView({
       {openCard && (
         <ErrorBoundary key={openCard.id} file={`boards/${openCard.boardId}/cards/${openCard.id}.json`}>
           <CardModal
+            templates={templates}
+            onSaveTemplates={onSaveTemplates}
             key={openCard.id}
             card={openCard}
             board={board}
@@ -884,6 +891,8 @@ export function BoardView({
       )}
       {newCard && (
         <CardModal
+          templates={templates}
+          onSaveTemplates={onSaveTemplates}
           key={newCard.id}
           card={newCard}
           board={newCardBoard}

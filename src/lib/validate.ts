@@ -151,6 +151,16 @@ const BOARD_LIMITS: Limit[] = [
   ["repo", LIMITS.url, len],
 ];
 
+/** A card template of the user's (TOD-192): a card made from it must fit too. */
+const textUpTo = (max: number, min = 0) => (v: unknown) => isString(v) && len(v) >= min && len(v) <= max;
+const isTemplate = shaped([
+  ["name", textUpTo(LIMITS.name, 1)],
+  ["description", textUpTo(LIMITS.text)],
+  ["checklist", (v) => v !== undefined && listOf(textUpTo(LIMITS.itemText))(v) && len(v) <= LIMITS.items],
+  ["labels", (v) => v !== undefined && listOf(textUpTo(LIMITS.name))(v) && len(v) <= LIMITS.labels],
+  ["priority", optional(textUpTo(LIMITS.name))],
+]);
+
 const SETTINGS: Check[] = [
   ["background", nullable(isImageDataUrl)],
   ["backgroundDim", optional(isNumber)],
@@ -168,6 +178,7 @@ const SETTINGS: Check[] = [
   ["readingCopy", optional(isBoolean)],
   ["weeklySummary", optional(isBoolean)],
   ["inbox", optional(isBoolean)],
+  ["cardTemplates", (v) => listOf(isTemplate)(v) && len(v) <= LIMITS.items],
   ["updatedAt", optional(isStamp)],
 ];
 
@@ -303,7 +314,7 @@ export const settingsProblem = (raw: unknown) => problem(raw, SETTINGS, false);
  * Settings that hold for the whole data folder (TOD-121): only the shared settings.json has them.
  * Turned back on by one computer, two of them would turn the same phone idea into two cards.
  */
-export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox"];
+export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox", "cardTemplates"];
 /** The settings a computer may hold for itself, over the shared ones; null there means the default value. */
 export const LOCAL_SETTINGS = SETTINGS.filter(([f]) => f !== "updatedAt" && !SHARED_ONLY_SETTINGS.includes(f)).map(
   ([f, ok]): Check => [f, (v) => v === null || ok(v)],

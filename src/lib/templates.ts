@@ -1,9 +1,11 @@
 // Templates: what a new board starts with, and the outline a new card can start from.
 
-import type { Board, Card, Column, Label, Priority } from "../types";
+import type { Board, Card, Column, CustomTemplate, Label, Priority } from "../types";
 import { t } from "./i18n";
 import { uid } from "./ids";
+import { prioritiesOf, priorityOf } from "./priority";
 import { LABEL_COLORS } from "./utils";
+import { LIMITS } from "./validate";
 
 /** "simple", "dev", or "copy:<board id>" to start from an existing board's set-up. */
 export type BoardTemplate = string;
@@ -98,7 +100,8 @@ const TEMPLATE_LABELS: Record<CardTemplate, string[]> = {
  * A card from a template: its description outline, and the board's matching
  * label (the first found) added. Its title and the rest are kept.
  */
-export function applyTemplate(card: Card, template: CardTemplate, board: Board): Card {
+export function applyTemplate(card: Card, template: CardTemplate | CustomTemplate, board: Board): Card {
+  if (typeof template !== "string") return applyCustom(card, template, board);
   const wanted = TEMPLATE_LABELS[template];
   const label = board.labels.find((l) => wanted.includes(plain(l.name)));
   return {
@@ -106,4 +109,53 @@ export function applyTemplate(card: Card, template: CardTemplate, board: Board):
     description: t(`tpl.card.${template}`),
     labels: label && !card.labels.includes(label.id) ? [...card.labels, label.id] : card.labels,
   };
+}
+
+/** The same name for a template, a label or a priority: case and accents aside. */
+export const sameName = (a: string, b: string) => plain(a) === plain(b);
+
+/** The user's template on a card: what the board doesn't have (label, priority) is left out, never refused (TOD-192). */
+function applyCustom(card: Card, template: CustomTemplate, board: Board): Card {
+  const labels = board.labels.filter((l) => template.labels.some((name) => sameName(name, l.name))).map((l) => l.id);
+  const priority = template.priority ? prioritiesOf(board).find((p) => sameName(p.name, template.priority!)) : undefined;
+  const known = new Set(card.checklist.map((i) => i.text));
+  return {
+    ...card,
+    description: template.description || card.description,
+    labels: [...new Set([...card.labels, ...labels])],
+    priority: priority?.id ?? card.priority,
+    checklist: [...card.checklist, ...template.checklist.filter((text) => !known.has(text)).map((text) => ({ id: uid(), text, done: false }))],
+  };
+}
+
+/** A template made of a card: its description, its checklist unchecked, its labels and priority by name. */
+export function templateOf(card: Card, board: Board, name: string): CustomTemplate {
+  const priority = priorityOf(board, card)?.name;
+  return {
+    name,
+    description: card.description,
+    checklist: card.checklist.map((i) => i.text),
+    labels: board.labels.filter((l) => card.labels.includes(l.id)).map((l) => l.name),
+    ...(priority ? { priority } : {}),
+  };
+}
+
+/** The list with `template` in the place of the one called `was`, or of its own name, else at the end. */
+export function putTemplate(templates: CustomTemplate[], template: CustomTemplate, was: string | null = null): CustomTemplate[] {
+  const checklist = [...new Set(template.checklist.map((text) => text.trim()).filter(Boolean))];
+  const clean = { ...template, name: template.name.trim(), checklist };
+  const at = templates.findIndex((x) => sameName(x.name, was ?? clean.name));
+  return at < 0 ? [...templates, clean] : templates.map((x, i) => (i === at ? clean : x));
+}
+
+/** All the templates are in settings.json, read with the board: they must stay small. */
+export const MAX_TEMPLATES = 50;
+export const MAX_TEMPLATES_TEXT = 1_000_000;
+
+/** Why a list of templates can't be kept, or null. */
+export function checkTemplates(templates: CustomTemplate[]): "name" | "long" | "full" | "big" | null {
+  if (templates.some((x) => !x.name)) return "name";
+  if (templates.some((x) => x.name.length > LIMITS.name || x.description.length > LIMITS.text || x.checklist.length > LIMITS.items || x.checklist.some((i) => i.length > LIMITS.itemText))) return "long";
+  if (templates.length > MAX_TEMPLATES) return "full";
+  return JSON.stringify(templates).length > MAX_TEMPLATES_TEXT ? "big" : null;
 }

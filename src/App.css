@@ -926,6 +926,15 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .new-board-options select { flex: 1; min-width: 0; font-size: 12px; }
 .card-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; }
 
+.template-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
+.template-list li { display: flex; align-items: center; gap: 10px; }
+.template-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.template-form { display: flex; flex-direction: column; gap: 10px; max-width: 560px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.template-form label { display: flex; flex-direction: column; gap: 4px; }
+.template-form textarea { resize: vertical; }
+.template-form select { align-self: flex-start; }
+.template-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
 /* Attachments */
 .drop-area { display: contents; }
 .card-modal.dropping { outline: 2px dashed var(--accent-2); outline-offset: -6px; }

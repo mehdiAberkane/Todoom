@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { Card } from "./types";
+import type { Card, CustomTemplate } from "./types";
+
 import "./App.css";
 import "./themes.css";
 import { backend, isTauri } from "./lib/backend";
@@ -53,6 +54,9 @@ import { GlobalSearch } from "./components/GlobalSearch";
 import { CommandPalette, ShortcutsHelp, type Command } from "./components/CommandPalette";
 import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
+
+/** One empty list, so a board is not drawn again for nothing. */
+const NO_TEMPLATES: CustomTemplate[] = [];
 
 const PRESENCE_WINDOW_MS = 3 * 60_000;
 /** A routine finished less than this long ago gets its « comes back on… » notice here. */
@@ -571,6 +575,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             allBoards={activeBoards}
             history={data.history}
             info={data.info[board.id]}
+            templates={appSettings.cardTemplates ?? NO_TEMPLATES}
+            onSaveTemplates={(cardTemplates) => layers.save({ ...appSettings, cardTemplates })}
           />
         ) : status === "loading" || pending.length > 0 ? (
           <div className="empty-state">

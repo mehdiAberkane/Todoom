@@ -65,6 +65,7 @@ outil refusé pour cette raison ne se contourne pas par la commande : le dire à
 - `list_columns`, `create_column`, `update_column` (aussi `collapsed` : replier ou ouvrir), `delete_column` (ses cartes sont archivées, pas effacées) ;
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
 - `list_cards`, `get_card`, `create_card`, `create_cards` (en lot, tout ou rien), `update_card`, `move_card` (aussi avant / après une carte) ;
+- `list_card_templates`, `save_card_template`, `delete_card_template` : modèles de carte de l'utilisateur, communs à tous les tableaux (`cardTemplates` de `settings.json`), en plus de `bug`, `feature` et `audit` ; `template` dans `create_card` / `create_cards` part de l'un d'eux. Les créer, changer ou supprimer : seulement si l'utilisateur le demande ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux, aussi dans les commentaires et checklists, avec filtres), `my_cards` (cartes prises ici) ;
 - `check_folder` (ce qui cloche dans le dossier, sans rien changer), `repair_folder` et `unstick_card` (seulement si l'utilisateur le demande) ;
 - `wait_for_change` : attendre qu'une carte d'un tableau bouge, au lieu de relire en boucle ;
