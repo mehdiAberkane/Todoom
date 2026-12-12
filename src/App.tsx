@@ -24,6 +24,7 @@ import { veilOf } from "./lib/appearance";
 import { MetricsPage } from "./components/MetricsPage";
 import { CalendarPage } from "./components/CalendarPage";
 import { UndoToast } from "./components/UndoToast";
+import { RefusedToast } from "./components/RefusedToast";
 import { ActivityPage } from "./components/ActivityPage";
 import { ViewPage } from "./components/ViewPage";
 import { rescheduled } from "./lib/calendar";
@@ -83,7 +84,7 @@ export default function App() {
 }
 
 function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, reload } = useTodoom(backend, notifyChanges);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, reload } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -577,6 +578,7 @@ function Workspace({ dataDir, onSettings }: { dataDir: string; onSettings: () =>
       )}
       {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
       <UndoToast lastAction={lastAction} onUndo={actions.undo} onRedo={actions.redo} />
+      <RefusedToast refused={refused} />
       <RoutineToast notice={routineNotice} onStop={stopRoutine} />
       {showCapture && (
         <Modal onClose={() => setShowCapture(false)} className="capture-modal">

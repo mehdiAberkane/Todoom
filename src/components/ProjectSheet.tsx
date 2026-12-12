@@ -4,6 +4,7 @@ import type { Author, Board } from "../types";
 import { INFO_SECTIONS, type BoardInfo, type CheckState, type InfoSection } from "../lib/boardInfo";
 import { agentPrompt, draftOf, fieldsOf, isFilled, SHEET_FIELDS, STATE_ICON, tk, type Col, type Draft, type FieldSpec, type ProjectLife } from "../lib/sheetFields";
 import { locale, t, tn } from "../lib/i18n";
+import { LIMITS } from "../lib/validate";
 import { Markdown } from "./Markdown";
 
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -28,7 +29,7 @@ export function ProjectSheet({
   boards: Board[];
   info: BoardInfo | undefined;
   life: ProjectLife;
-  onSave: (section: InfoSection, fields: Record<string, unknown>) => void;
+  onSave: (section: InfoSection, fields: Record<string, unknown>) => boolean;
   onOpenContext: () => void;
   onShowReviews: () => void;
 }) {
@@ -140,13 +141,16 @@ function SheetSection({
   board: Board;
   boards: Board[];
   boardName: (id: string) => string;
-  onSave: (fields: Record<string, unknown>) => void;
+  /** Whether it was written: not when a text is longer than the sheet allows. */
+  onSave: (fields: Record<string, unknown>) => boolean;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [refused, setRefused] = useState(false);
   const filled = isFilled(values);
   const save = () => {
-    if (draft) onSave(fieldsOf(section, draft));
-    setDraft(null);
+    const ok = !draft || onSave(fieldsOf(section, draft));
+    setRefused(!ok);
+    if (ok) setDraft(null);
   };
   return (
     <section className={`sheet-section ${draft ? "editing" : ""}`}>
@@ -159,12 +163,13 @@ function SheetSection({
         )}
       </header>
       {draft ? (
-        <SectionForm section={section} draft={draft} setDraft={setDraft} board={board} boards={boards} onSave={save} onCancel={() => setDraft(null)} />
+        <SectionForm section={section} draft={draft} setDraft={setDraft} board={board} boards={boards} onSave={save} onCancel={() => (setRefused(false), setDraft(null))} />
       ) : filled ? (
         <SectionView section={section} values={values!} boardName={boardName} />
       ) : (
         <p className="muted">{tk(`sheet.hint.${section}`)}</p>
       )}
+      {refused && <div className="error-box">{t("sheet.refused", { text: LIMITS.text, line: LIMITS.itemText })}</div>}
       {!draft && typeof values?.filledAt === "string" && (
         <p className="sheet-meta">{t("sheet.filledBy", { date: when(values.filledAt), who: who(values.filledBy as Author | undefined) || "—" })}</p>
       )}

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, FileEntry, Loaded } from "./backend";
 import type { AppSettings, Attachment, Board, Card, CardComment, Claim, HistoryEvent, LinkType } from "../types";
 import { nextUpdatedAt, now, reorder, uid } from "./utils";
-import { boardInfoProblem, boardProblem, cardProblem, commentProblem } from "./validate";
+import { boardInfoProblem, boardProblem, cardProblem, commentProblem, type IssueReason } from "./validate";
+import { issueText } from "./doctor";
+import { clipTitle, fitTitle } from "./newCard";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, isDoneName, withLink, withoutLink } from "./links";
@@ -161,6 +163,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const openGroup = useRef<UndoGroup | null>(null);
   // Redo (TOD-165): what each undo wrote, so that it can be undone in turn.
   const redoable = useRef<UndoGroup[]>([]);
+  /** A change not written, because the app would refuse to read it back (TOD-181); told to the user. */
+  const [refused, setRefused] = useState<{ reason: IssueReason } | null>(null);
   const capture = useRef<UndoGroup | null>(null);
   const tracking = useRef(true);
   const groupSeq = useRef(0);
@@ -407,10 +411,21 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       if (deleted) group.deleted[entry.id] = deleted;
     };
 
+    /**
+     * Whether a file must not be written: the app would leave it out at the next
+     * read, and what it holds would vanish from the screen. The windows check what
+     * is typed in them first; this is for everything else.
+     */
+    const refuse = (reason: IssueReason | null): boolean => {
+      if (reason) setRefused({ reason });
+      return !!reason;
+    };
+
     /** Writes a card; `agent` signs its history when the app did it on its own (« Todoom »). */
     const saveCard = (card: Card, agent?: string) => {
       const prev = currentCard(card.id, card.boardId);
       const saved = { ...card, updatedAt: nextUpdatedAt(card.updatedAt) };
+      if (refuse(cardProblem(saved))) return;
       lastSaved.current.set(saved.id, saved);
       track({ kind: "card", id: saved.id, before: prev ?? null, after: saved });
       recordHistory(prev, saved, agent);
@@ -540,24 +555,26 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
      * computer and dated, as the todoom command does: the fields given replace
      * those there, null removes one.
      */
-    const saveBoardInfo = (boardId: string, section: InfoSection, fields: Record<string, unknown>) => {
-      if (!hostRef.current) return;
+    const saveBoardInfo = (boardId: string, section: InfoSection, fields: Record<string, unknown>): boolean => {
+      if (!hostRef.current) return false;
       const before = dataRef.current.info[boardId] ?? emptyInfo(boardId);
       const next: BoardInfo = {
         ...writeSection(before, section, fields, { host: hostRef.current }, now()),
         updatedAt: nextUpdatedAt(before.updatedAt),
       };
-      if (boardInfoProblem(next)) return;
+      if (boardInfoProblem(next)) return false;
       // At once in dataRef too: two sections written in a row both stay.
       const add = (d: Data): Data => ({ ...d, info: { ...d.info, [boardId]: next } });
       dataRef.current = add(dataRef.current);
       setData(add);
       writeJson(infoPath(boardId), next, before.updatedAt ? before : undefined);
+      return true;
     };
 
     const saveBoard = (board: Board) => {
       const before = dataRef.current.boards.find((b) => b.id === board.id);
       const saved = { ...board, updatedAt: nextUpdatedAt(board.updatedAt) };
+      if (refuse(boardProblem(saved))) return;
       if (before) track({ kind: "board", id: saved.id, before, after: saved });
       setData((d) => ({ ...d, boards: sortBoards(d.boards.map((b) => (b.id === saved.id ? saved : b))) }));
       writeJson(boardPath(saved.id), saved, before);
@@ -824,7 +841,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const siblings = dataRef.current.cards[card.boardId] ?? [];
         const bottom = siblings.filter((c) => c.columnId === card.columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
         const floor = dataRef.current.boards.find((b) => b.id === card.boardId)?.archivedNumber;
-        const copy = duplicateOf(card, t("transfer.copyTitle", { title: card.title }), bottom, nextNumber(siblings, floor));
+        const copy = duplicateOf(card, clipTitle(t("transfer.copyTitle", { title: card.title })), bottom, nextNumber(siblings, floor));
         saveCard(copy);
         return copy;
       },
@@ -844,6 +861,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const to = movedTo(latest, edits, source, target, columnId, d.cards[target.id] ?? []);
         const before = to.before;
         const moved: Card = { ...to.moved, updatedAt: nextUpdatedAt(before.updatedAt) };
+        const why = cardProblem(moved);
+        if (why) throw new Error(issueText(why));
         const edited = eventsFor(changesBetween(latest, before, source), { host: hostRef.current });
         await relocate(before, source, moved, edited);
         // Undoable: the card goes back to its board, with its number, comments, history and attachments (TOD-104).
@@ -853,6 +872,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
       addComment(card: Card, text: string) {
         const comment: CardComment = { id: uid(), cardId: card.id, createdAt: now(), author: { host: hostRef.current }, text };
+        if (refuse(commentProblem(comment))) return;
         setData((d) => ({ ...d, comments: { ...d.comments, [card.id]: [...(d.comments[card.id] ?? []), comment] } }));
         writeJson(commentPath(comment, card.boardId), comment);
       },
@@ -862,7 +882,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
       editComment(comment: CardComment, boardId: string, text: string) {
         const next: CardComment = { ...comment, text, editedAt: now() };
-        if (commentProblem(next)) return;
+        if (refuse(commentProblem(next))) return;
         setData((d) => ({
           ...d,
           comments: { ...d.comments, [comment.cardId]: (d.comments[comment.cardId] ?? []).map((c) => (c.id === comment.id ? next : c)) },
@@ -960,8 +980,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         saveBoard({ ...board, columns: board.columns.filter((c) => c.id !== columnId) });
       },
 
-      newCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {
-        const card = blankCard(board, columnId, title, order, number);
+      newCard(board: Board, columnId: string, text: string, order: number, number?: number): Card {
+        const card = { ...blankCard(board, columnId, "", order, number), ...fitTitle(text) };
         saveCard(card);
         return card;
       },
@@ -974,7 +994,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

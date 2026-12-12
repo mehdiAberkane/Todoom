@@ -4,6 +4,7 @@ import { LABEL_COLORS, uid } from "../lib/utils";
 import { prioritiesOf } from "../lib/priority";
 import { DangerButton, Modal } from "./ui";
 import { t } from "../lib/i18n";
+import { LIMITS } from "../lib/validate";
 
 /** The board's labels and priority levels: rename, recolour, add, delete; levels also move up and down. */
 export function LabelManager({ board, onSave, onClose }: { board: Board; onSave: (b: Board) => void; onClose: () => void }) {
@@ -86,6 +87,7 @@ function ItemList({
             <ColorPicker value={l.color} onChange={(c) => patch(l.id, { color: c })} />
             <input
               defaultValue={l.name}
+              maxLength={LIMITS.name}
               onBlur={(e) => e.target.value.trim() && e.target.value !== l.name && patch(l.id, { name: e.target.value.trim() })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
@@ -98,7 +100,7 @@ function ItemList({
       </ul>
       <div className="label-new">
         <ColorPicker value={color} onChange={setColor} />
-        <input placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <input placeholder={placeholder} value={name} maxLength={LIMITS.name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
         <button className="btn-primary" onClick={add}>
           {t("common.create")}
         </button>

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Board } from "../types";
 import { t } from "../lib/i18n";
-import { Modal } from "./ui";
+import { CharCount, LimitBanner, Modal } from "./ui";
+import { LIMITS } from "../lib/validate";
 import { Markdown } from "./Markdown";
 import { branchName, DEFAULT_BRANCH_FORMAT } from "../lib/dev";
 import { parseRepo } from "../lib/reviews";
@@ -34,7 +35,9 @@ export function BoardContext({
   // A card in « A verifier » no longer blocks those depending on it (TOD-102).
   const [reviewUnblocks, setReviewUnblocks] = useState(board.dependencyDoneAt === "review");
 
+  const tooLong = text.trimEnd().length > LIMITS.text;
   const close = () => {
+    if (tooLong) return;
     const value = text.trim() ? text.replace(/\s+$/, "") : "";
     // The default format is not written: the board keeps following it if it changes.
     const branchFormat = format.trim() && format.trim() !== DEFAULT_BRANCH_FORMAT ? format.trim() : undefined;
@@ -80,6 +83,7 @@ export function BoardContext({
           ✕
         </button>
       </div>
+      {tooLong && <LimitBanner text={t("limit.over", { field: t("limit.context"), max: LIMITS.text })} onDiscard={onClose} />}
       <p className="muted">{t("context.intro")}</p>
       {preview ? (
         <div className="context-preview">
@@ -88,11 +92,13 @@ export function BoardContext({
       ) : (
         <textarea className="context-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("context.placeholder")} autoFocus />
       )}
+      <CharCount value={text} max={LIMITS.text} />
       <div className="branch-format">
         <label>
           {t("context.repo")}
           <input
             value={repo}
+            maxLength={LIMITS.url}
             placeholder="https://github.com/…/…"
             spellCheck={false}
             className={repo.trim() && !parseRepo(repo) ? "invalid" : ""}
@@ -138,13 +144,13 @@ export function BoardContext({
       <div className="branch-format">
         <label>
           {t("context.branchFormat")}
-          <input value={format} placeholder={DEFAULT_BRANCH_FORMAT} spellCheck={false} onChange={(e) => setFormat(e.target.value)} />
+          <input value={format} maxLength={LIMITS.branch} placeholder={DEFAULT_BRANCH_FORMAT} spellCheck={false} onChange={(e) => setFormat(e.target.value)} />
         </label>
         <p className="hint">{t("context.branchFormatHint", { example })}</p>
       </div>
       <div className="modal-foot">
         {onOpenSheet && (
-          <button className="btn-ghost" onClick={() => (close(), onOpenSheet())} title={t("sheet.buttonTitle")}>
+          <button className="btn-ghost" onClick={() => !tooLong && (close(), onOpenSheet())} title={t("sheet.buttonTitle")}>
             {t("sheet.seeSheet")}
           </button>
         )}

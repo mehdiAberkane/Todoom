@@ -12,6 +12,7 @@ import { TrashModal } from "./TrashModal";
 import type { UpdateState } from "../lib/updater";
 import { t, tn } from "../lib/i18n";
 import { issueText } from "../lib/doctor";
+import { LIMITS } from "../lib/validate";
 import { backend } from "../lib/backend";
 import type { SavedView } from "../lib/views";
 
@@ -188,6 +189,7 @@ export function Sidebar(props: Props) {
         <input
           className="new-board"
           placeholder={t("sidebar.newBoard")}
+          maxLength={LIMITS.name}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}

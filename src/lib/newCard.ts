@@ -5,6 +5,7 @@ import { changedFields } from "./merge";
 import { inverseOf, withLink, type Located } from "./links";
 import { prioritiesOf } from "./priority";
 import { nextNumber } from "./shortid";
+import { LIMITS } from "./validate";
 
 /** What a new card gets beside its own fields, written right after it. */
 export interface NewCardExtras {
@@ -13,6 +14,12 @@ export interface NewCardExtras {
   /** A first comment. */
   comment: string;
 }
+
+/** A title no longer than a card's can be. */
+export const clipTitle = (title: string) => (title.length > LIMITS.title ? `${title.slice(0, LIMITS.title - 1).trimEnd()}…` : title);
+
+/** What was typed as a title, when it is too long for one: its start, and all of it kept in the description (TOD-181). */
+export const fitTitle = (text: string) => ({ title: clipTitle(text), description: text.length > LIMITS.title ? text.slice(0, LIMITS.text) : "" });
 
 /**
  * Nothing was put in the new card: no field edited (picking a column or a board

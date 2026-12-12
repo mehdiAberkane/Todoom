@@ -629,6 +629,11 @@ textarea { resize: vertical; }
   .modal-body { grid-template-columns: 1fr; }
 }
 
+/* A text longer than the app can read back (TOD-181) */
+.char-count { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; align-self: center; }
+.char-count.over { color: var(--danger-text); font-weight: 700; }
+.limit-banner { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); color: var(--danger-text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; font-size: 13px; }
+
 /* Card changed elsewhere while being edited */
 .external-banner { background: color-mix(in srgb, var(--accent-2) 12%, transparent); border: 1px solid var(--accent-2); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
 .external-conflict { color: var(--danger-text); font-weight: 600; }

@@ -6,7 +6,9 @@ import { t } from "../lib/i18n";
 import { priorityOf, prioritiesOf } from "../lib/priority";
 
 const fieldLabel = (f: Field) => t(`field.${f}`);
-import { Modal } from "./ui";
+import { CharCount, LimitBanner, Modal } from "./ui";
+import { issueText } from "../lib/doctor";
+import { cardProblem, LIMITS } from "../lib/validate";
 import { LinkSection, Mentions, type LinkProps } from "./LinkSection";
 import { ActivitySection, type ActivityProps } from "./ActivitySection";
 import { MarkdownView } from "./Markdown";
@@ -103,7 +105,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   };
   const doMove = async () => {
     if (!transfer || !moveTo?.columnId) return;
-    if (pending.length) return close(); // a field also changed elsewhere: choose first
+    if (pending.length || unfit) return close(); // a field to choose or to shorten first
     setMoveError(null);
     try {
       await transfer.onMoveToBoard(editsOf(base, cleaned()), moveTo.boardId, moveTo.columnId);
@@ -169,6 +171,9 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   const suggestedBranch = branchName(draft, board);
   const branchLink = branchUrl(draft.branch, draft.mergeRequest && webUrl(draft.mergeRequest.url) ? draft.mergeRequest : null);
   const pending = conflicts(base, cleaned(), card);
+  // What the app couldn't read back isn't written: the window stays open with it (TOD-181).
+  const unfit = cardProblem(cleaned()) ?? (newComment.length > LIMITS.text ? { code: "too_long" as const, field: "activity", max: LIMITS.text } : null);
+  const unfitText = unfit && (unfit.code === "too_long" ? t("limit.over", { field: t(`field.${unfit.field}` as "field.title"), max: unfit.max! }) : issueText(unfit));
 
   const finish = (archive: boolean, theirs: ReadonlySet<Field>) => {
     if (create) {
@@ -188,6 +193,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
 
   // Asks which version to keep when a field was also changed elsewhere.
   const leave = (archive: boolean) => {
+    if (unfit) return document.querySelector(".limit-banner")?.scrollIntoView({ block: "nearest" });
     if (pending.length) {
       setKeepTheirs(new Set());
       setResolving({ fields: pending, archive });
@@ -198,7 +204,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
   const close = () => leave(false);
   // Saves this card on the way to the linked one; if a field needs a choice, stays here.
   const openLinked = (boardId: string, cardId: string) => {
-    if (pending.length) return close();
+    if (pending.length || unfit) return close();
     finish(false, new Set());
     (links ?? create)?.onOpen(boardId, cardId);
   };
@@ -322,6 +328,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           placeholder={t("cardModal.title")}
           autoFocus={isNew}
         />
+        <CharCount value={draft.title} max={LIMITS.title} />
         <button className="icon-btn" onClick={close} title={t("common.closeEsc")}>
           ✕
         </button>
@@ -337,6 +344,8 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           )}
         </div>
       )}
+
+      {unfitText && <LimitBanner text={unfitText} onDiscard={onClose} />}
 
       {(incoming.length > 0 || pending.length > 0) && (
         <div className="external-banner">
@@ -394,6 +403,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                   if (draft.description.trim() && !(e.relatedTarget as HTMLElement | null)?.closest(".md-toggle")) setEditingDesc(false);
                 }}
               />
+              <CharCount value={draft.description} max={LIMITS.text} />
               <div className="md-hint muted">{t("md.hint")}</div>
             </>
           ) : (
@@ -427,6 +437,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                   onChange={(e) => updateItem(item.id, { done: e.target.checked })}
                 />
                 <input className="check-text" value={item.text} onChange={(e) => updateItem(item.id, { text: e.target.value })} />
+                <CharCount value={item.text} max={LIMITS.itemText} />
                 {item.cardId ? (
                   linked ? (
                     <button className="link item-card" onClick={() => openLinked(linked.board.id, linked.card.id)} title={t("checklist.open")}>
@@ -461,6 +472,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               onChange={(e) => setNewItem(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addItem()}
             />
+            <CharCount value={newItem} max={LIMITS.itemText} />
           </div>
 
           {links && <LinkSection card={card} {...links} onOpen={openLinked} />}
@@ -486,6 +498,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
               />
+              <CharCount value={newComment} max={LIMITS.text} />
             </>
           )}
         </div>
@@ -691,6 +704,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               </button>
             )}
           </div>
+          <CharCount value={draft.branch ?? ""} max={LIMITS.branch} />
 
           <h4>{t("field.mergeRequest")}</h4>
           <div className="git-row">
@@ -710,6 +724,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               </button>
             )}
           </div>
+          <CharCount value={draft.mergeRequest?.url ?? ""} max={LIMITS.url} />
           {draft.mergeRequest && (
             <select
               className={`mr-state mr-${draft.mergeRequest.state}`}
@@ -738,7 +753,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
                 className="btn-ghost full"
                 title={t("transfer.duplicateTitle")}
                 onClick={() => {
-                  if (pending.length) return close(); // a field also changed elsewhere: choose first
+                  if (pending.length || unfit) return close(); // a field to choose or to shorten first
                   const now = current();
                   finish(false, new Set());
                   transfer.onDuplicate(now);
