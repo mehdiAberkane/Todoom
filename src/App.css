@@ -634,6 +634,8 @@ textarea { resize: vertical; }
   .modal-body { grid-template-columns: 1fr; }
 }
 
+.sync-why { margin: 4px 0 0; font-size: 11px; max-height: 8em; overflow: auto; overflow-wrap: anywhere; }
+
 /* A text longer than the app can read back (TOD-181) */
 .char-count { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; align-self: center; }
 .char-count.over { color: var(--danger-text); font-weight: 700; }

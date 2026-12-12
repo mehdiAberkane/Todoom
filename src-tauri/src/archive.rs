@@ -11,12 +11,7 @@ use super::*;
 /// The folders that follow a card, live under boards/<board>/<kind>/<card>/.
 const FOLLOWERS: [&str; 3] = ["comments", "history", "attachments"];
 
-/// boards/<id>/archive: never part of a load, nor watched.
-pub(crate) fn is_archive_dir(rel: &str) -> bool {
-    matches!(rel.split('/').collect::<Vec<_>>().as_slice(), ["boards", board, "archive"] if is_id(board))
-}
-
-/// Whether a path of the data folder lies in a board's archive.
+/// Whether a path of the data folder lies in a board's archive: never part of a load, nor watched.
 pub(crate) fn in_archive(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(|rel| {
         let parts: Vec<_> = rel.components().collect();
@@ -548,9 +543,6 @@ mod tests {
 
     #[test]
     fn archive_paths_are_told_apart() {
-        assert!(is_archive_dir("boards/b/archive"));
-        assert!(!is_archive_dir("boards/b/archive/c1"));
-        assert!(!is_archive_dir("boards/b/cards"));
         let root = Path::new("/data");
         assert!(in_archive(
             root,

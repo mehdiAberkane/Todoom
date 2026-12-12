@@ -11,6 +11,7 @@ import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
 import type { InboxFile } from "../src/lib/inbox";
+import { kindOf } from "../src/lib/loadFolder";
 import type { SnapshotInfo } from "../src/lib/snapshots";
 import { isConflictCopy } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
@@ -178,14 +179,30 @@ interface Listed {
   size: number;
 }
 
-/** A board's archive, or the conflict copies put away: not part of a load. */
-const isApartDir = (rel: string) => {
+/** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of data.rs): past it, it is refused with a message. */
+export const MAX_DATA_FILES = 100_000;
+const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
+
+/** A folder that can hold Todoom's files (is_data_dir of data.rs): the others are not entered, whatever they hold. */
+function isDataDir(rel: string): boolean {
   const p = rel.split("/");
-  return p.length === 3 && p[0] === "boards" && isId(p[1]) && (p[2] === "archive" || p[2] === "conflicts");
+  if (p.length === 1) return p[0] === ".presence" || p[0] === "boards";
+  if (p[0] !== "boards") return false;
+  if (p.length === 2) return true;
+  if (p.length === 3) return p[2] === "cards" || p[2] === "agents" || FOLLOWERS.includes(p[2]);
+  // The archive is entered only when the listing starts there.
+  if (p.length === 4) return p[2] === "archive" || FOLLOWERS.includes(p[2]);
+  return p.length === 5 && p[2] === "archive" && FOLLOWERS.includes(p[4]);
+}
+
+/** A .json file Todoom knows, conflict copies included (is_data_file of data.rs). */
+const isDataFile = (rel: string) => {
+  const p = rel.split("/");
+  return kindOf(p) !== null || (p[0] === "boards" && ((p[2] === "conflicts" && p.length === 4) || (p[2] === "archive" && (p.length === 5 || p.length === 6))));
 };
 
-/** The .json files under `dir`: links neither followed nor listed, the folders kept apart left out. */
-function list(root: string, dir = root, out: Listed[] = []): Listed[] {
+/** Todoom's .json files under `dir`: links neither followed nor listed, the folders kept apart left out; stopped once over `max`. */
+function list(root: string, dir = root, out: Listed[] = [], max = Infinity): Listed[] {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -193,12 +210,13 @@ function list(root: string, dir = root, out: Listed[] = []): Listed[] {
     return out;
   }
   for (const e of entries) {
+    if (out.length > max) return out;
     if (e.isSymbolicLink()) continue;
     const path = join(dir, e.name);
     const rel = path.slice(root.length).split(sep).filter(Boolean).join("/");
     if (e.isDirectory()) {
-      if (!isApartDir(rel)) list(root, path, out);
-    } else if (e.name.endsWith(".json")) {
+      if (isDataDir(rel)) list(root, path, out, max);
+    } else if (e.name.endsWith(".json") && isDataFile(rel)) {
       try {
         const s = statSync(path);
         out.push({ rel, path, mtime: s.mtimeMs, size: s.size });
@@ -227,7 +245,7 @@ function revisionOf(listed: Listed[], fresh: (l: Listed) => boolean): string {
 /** What changes when somebody else writes the folder: the data files and the inbox. */
 export function folderState(root: string): string {
   const inbox = listInbox(root, false).map((f) => `${f.name}\0${f.size}`);
-  return revisionOf(list(root), () => true) + createHash("sha1").update(inbox.sort().join("\n")).digest("hex").slice(0, 16);
+  return revisionOf(list(root, root, [], MAX_DATA_FILES), () => true) + createHash("sha1").update(inbox.sort().join("\n")).digest("hex").slice(0, 16);
 }
 
 /**
@@ -235,7 +253,7 @@ export function folderState(root: string): string {
  * file still being read after the deadline (Google Drive downloading it) is
  * listed as pending; its reading goes on and fills the cache.
  */
-export function createLoader(root: string, deadlineMs = 15_000, read: (path: string) => Promise<string> = (p) => readFile(p, "utf8")) {
+export function createLoader(root: string, deadlineMs = 15_000, read: (path: string) => Promise<string> = (p) => readFile(p, "utf8"), maxFiles = MAX_DATA_FILES, maxBytes = MAX_TOTAL_BYTES) {
   const cache = new Map<string, { mtime: number; size: number; content: string }>();
   const busy = new Map<string, Promise<void>>();
   const fresh = (l: Listed) => {
@@ -247,8 +265,10 @@ export function createLoader(root: string, deadlineMs = 15_000, read: (path: str
       cache.clear();
     },
     async load(since?: string): Promise<Loaded> {
-      const all = list(root);
+      const all = list(root, root, [], maxFiles);
       const listed = all.filter((l) => l.size <= MAX_DATA_FILE_BYTES);
+      if (all.length > maxFiles || listed.reduce((n, l) => n + l.size, 0) > maxBytes)
+        throw new Refused(`Dossier de données trop gros (au plus ${maxFiles} fichiers et ${Math.floor(maxBytes / 1024 / 1024)} Mo de JSON dans « boards »). Rien n'est chargé ni modifié : retire ce qui n'est pas à Todoom.`);
       const tooBig = all.filter((l) => l.size > MAX_DATA_FILE_BYTES).map((l) => ({ path: l.rel, size: l.size }));
       const reads = listed
         .filter((l) => !fresh(l))
