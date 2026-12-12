@@ -66,4 +66,17 @@ describe("search every board", () => {
     const r = searchCards("csv", [sol], cards, {})[0];
     expect(r.snippet).toContain("CSV");
   });
+
+  it("finds an edited, added or removed comment at once, its text being kept from one search to the next (TOD-191)", () => {
+    const cards = { [sol.id]: [card("a", 1, { title: "Carte" })] };
+    const say = (...texts: string[]) => ({ a: texts.map((text, i) => ({ id: `m${i}`, cardId: "a", text }) as CardComment) });
+    const before = say("Déployé hier");
+    const found = (q: string, comments: Record<string, CardComment[]>) => searchCards(q, [sol], cards, comments).map((r) => [r.field, r.snippet]);
+    for (let i = 0; i < 2; i++) expect(found("deploye", before)).toEqual([["comment", "Déployé hier"]]);
+    expect(found("deploye", say("Annulé"))).toEqual([]);
+    expect(found("annule", say("Déployé hier", "Annulé"))).toEqual([["comment", "Déployé hier · Annulé"]]);
+    expect(found("deploye", {})).toEqual([]);
+    // Words spread over the card and its comments.
+    expect(found("carte hier", before)).toEqual([["title", "Carte"]]);
+  });
 });
