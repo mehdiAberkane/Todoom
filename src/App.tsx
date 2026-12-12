@@ -438,7 +438,11 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         onToggleSweep={() => setSweeping((on) => !on)}
         onCreate={(name, template) => openBoard(actions.createBoard(name, data.boards, template).id)}
         defaultTemplate={defaultTemplate(appSettings.boardTemplate, activeBoards)}
-        onImport={(imported) => openBoard(actions.importBoard(imported, data.boards).id)}
+        onImport={(imported) => {
+          const { board: made, skipped } = actions.importBoard(imported, data.boards);
+          openBoard(made.id);
+          return skipped;
+        }}
         settingsOpen={showSettings}
         onOpenSettings={() => setPage("settings")}
         myWorkOpen={showMyWork}

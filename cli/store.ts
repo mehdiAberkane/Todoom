@@ -19,6 +19,7 @@ import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
 import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
 import { boardCsv, boardMarkdown } from "../src/lib/exporter";
 import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
+import { ImportRefused, prepareImport, type PreparedImport } from "../src/lib/importBoard";
 import { captureBoard } from "../src/lib/capture";
 import { applyPatch, isSharedOnly, mergeSettings, parseLocal, settingOrigin, splitSave, type LocalSettings, type SettingOrigin } from "../src/lib/localSettings";
 import type { AppSettings } from "../src/types";
@@ -2706,66 +2707,14 @@ export class Store {
     if (boards.some((b) => !b.archivedAt && normalize(b.name) === normalize(name)))
       throw new TodoomError(`Un tableau « ${name} » existe déjà : choisis un autre nom (--name, ou name pour le serveur MCP)`);
     const at = new Date().toISOString();
-    const orders = boards.map((b) => b.order).filter((o): o is number => o !== undefined);
-    const columns: Column[] = imported.columns.map((n) => ({ id: uid(), name: n, ...(isDoneName(n) ? { collapsed: true } : {}) }));
-    const labels: Label[] = imported.labels.map((l) => ({ id: uid(), name: l.name, color: l.color }));
-    const board: Board = {
-      id: uid(),
-      name,
-      key: deriveKey(name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k)),
-      columns,
-      labels,
-      ...(orders.length ? { order: Math.max(...orders) + 1 } : {}),
-      archivedAt: null,
-      createdAt: at,
-      updatedAt: at,
-    };
-    const problem = boardProblem(board);
-    if (problem) throw new TodoomError(refusal("Tableau", problem));
-    const source = imported.source === "trello" ? "Trello" : "GitLab";
-    const inColumn = new Map<string, number>();
-    const cards: Card[] = [];
-    const comments: CardComment[] = [];
-    imported.cards.forEach((c, i) => {
-      const columnId = columns.find((col) => col.name === c.column)?.id ?? columns[0].id;
-      const order = inColumn.get(columnId) ?? 0;
-      inColumn.set(columnId, order + 1);
-      const card: Card = {
-        id: uid(),
-        number: i + 1,
-        boardId: board.id,
-        columnId,
-        order,
-        title: c.title,
-        description: c.description,
-        labels: c.labels.map((n) => labels.find((l) => l.name === n)?.id).filter((id): id is string => !!id),
-        priority: null,
-        due: c.due,
-        checklist: c.checklist.map((item) => ({ id: uid(), text: item.text, done: item.done })),
-        links: [],
-        branch: null,
-        mergeRequest: null,
-        claimedBy: null,
-        archivedAt: c.archived ? at : null,
-        createdAt: at,
-        updatedAt: at,
-      };
-      const cardIssue = cardProblem(card);
-      if (cardIssue) throw new TodoomError(`${refusal(`Carte « ${c.title.slice(0, 60)} »`, cardIssue)} : rien n'est importé.`);
-      cards.push(card);
-      for (const m of c.comments) {
-        const comment: CardComment = {
-          id: uid(),
-          cardId: card.id,
-          createdAt: /^\d{4}-\d{2}-\d{2}T/.test(m.date) && !Number.isNaN(Date.parse(m.date)) ? new Date(m.date).toISOString() : at,
-          author: this.who.author,
-          text: t("import.commentBy", { author: m.author, source, text: m.text }),
-        };
-        const commentIssue = commentProblem(comment);
-        if (commentIssue) throw new TodoomError(`${refusal(`Commentaire de « ${c.title.slice(0, 60)} »`, commentIssue)} : rien n'est importé.`);
-        comments.push(comment);
-      }
-    });
+    let made: PreparedImport;
+    try {
+      const key = deriveKey(name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k));
+      made = prepareImport(imported, boards, this.who.author, at, { name, key, archivedAt: null });
+    } catch (e) {
+      throw e instanceof ImportRefused ? new TodoomError(refusal("Tableau", e.reason)) : e;
+    }
+    const { board, cards, comments, skipped } = made;
     mkdirUnder(this.dir, join(this.boardDir(board.id), "cards"));
     writeAtomic(this.dir, join(this.boardDir(board.id), "board.json"), board);
     // As in the app, an import writes no history: the cards are born there.
@@ -2775,7 +2724,16 @@ export class Store {
       mkdirUnder(this.dir, dirname(path));
       writeAtomic(this.dir, path, comment);
     }
-    return { ...this.boardDetail(board.id), imported: { source: imported.source, cards: cards.length, comments: comments.length } };
+    return {
+      ...this.boardDetail(board.id),
+      imported: {
+        source: imported.source,
+        cards: cards.length,
+        comments: comments.length,
+        // Said only when something was left out: Todoom couldn't have read it back.
+        ...(skipped.cards.length || skipped.comments ? { skipped: { cards: skipped.cards.map((title) => title.slice(0, 60)), comments: skipped.comments } } : {}),
+      },
+    };
   }
 
   /**
