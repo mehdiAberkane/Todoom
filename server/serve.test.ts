@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoomServer, type ServeOptions } from "./serve";
-import { allowed, createLoader } from "./files";
+import { allowed, createLoader, readArchive, readConflicts } from "./files";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
 const temp = mkdtempSync(join(tmpdir(), "todoom-serve-"));
@@ -255,6 +255,37 @@ describe("the server's loader and allow list", () => {
     finish("{}");
     await new Promise((r) => setTimeout(r, 10));
     expect((await loader.load()).files).toHaveLength(1);
+  });
+
+  it("enters only Todoom's own folders (TOD-189)", async () => {
+    const root = join(temp, "known");
+    const put = (rel: string) => {
+      mkdirSync(join(root, rel, ".."), { recursive: true });
+      writeFileSync(join(root, rel), "{}");
+    };
+    const known = ["settings.json", ".presence/PC.json", "boards/b1/board.json", "boards/b1/board (1).json", "boards/b1/info.json", "boards/b1/cards/c1.json", "boards/b1/cards/c1 (1).json",
+      "boards/b1/cards/ma carte.json", "boards/b1/comments/c1/m1.json", "boards/b1/history/c1/PC.json", "boards/b1/attachments/c1/a1.json", "boards/b1/agents/PC-agent.json", "boards/b1 (1)/board.json"];
+    const apart = ["boards/b1/archive/c2/card.json", "boards/b1/archive/c2/comments/m2.json"];
+    for (const rel of [...known, ...apart, "package.json", "node_modules/x/package.json", "boards/x.json", "boards/b1/site/data/x.json", "boards/b1/cards/deep/x.json", "boards/b1/comments/x.json", "boards/b1/conflicts/c1 (1) 5.json"]) put(rel);
+    const read: string[] = [];
+    const reader = (path: string) => {
+      read.push(path.slice(root.length + 1).replaceAll("\\", "/"));
+      return Promise.resolve("{}");
+    };
+    await createLoader(root, 1000, reader).load();
+    expect(read.sort()).toEqual([...known].sort());
+    expect(readArchive(root).map((f) => f.path).sort()).toEqual(apart);
+    expect(readConflicts(root)).toHaveLength(1);
+  });
+
+  it("refuses a folder too big with a message, instead of giving part of it (TOD-189)", async () => {
+    const root = join(temp, "many");
+    mkdirSync(join(root, "boards", "b", "cards"), { recursive: true });
+    for (let i = 0; i < 5; i++) writeFileSync(join(root, "boards", "b", "cards", `c${i}.json`), "{}");
+    const reader = () => Promise.resolve("{}");
+    await expect(createLoader(root, 1000, reader, 4).load()).rejects.toThrow(/trop gros/);
+    await expect(createLoader(root, 1000, reader, 5, 9).load()).rejects.toThrow(/trop gros/);
+    expect((await createLoader(root, 1000, reader, 5, 10).load()).files).toHaveLength(5);
   });
 
   it("matches the desktop app's rules", () => {

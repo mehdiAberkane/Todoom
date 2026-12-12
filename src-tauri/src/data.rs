@@ -295,36 +295,97 @@ pub(crate) const LOAD_DEADLINE: Duration = Duration::from_secs(15);
 /// Files read at once: Google Drive downloads "online only" files one per read.
 const READERS: usize = 8;
 
-/// The JSON files under `dir`, from their metadata only: listing is fast even
+/// The most a load takes, far above any real folder: past it, it is refused with a
+/// message rather than filling the memory, or showing part of the data (TOD-189).
+pub(crate) const MAX_DATA_FILES: usize = 100_000;
+pub(crate) const MAX_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
+
+/// A folder that can hold Todoom's files: the others are not entered, whatever they
+/// hold. Ids are not checked here: a board folder with a wrong name is told to the
+/// user as ignored. The archive and the conflict copies put away are entered only
+/// when the listing starts there (archive.rs).
+fn is_data_dir(rel: &str) -> bool {
+    matches!(
+        rel.split('/').collect::<Vec<_>>().as_slice(),
+        [".presence"]
+            | ["boards"]
+            | ["boards", _]
+            | [
+                "boards",
+                _,
+                "cards" | "agents" | "comments" | "history" | "attachments"
+            ]
+            | [
+                "boards",
+                _,
+                "comments" | "history" | "attachments" | "archive",
+                _
+            ]
+            | [
+                "boards",
+                _,
+                "archive",
+                _,
+                "comments" | "history" | "attachments"
+            ]
+    )
+}
+
+/// A .json file Todoom knows, Google Drive's conflict copies included (« board (1).json »):
+/// kindOf() of loadFolder.ts, plus the archive and the conflict copies put away.
+fn is_data_file(rel: &str) -> bool {
+    match rel.split('/').collect::<Vec<_>>().as_slice() {
+        [file] => file.starts_with("settings"),
+        [".presence", _] => true,
+        ["boards", _, file] => file.starts_with("board") || file.starts_with("info"),
+        ["boards", _, "cards" | "agents" | "conflicts", _] => true,
+        [
+            "boards",
+            _,
+            "comments" | "history" | "attachments" | "archive",
+            _,
+            _,
+        ] => true,
+        ["boards", _, "archive", _, _, _] => true,
+        _ => false,
+    }
+}
+
+/// Todoom's JSON files under `dir`, from their metadata only: listing is fast even
 /// when Google Drive hasn't downloaded the files yet. A board's archive is left
 /// out (read only when asked, see archive.rs), and its conflict copies put away.
 pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
+    list_up_to(root, dir, out, usize::MAX);
+}
+
+/// As list, stopped once over `max` files.
+fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
+        if out.len() > max {
+            return;
+        }
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
         // A link could lead out of the data folder: neither followed nor read.
         if meta.file_type().is_symlink() {
             continue;
         }
-        if meta.is_dir() {
-            let rel = path
-                .strip_prefix(root)
-                .map(|r| r.to_string_lossy().replace('\\', "/"));
-            if !rel.is_ok_and(|r| is_archive_dir(&r) || is_conflicts_dir(&r)) {
-                list(root, &path, out);
-            }
-            continue;
-        }
-        if !path.extension().is_some_and(|e| e == "json") {
-            continue;
-        }
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
+        if meta.is_dir() {
+            if is_data_dir(&rel) {
+                list_up_to(root, &path, out, max);
+            }
+            continue;
+        }
+        if !path.extension().is_some_and(|e| e == "json") || !is_data_file(&rel) {
+            continue;
+        }
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         out.push(Listed {
             path,
@@ -335,9 +396,36 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     }
 }
 
-fn is_conflicts_dir(rel: &str) -> bool {
-    let p: Vec<&str> = rel.split('/').collect();
-    matches!(p.as_slice(), ["boards", board, "conflicts"] if is_id(board))
+/// Why a folder is too big to be loaded, if it is. Files too big to be read don't count.
+fn over_limit(listed: &[Listed], max_files: usize, max_bytes: u64) -> Option<String> {
+    let bytes: u64 = listed
+        .iter()
+        .map(|l| l.len)
+        .filter(|len| *len <= MAX_DATA_FILE_BYTES)
+        .sum();
+    if listed.len() <= max_files && bytes <= max_bytes {
+        return None;
+    }
+    let (mb, max_mb) = (bytes / 1024 / 1024, max_bytes / 1024 / 1024);
+    Some(if listed.len() > max_files {
+        tr(
+            format!(
+                "Dossier de données trop gros : plus de {max_files} fichiers dans « boards ». Rien n'est chargé ni modifié : retire ce qui n'est pas à Todoom."
+            ),
+            format!(
+                "Data folder too big: more than {max_files} files in « boards ». Nothing is loaded or changed: take out what isn't Todoom's."
+            ),
+        )
+    } else {
+        tr(
+            format!(
+                "Dossier de données trop gros : {mb} Mo de fichiers JSON dans « boards » (au plus {max_mb}). Rien n'est chargé ni modifié : retire ce qui n'est pas à Todoom."
+            ),
+            format!(
+                "Data folder too big: {mb} MB of JSON files in « boards » (at most {max_mb}). Nothing is loaded or changed: take out what isn't Todoom's."
+            ),
+        )
+    })
 }
 
 /// « <id> (n) » for « <id> (n).json »: a Google Drive conflict copy of a card.
@@ -410,7 +498,7 @@ pub(crate) fn load_files(
     deadline: Duration,
     read: fn(&Path) -> std::io::Result<String>,
 ) -> Loaded {
-    load_files_since(root, cache, reading, deadline, read, None)
+    load_files_since(root, cache, reading, deadline, read, None).unwrap()
 }
 
 /// As load_files, for a page that has the data of revision `since`: when nothing
@@ -424,10 +512,14 @@ pub(crate) fn load_files_since(
     deadline: Duration,
     read: fn(&Path) -> std::io::Result<String>,
     since: Option<&str>,
-) -> Loaded {
+) -> Result<Loaded, String> {
     let started = Instant::now();
     let mut listed = Vec::new();
-    list(root, root, &mut listed);
+    list_up_to(root, root, &mut listed, MAX_DATA_FILES);
+    if let Some(why) = over_limit(&listed, MAX_DATA_FILES, MAX_TOTAL_BYTES) {
+        log::error!("{why}");
+        return Err(why);
+    }
     // Too big: decided from the metadata, before any read.
     let (listed, big): (Vec<Listed>, Vec<Listed>) = listed
         .into_iter()
@@ -566,13 +658,13 @@ pub(crate) fn load_files_since(
             }
         }
     }
-    Loaded {
+    Ok(Loaded {
         files,
         too_big,
         pending,
         revision,
         unchanged,
-    }
+    })
 }
 
 pub(crate) fn read_file(path: &Path) -> std::io::Result<String> {
@@ -584,14 +676,14 @@ pub(crate) async fn load_all(app: AppHandle, since: Option<String>) -> Result<Lo
     blocking(app, move |app| {
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
-        Ok(load_files_since(
+        load_files_since(
             &root,
             &state.files,
             &state.reading,
             LOAD_DEADLINE,
             read_file,
             since.as_deref(),
-        ))
+        )
     })
     .await
 }
@@ -850,6 +942,65 @@ mod tests {
             read_file,
             since,
         )
+        .unwrap()
+    }
+
+    #[test]
+    fn only_the_folders_of_todoom_are_entered() {
+        let root = std::env::temp_dir().join(format!("todoom-known-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let known = [
+            "settings.json",
+            "settings (1).json",
+            ".presence/PC.json",
+            "boards/b1/board.json",
+            "boards/b1/board (1).json",
+            "boards/b1/info.json",
+            "boards/b1/cards/c1.json",
+            "boards/b1/cards/c1 (1).json",
+            // Not a card's name: told as ignored.
+            "boards/b1/cards/ma carte.json",
+            "boards/b1/comments/c1/m1.json",
+            "boards/b1/history/c1/PC.json",
+            "boards/b1/attachments/c1/a1.json",
+            "boards/b1/agents/PC-agent.json",
+            // A folder Drive renamed: told as ignored too.
+            "boards/b1 (1)/board.json",
+        ];
+        let foreign = [
+            "package.json",
+            "node_modules/x/package.json",
+            "lecture/x.json",
+            "boards/x.json",
+            "boards/b1/other.json",
+            "boards/b1/site/data/x.json",
+            "boards/b1/cards/deep/x.json",
+            "boards/b1/comments/x.json",
+            "boards/b1/comments/c1/deep/x.json",
+            "boards/b1/archive/c1/card.json",
+            "boards/b1/conflicts/c1 (1) 5.json",
+        ];
+        for rel in known.iter().chain(&foreign) {
+            let path = root.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "{}").unwrap();
+        }
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        let mut found: Vec<&str> = listed.iter().map(|l| l.rel.as_str()).collect();
+        found.sort();
+        let mut expected = known.to_vec();
+        expected.sort();
+        assert_eq!(found, expected);
+
+        // Over a limit: said, with nothing read. The walk itself stops.
+        assert!(over_limit(&listed, 14, 28).is_none());
+        assert!(over_limit(&listed, 13, 28).is_some());
+        assert!(over_limit(&listed, 14, 27).is_some());
+        let mut some = Vec::new();
+        list_up_to(&root, &root, &mut some, 3);
+        assert_eq!(some.len(), 4);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -987,7 +1138,7 @@ mod tests {
         fs::write(root.join(".presence/PC.json"), "{}").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
         let deadline = Duration::from_secs(5);
-        let first = load_files_since(&root, &cache, &reading, deadline, late, None);
+        let first = load_files_since(&root, &cache, &reading, deadline, late, None).unwrap();
         assert_eq!(first.pending, ["boards/b1/cards/late.json"]);
         assert_eq!(first.files.len(), 2);
         let same = load_files_since(
@@ -997,7 +1148,8 @@ mod tests {
             deadline,
             late,
             Some(&first.revision),
-        );
+        )
+        .unwrap();
         assert!(same.unchanged);
         assert_eq!(same.pending, ["boards/b1/cards/late.json"]);
         let paths: Vec<&str> = same.files.iter().map(|f| f.path.as_str()).collect();

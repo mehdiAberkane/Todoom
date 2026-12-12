@@ -244,6 +244,7 @@ export function Sidebar(props: Props) {
         ) : (
           <div className={`sync sync-${error ? "error" : status}`} title={error ?? undefined}>
             <span className="dot" /> {error ? t("status.readError") : t(`status.${status}`)}
+            {error && <p className="sync-why">{error}</p>}
           </div>
         )}
         <button className="data-dir" onClick={onSettings} title={t(backend.kind === "http" ? "settings.dataDirServed" : "sidebar.changeDataDir")}>
