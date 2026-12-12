@@ -10,6 +10,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Déplacer une carte vers un autre tableau.** Les modifications faites dans la carte ouverte la suivent, au lieu d'être perdues. Annuler le déplacement les garde aussi.
 - **Textes trop longs.** Un titre de plus de 500 caractères s'enregistrait, puis la carte disparaissait au démarrage suivant. La carte reste maintenant ouverte, avec la longueur à ne pas dépasser, et rien n'est perdu.
 - **Changer de dossier de données.** Les modifications qui attendent d'être enregistrées ne sont plus perdues : Todoom réessaie de les écrire, demande avant d'y renoncer, et « Annuler » les garde.
+- **Commande et serveur MCP.** Restaurer une carte archivée refuse un sous-dossier remplacé par un lien, au lieu de déplacer dans Todoom les fichiers vers lesquels il mène.
 - **Agent Python.** Une carte piégée du dossier Drive ne peut plus lui faire écrire un fichier hors du dossier Todoom. Avec `sandbox`, il vérifie la configuration git juste après chaque appel à Claude, et n'exécute plus les hooks ni les dépôts imbriqués qu'un ticket aurait ajoutés.
 
 ## v0.30.2

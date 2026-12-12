@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -648,6 +648,35 @@ describe("links under the data folder (TOD-85)", () => {
     store.update(card.id, { title: "Renommée" });
     expect(onDisk(card.id).title).toBe("Renommée");
     expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it.each(["comments", "history", "attachments"])("brings no file from outside when %s of a card filed away is a link (TOD-184)", (linked) => {
+    const card = store.create("Todoom", "Rangée");
+    store.archive(card.id);
+    const cold = join(dir, "boards", "b1", "archive", card.id);
+    mkdirSync(cold, { recursive: true });
+    renameSync(join(cardsDir(), `${card.id}.json`), join(cold, "card.json"));
+    for (const kind of ["comments", "history", "attachments"]) {
+      rmSync(join(dir, "boards", "b1", kind, card.id), { recursive: true, force: true });
+      if (kind !== linked) {
+        mkdirSync(join(cold, kind));
+        writeFileSync(join(cold, kind, "reste.json"), "{}");
+      }
+    }
+    writeFileSync(join(outside, "secret.json"), "dehors");
+    linkDir(outside, join(cold, linked));
+    const before = readdirSync(cold).sort();
+
+    expect(() => store.restore(card.id)).toThrow(new RegExp(`${linked} passe par un lien`));
+
+    expect(readFileSync(join(outside, "secret.json"), "utf8")).toBe("dehors");
+    expect(readdirSync(cold).sort()).toEqual(before);
+    for (const kind of before.filter((k) => k !== "card.json" && k !== linked)) expect(readdirSync(join(cold, kind))).toEqual(["reste.json"]);
+    expect(existsSync(join(cardsDir(), `${card.id}.json`))).toBe(false);
+    // Deleting it for good leaves the target alone too.
+    store.deleteCard(card.id);
+    expect(existsSync(cold)).toBe(false);
+    expect(readdirSync(outside)).toEqual(["secret.json"]);
   });
 
   it("does not list a board that is a link", () => {
