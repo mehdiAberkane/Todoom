@@ -18,14 +18,34 @@ const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 const RANK: Record<MatchField, number> = { ref: 0, title: 1, description: 2, checklist: 3, comment: 4 };
 const SNIPPET = 90;
 
-/** A card's own text, normalised once: the same object is the same text (see parse). */
-const ownText = new WeakMap<Card, { ref: string | null; text: string }>();
-function plainCard(card: Card, ref: string | null): string {
-  const known = ownText.get(card);
-  if (known && known.ref === ref) return known.text;
-  const text = plain([`${ref ?? ""} ${card.title}`, card.description, card.checklist.map((i) => i.text).join(" · ")].join("\n"));
-  ownText.set(card, { ref, text });
-  return text;
+type TextField = Exclude<MatchField, "ref">;
+const FIELDS: TextField[] = ["title", "description", "checklist", "comment"];
+
+function textOf(field: TextField, card: Card, ref: string | null, said: CardComment[] | undefined): string {
+  if (field === "title") return `${ref ?? ""} ${card.title}`;
+  if (field === "description") return card.description;
+  return (field === "checklist" ? card.checklist : (said ?? [])).map((i) => i.text).join(" · ");
+}
+
+/**
+ * The texts of a card, then of its comments, normalised once: a change makes a new
+ * card, or a new list of comments (TOD-158, TOD-191). In the order of FIELDS.
+ */
+const ownText = new WeakMap<Card, { ref: string | null; texts: string[] }>();
+const saidText = new WeakMap<CardComment[], string>();
+function plainTexts(card: Card, ref: string | null, said: CardComment[] | undefined): string[] {
+  let own = ownText.get(card);
+  if (!own || own.ref !== ref) {
+    own = { ref, texts: FIELDS.slice(0, 3).map((f) => plain(textOf(f, card, ref, undefined))) };
+    ownText.set(card, own);
+  }
+  if (!said?.length) return own.texts;
+  let spoken = saidText.get(said);
+  if (spoken === undefined) {
+    spoken = plain(textOf("comment", card, ref, said));
+    saidText.set(said, spoken);
+  }
+  return [...own.texts, spoken];
 }
 
 /** A short piece of `text` around the first of `words`, on one line. */
@@ -55,33 +75,30 @@ export function searchCards(
   if (!q) return [];
   const ref = parseRef(q);
   const words = plain(q).split(/\s+/).filter(Boolean);
-  const results: (SearchResult & { rank: number })[] = [];
+  const results: (Omit<SearchResult, "snippet"> & { rank: number })[] = [];
 
   for (const board of boards) {
     for (const card of cards[board.id] ?? []) {
       const cardRef = refOf(board, card);
       if (ref && cardRef === `${ref.key}-${ref.number}`) {
-        results.push({ card, board, field: "ref", snippet: card.title, rank: -1 });
+        results.push({ card, board, field: "ref", rank: -1 });
         continue;
       }
-      const fields: [MatchField, string][] = [
-        ["title", `${cardRef ?? ""} ${card.title}`],
-        ["description", card.description],
-        ["checklist", card.checklist.map((i) => i.text).join(" · ")],
-        ["comment", (comments[card.id] ?? []).map((c) => c.text).join(" · ")],
-      ];
-      const said = fields[3][1];
-      const all = said ? `${plainCard(card, cardRef)}\n${plain(said)}` : plainCard(card, cardRef);
-      if (!words.every((w) => all.includes(w))) continue;
+      const texts = plainTexts(card, cardRef, comments[card.id]);
+      if (!words.every((w) => texts.some((text) => text.includes(w)))) continue;
       // The first field holding one of the words says where the card was found.
-      const [field, text] = fields.find(([, t]) => words.some((w) => plain(t).includes(w)))!;
-      results.push({ card, board, field, snippet: field === "title" ? card.title : snippet(text, words), rank: RANK[field] });
+      const field = FIELDS[texts.findIndex((text) => words.some((w) => text.includes(w)))];
+      results.push({ card, board, field, rank: RANK[field] });
     }
   }
 
-  const off = (r: SearchResult) => Number(!!r.card.archivedAt || !!r.board.archivedAt);
+  const off = (r: Pick<SearchResult, "card" | "board">) => Number(!!r.card.archivedAt || !!r.board.archivedAt);
   return results
     .sort((a, b) => a.rank - b.rank || off(a) - off(b) || b.card.updatedAt.localeCompare(a.card.updatedAt))
     .slice(0, limit)
-    .map(({ rank: _rank, ...r }) => r);
+    .map(({ rank: _rank, ...r }) => ({
+      ...r,
+      // The text around the words: only for the results shown.
+      snippet: r.field === "ref" || r.field === "title" ? r.card.title : snippet(textOf(r.field, r.card, refOf(r.board, r.card), comments[r.card.id]), words),
+    }));
 }
