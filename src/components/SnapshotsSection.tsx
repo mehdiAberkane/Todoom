@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { DEFAULT_KEEP, parseName, type SnapshotInfo } from "../lib/snapshots";
+import { DEFAULT_KEEP, MAX_KEEP, MIN_KEEP, parseName, type SnapshotInfo } from "../lib/snapshots";
 import { prune, restoreSnapshot, takeSnapshot } from "../lib/snapshotter";
 import { backend } from "../lib/backend";
 import { formatDue } from "../lib/utils";
@@ -20,7 +20,18 @@ export function SnapshotsSection({
   /** Shown next to the number kept when this computer holds it (TOD-121). */
   keepMark?: ReactNode;
 }) {
-  const kept = keep ?? DEFAULT_KEEP;
+  const kept = Math.max(MIN_KEEP, keep ?? DEFAULT_KEEP);
+  // What is being typed: « 10 » goes through « 1 », which is no valid number to keep.
+  const [typed, setTyped] = useState<string | null>(null);
+  const valid = (text: string) => Math.min(MAX_KEEP, Math.max(MIN_KEEP, Math.floor(Number(text)) || kept));
+  const keepTyped = () => {
+    const n = typed === null ? kept : valid(typed);
+    setTyped(null);
+    if (n !== keep && typed !== null) onKeep(n);
+    prune(n)
+      .then(refresh)
+      .catch((e) => setMessage({ text: t("snapshots.failed", { error: String(e) }), error: true }));
+  };
   const [list, setList] = useState<SnapshotInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -64,18 +75,12 @@ export function SnapshotsSection({
           {t("snapshots.keep")}
           <input
             type="number"
-            min={1}
-            max={365}
-            value={kept}
-            onChange={(e) => {
-              const n = Math.floor(Number(e.target.value));
-              if (n >= 1 && n <= 365) onKeep(n);
-            }}
-            onBlur={() =>
-              prune(kept)
-                .then(refresh)
-                .catch((e) => setMessage({ text: t("snapshots.failed", { error: String(e) }), error: true }))
-            }
+            min={MIN_KEEP}
+            max={MAX_KEEP}
+            value={typed ?? kept}
+            onChange={(e) => setTyped(e.target.value)}
+            onBlur={keepTyped}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           />
         </label>
         {keepMark}
@@ -83,6 +88,7 @@ export function SnapshotsSection({
           {t("snapshots.takeNow")}
         </button>
       </div>
+      <p className="hint">{t("snapshots.keepMin", { n: MIN_KEEP })}</p>
       {message && <p className={message.error ? "check-failed" : "hint"}>{message.text}</p>}
       {list && !list.length && <p className="muted">{t("snapshots.none")}</p>}
       {list && list.length > 0 && (

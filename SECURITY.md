@@ -56,9 +56,10 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   pour un agent qui lit des cartes écrites par d'autres, `--no-destructive` est conseillé.
 - **Suppressions par un agent** : le serveur MCP ne supprime pour de bon qu'un tableau à
   la corbeille, ou une carte archivée, depuis 24 h au moins (sauf s'il est lancé avec
-  `--allow-immediate-delete`), et fait un instantané avant de supprimer un tableau. Il
-  ne descend pas sous 7 instantanés quotidiens gardés, et aucun instantané de moins de
-  7 jours, ni le dernier fait avant une restauration, n'est jamais élagué. Une
+  `--allow-immediate-delete`), et fait un instantané avant de supprimer un tableau.
+- **Instantanés** : l'application, la commande et le serveur MCP gardent toujours les 7
+  derniers quotidiens, même si le réglage partagé est plus bas, et n'élaguent jamais un
+  instantané de moins de 7 jours ni le dernier fait avant une restauration. Une
   restauration écrit avant de retirer : interrompue, elle ne perd rien. Les instantanés
   ne contiennent pas les fichiers joints.
 - **Contrôles automatiques** : chaque push passe la CI (tests avec seuil de couverture,

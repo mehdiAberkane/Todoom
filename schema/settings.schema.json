@@ -111,9 +111,9 @@
     },
     "snapshotKeep": {
       "type": "integer",
-      "minimum": 1,
+      "minimum": 7,
       "maximum": 365,
-      "description": "Daily snapshots of the data folder each computer keeps (on its own disk, outside the folder). Default 14."
+      "description": "Daily snapshots of the data folder each computer keeps (on its own disk, outside the folder). Default 14. A lower number in an older file counts as 7."
     },
     "captureBoard": {
       "type": "string",

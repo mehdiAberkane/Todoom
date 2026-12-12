@@ -16,7 +16,7 @@ import { parse } from "../src/lib/loadFolder";
 import { cardFileId, isNewerFile } from "../src/lib/conflicts";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
-import { DEFAULT_KEEP, isSnapshotData, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
+import { DEFAULT_KEEP, isSnapshotData, MAX_KEEP, MIN_KEEP, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
 import { boardCsv, boardMarkdown } from "../src/lib/exporter";
 import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "../src/lib/importBoard";
@@ -390,7 +390,7 @@ const SETTINGS: SettingDef[] = [
       return `copy:${board(s.replace(/^copy:/, "")).id}`;
     },
   },
-  { key: "snapshotKeep", fallback: DEFAULT_KEEP, parse: asNumber("snapshotKeep", 1, 365, true) },
+  { key: "snapshotKeep", fallback: DEFAULT_KEEP, parse: asNumber("snapshotKeep", MIN_KEEP, MAX_KEEP, true) },
   {
     key: "captureBoard",
     // The board quick capture and the phone's ideas go to; by name, stored by id.

@@ -29,11 +29,12 @@ describe("snapshots", () => {
   });
 
   it("keep the last N daily ones, and a few of the others", () => {
-    const daily = Array.from({ length: 5 }, (_, i) => `2026-11-1${i}`);
+    const daily = Array.from({ length: 10 }, (_, i) => `2026-11-1${i}`);
     const manual = Array.from({ length: 7 }, (_, i) => `2026-11-1${i}_10-00-00_manual`);
     const later = new Date(2026, 11, 20);
-    expect(toPrune([...daily, ...manual], 3, later)).toEqual(["2026-11-11", "2026-11-10", "2026-11-11_10-00-00_manual", "2026-11-10_10-00-00_manual"]);
-    expect(toPrune(daily, 0, later)).toHaveLength(4); // always the last one at least
+    expect(toPrune([...daily, ...manual], 8, later)).toEqual(["2026-11-11", "2026-11-10", "2026-11-11_10-00-00_manual", "2026-11-10_10-00-00_manual"]);
+    // Seven at least, whatever the setting says (TOD-188).
+    for (const keep of [1, 0, -3]) expect(toPrune(daily, keep, later)).toEqual(["2026-11-12", "2026-11-11", "2026-11-10"]);
   });
 
   it("never prune a recent one, nor the last made before a restore", () => {
@@ -43,8 +44,9 @@ describe("snapshots", () => {
     expect(pruned).not.toContain("2026-11-01_08-00-00_before-restore");
     expect(pruned).toContain("2026-10-01_08-00-00_before-restore");
     // Seven days, today included.
-    const week = ["2026-11-13", "2026-11-14", "2026-11-19", "2026-11-20"];
-    expect(toPrune(week, 1, new Date(2026, 10, 20))).toEqual(["2026-11-13"]);
+    const week = Array.from({ length: 10 }, (_, i) => `2026-11-1${i}_08-00-00_manual`);
+    expect(toPrune(week, 1, new Date(2026, 10, 20)).map((n) => parseName(n).day)).toEqual(["2026-11-13", "2026-11-12", "2026-11-11", "2026-11-10"]);
+    expect(toPrune(week, 1, new Date(2026, 10, 18)).map((n) => parseName(n).day)).toEqual(["2026-11-11", "2026-11-10"]);
   });
 
   it("restore the files, and remove the data files made since", () => {
