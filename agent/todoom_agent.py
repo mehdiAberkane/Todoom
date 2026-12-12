@@ -424,6 +424,20 @@ def uncommitted(check=False):
     return git("status", "--porcelain", "--untracked-files=no", *inner, check=check)
 
 
+def untracked():
+    """New files git doesn't follow, ignored ones aside."""
+    return {name for name in git("ls-files", "--others", "--exclude-standard", "-z", check=False).split("\0") if name}
+
+
+def commits_of(branch, before):
+    """The branch's commits the base doesn't have: those made since `before`, then those of earlier attempts (TOD-186)."""
+    every = git("log", "--oneline", f"{BASE_BRANCH}..{branch}", check=False).splitlines()
+    if not before:
+        return [], every
+    new = set(git("log", "--oneline", branch, f"^{before}", f"^{BASE_BRANCH}", check=False).splitlines())
+    return [c for c in every if c in new], [c for c in every if c not in new]
+
+
 def switch(*args, check=True):
     """Quiet: else git lists the changes left, looking into the repositories inside this one."""
     git("switch", "--quiet", *args, check=check)
@@ -1171,7 +1185,7 @@ def work(card_path, card, cols, claim_events):
     started = time.monotonic()
     log.info("=== NOUVEAU TICKET : « %s »", title)
 
-    branch, commits, dirty, mr_url = "", "", "", None
+    branch, before, new, earlier, files, mr_url = "", None, [], [], set(), None
     SETUP = None
     try:
         # Before the first sandboxed call: naming the branch already runs Claude there.
@@ -1181,6 +1195,7 @@ def work(card_path, card, cols, claim_events):
         log.info("ticket « %s » -> branche %s", title, branch)
         # A failed ticket sent back to En cours resumes on its existing branch.
         switch(*([branch] if git("branch", "--list", branch) else ["-c", branch]))
+        before, files = git("rev-parse", "HEAD"), untracked()
         ok, summary = run_claude(card, branch)
     except SetupChanged:
         stop_on_changed_setup(card_path, card, cols)
@@ -1191,12 +1206,14 @@ def work(card_path, card, cols, claim_events):
     except OSError as e:
         ok, summary = False, f"Impossible de lancer Claude : {e}"
     if branch and git("branch", "--list", branch):
-        commits = git("log", "--oneline", f"{BASE_BRANCH}..{branch}", check=False)
+        new, earlier = commits_of(branch, before)
+    # Only when Claude was called: files there before are the user's.
+    left = sorted(untracked() - files) if before else []
     dirty = uncommitted()
     if not dirty:
         switch(BASE_BRANCH, check=False)
 
-    ok, summary = verdict(ok, summary, commits, dirty)
+    ok, summary = verdict(ok, summary, new + earlier, dirty)
 
     pushed = False
     if ok:
@@ -1208,15 +1225,24 @@ def work(card_path, card, cols, claim_events):
             error = getattr(e, "stderr", None) or str(e)
             summary = f"Le push a échoué : {error.strip()}\n\n{summary}"
 
-    status = "OK" if ok else "ÉCHEC"
+    # The earlier work may have been complete (a push that failed): pushed, but never as a plain success.
+    status = "ÉCHEC" if not ok else "OK" if new else "OK, AUCUN NOUVEAU COMMIT"
     report = [f"--- Agent ({status}, {datetime.now():%d/%m %H:%M}) ---",
               f"Branche : {branch or 'aucune'}",
-              f"Commits : {commits or 'aucun'}"]
+              "Commits : " + ("\n".join(new) or ("aucun pendant cet essai" if earlier else "aucun"))]
+    if earlier:
+        report.append("Commits d'un essai précédent : " + "\n".join(earlier))
+    if ok and not new:
+        report.append("Attention : Claude n'a rien commité cette fois. À relire : ce qui est poussé vient d'un essai précédent.")
     if pushed:
         forge = "GitHub" if FORGE == "github" else "GitLab"
         report.append(f"Merge request : {mr_url or f'non créée, à ouvrir à la main sur {forge}'}")
     if dirty:
         report.append("Attention : modifications non commitées laissées sur la branche.")
+    if left:
+        names = ", ".join(" ".join(name.split()) for name in left[:MAX_FILES_TOLD])
+        more = f" et {len(left) - MAX_FILES_TOLD} autre(s)" if len(left) > MAX_FILES_TOLD else ""
+        report.append(f"Attention : nouveaux fichiers non suivis par git, laissés dans le dépôt : {names}{more}")
     report += ["", summary or "(pas de résumé)"]
     add_comment(card, "\n".join(report))
     column = COL_DONE if ok else COL_FAILED
@@ -1235,6 +1261,8 @@ def work(card_path, card, cols, claim_events):
 
 
 STATUS_EVERY = 60
+# New files named in a report; the others are counted.
+MAX_FILES_TOLD = 10
 _status = {}
 
 

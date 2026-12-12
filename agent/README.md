@@ -15,7 +15,7 @@ Dans Todoom, l'en-tête du tableau montre l'état de l'agent : « 🤖 en attent
 
 Vous faites ensuite la revue et la fusion sur GitLab ou GitHub, puis vous passez le ticket en « Terminé ». L'agent ne fusionne jamais, et la commande `git push` est interdite à Claude ; ce n'est pas une barrière de sécurité, voir [Sécurité](#sécurité).
 
-Pour réessayer un ticket en échec, remettez-le dans « En cours » : l'agent reprend sur la même branche. Si le dépôt a des modifications non commitées, le ticket attend.
+Pour réessayer un ticket en échec, remettez-le dans « En cours » : l'agent reprend sur la même branche. Si le dépôt a des modifications non commitées, le ticket attend. Le compte rendu sépare les commits de l'essai de ceux des essais précédents. Quand Claude n'a rien commité de nouveau, le travail déjà fait est poussé (il pouvait être complet), avec le statut « OK, AUCUN NOUVEAU COMMIT » : à relire avec soin. Les nouveaux fichiers non suivis par git qu'un ticket laisse sont nommés eux aussi.
 
 ## Noms de branches
 
