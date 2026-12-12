@@ -9,7 +9,7 @@ import { inverseOf, isDoneName, withLink, withoutLink } from "./links";
 import type { ImportedBoard } from "./importer";
 import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
-import { duplicateOf, mapByName } from "./transfer";
+import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
 import { writeOver } from "./writeOver";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
@@ -467,9 +467,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     /**
      * Writes `moved` (a card of the board `from`, now on another board) in its new
      * board, with its attachments, comments and history, then removes it from
-     * `from`: a move to another board, and its undo (TOD-104).
+     * `from`: a move to another board, and its undo (TOD-104). `edited`: changes
+     * saved along with the move, for its history.
      */
-    const relocate = async (card: Card, from: Board, moved: Card) => {
+    const relocate = async (card: Card, from: Board, moved: Card, edited: HistoryEvent[] = []) => {
       const d = dataRef.current;
       const target = d.boards.find((b) => b.id === moved.boardId);
       if (!target) throw new Error(`board ${moved.boardId} not found`);
@@ -496,6 +497,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       }
       const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
       appendHistory(moved, [
+        ...edited,
         {
           at: now(),
           by: { host: hostRef.current },
@@ -831,25 +833,19 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
        * Moves a card to another board, in the given column, at its bottom. The card
        * keeps its id, so links to it still work; labels and priority follow by
        * name; its comments, history and attachments move with it. It gets the
-       * new board's next number. Returns the moved card.
+       * new board's next number. `edits`: what its open window hasn't saved yet, kept
+       * too. Returns the moved card.
        */
-      async moveCardToBoard(card: Card, target: Board, columnId: string): Promise<Card> {
+      async moveCardToBoard(card: Card, edits: Partial<Card>, target: Board, columnId: string): Promise<Card> {
         const d = dataRef.current;
         const source = d.boards.find((b) => b.id === card.boardId);
         if (!source || source.id === target.id) return card;
-        const targetCards = (d.cards[target.id] ?? []).filter((c) => c.id !== card.id);
-        const order = targetCards.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-        const before = currentCard(card.id, source.id) ?? card;
-        const moved: Card = {
-          ...before,
-          ...mapByName(before, source, target),
-          boardId: target.id,
-          columnId,
-          order,
-          number: nextNumber(targetCards, target.archivedNumber),
-          updatedAt: nextUpdatedAt(before.updatedAt),
-        };
-        await relocate(before, source, moved);
+        const latest = currentCard(card.id, source.id) ?? card;
+        const to = movedTo(latest, edits, source, target, columnId, d.cards[target.id] ?? []);
+        const before = to.before;
+        const moved: Card = { ...to.moved, updatedAt: nextUpdatedAt(before.updatedAt) };
+        const edited = eventsFor(changesBetween(latest, before, source), { host: hostRef.current });
+        await relocate(before, source, moved, edited);
         // Undoable: the card goes back to its board, with its number, comments, history and attachments (TOD-104).
         track({ kind: "boardMove", id: card.id, before, after: moved, boardName: target.name });
         return moved;

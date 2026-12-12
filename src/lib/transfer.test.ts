@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { duplicateOf, mapByName } from "./transfer";
+import { duplicateOf, mapByName, movedTo } from "./transfer";
 
 const board = (id: string, labels: [string, string][], priorities?: [string, string][]) =>
   ({
@@ -20,6 +20,16 @@ describe("moving a card between boards", () => {
   it("keeps labels and priority found by name on the other board, drops the rest", () => {
     expect(mapByName({ labels: ["b", "s", "x"], priority: "p1" }, sol, nyx)).toEqual({ labels: ["bug", "sec"], priority: "high" });
     expect(mapByName({ labels: [], priority: "p3" }, sol, nyx)).toEqual({ labels: [], priority: null });
+  });
+
+  it("takes along what the open window hasn't saved, over what changed elsewhere (TOD-179)", () => {
+    const latest = { id: "c1", boardId: "sol", number: 4, columnId: "todo", order: 2, title: "Avant", description: "", labels: ["b"], checklist: [], branch: "venue d'ailleurs" } as unknown as Card;
+    const edits = { title: "Après", description: "Texte", labels: ["s"], checklist: [{ id: "i", text: "Fait", done: true }] };
+    const there = [{ id: "o", columnId: "k", order: 7, number: 11 }] as unknown as Card[];
+    const { before, moved } = movedTo(latest, edits, sol, nyx, "k", there);
+    expect(moved).toMatchObject({ boardId: "nyx", columnId: "k", order: 8, number: 12, title: "Après", description: "Texte", labels: ["sec"], checklist: edits.checklist, branch: "venue d'ailleurs" });
+    // An undo gives the card back to its board with the edits, not as it was before them.
+    expect(before).toMatchObject({ ...latest, ...edits });
   });
 });
 

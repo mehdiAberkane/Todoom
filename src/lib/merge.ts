@@ -28,6 +28,11 @@ export function conflicts(base: Card, draft: Card, latest: Card): Field[] {
   return changedFields(base, draft).filter((f) => !same(latest[f], base[f]) && !same(latest[f], draft[f]));
 }
 
+/** The fields edited in the window, with their new values. */
+export function editsOf(base: Card, draft: Card): Partial<Card> {
+  return Object.fromEntries(changedFields(base, draft).map((f) => [f, draft[f]]));
+}
+
 /**
  * Applies only the fields edited in the window onto the latest version of the
  * card, except conflicting fields where the user chose to keep the other version.
