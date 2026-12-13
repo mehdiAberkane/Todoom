@@ -15,6 +15,7 @@ import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
+import { SETTLE_MS } from "./settling";
 import { writeOver } from "./writeOver";
 import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
@@ -901,6 +902,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** This computer works on the card (by hand: no agent, no conversation). */
       claimCard(card: Card) {
         saveCard({ ...card, claimedBy: newClaim({ host: hostRef.current }) });
+      },
+
+      /** Changed on this computer in the last minutes: its copy isn't an old one Drive has yet to refresh (TOD-195). */
+      justSavedHere(card: Card) {
+        return lastSaved.current.get(card.id)?.updatedAt === card.updatedAt && Date.now() - Date.parse(card.updatedAt) < SETTLE_MS;
       },
 
       /** This computer's claim, for a card not written yet (TOD-105). */

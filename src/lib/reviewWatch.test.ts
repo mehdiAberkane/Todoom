@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "./reviews";
-import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, SETTLE_GAP_MS, SETTLE_MS, stillToWrite, watchedRepos, type Seen, type Settling } from "./reviewWatch";
+import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
+import { SETTLE_GAP_MS, SETTLE_MS, type Settling } from "./settling";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
   number,

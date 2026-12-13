@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { Card, CustomTemplate } from "./types";
+import type { Board, Card, CustomTemplate } from "./types";
 
 import "./App.css";
 import "./themes.css";
@@ -46,6 +46,7 @@ import { agenda, dueCards } from "./lib/calendar";
 import { nextOfRoutine, pendingRepeats } from "./lib/recurring";
 import { workLeftByBoard } from "./lib/workLeft";
 import { dueForArchive } from "./lib/autoArchive";
+import { createSettler } from "./lib/settling";
 import { dueForColdStorage } from "./lib/coldStorage";
 import { parseCold } from "./lib/coldRead";
 import { mergedHistory } from "./lib/activity";
@@ -182,16 +183,27 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const trashedBoards = useMemo(() => data.boards.filter((b) => b.archivedAt), [data.boards]);
   const board = activeBoards.find((b) => b.id === boardId) ?? activeBoards[0];
 
+  // The upkeep below waits until what it writes has stayed the same for a few minutes: another
+  // computer may have changed it, and Drive not have brought that yet (TOD-195). See settling.ts.
+  const [settler] = useState(createSettler);
+  const [settleTick, setSettleTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (settler.busy()) setSettleTick((n) => n + 1);
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, [settler]);
+
   // Boards left in the trash longer than TRASH_DAYS are deleted for good, once.
   const purged = useRef(new Set<string>());
   useEffect(() => {
     if (incomplete) return;
-    for (const b of expiredBoards(data.boards)) {
+    for (const b of settler.ready("purge", expiredBoards(data.boards), (b) => b)) {
       if (purged.current.has(b.id)) continue;
       purged.current.add(b.id);
       actions.purgeBoard(b.id);
     }
-  }, [data.boards, incomplete, actions]);
+  }, [data.boards, incomplete, actions, settler, settleTick]);
   // Columns with a delay archive the cards that stayed in them that long; see autoArchive.ts.
   // Checked on every read of the folder, and every hour for an app left open.
   const [hourTick, setHourTick] = useState(0);
@@ -210,16 +222,17 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   }, [status]);
   useEffect(() => {
     if (incomplete) return;
+    const due = activeBoards.flatMap((board) => dueForArchive(board, data.cards[board.id] ?? [], (id) => mergedHistory(data.history[id])));
     actions.untracked(() => {
-      for (const board of activeBoards)
-        for (const card of dueForArchive(board, data.cards[board.id] ?? [], (id) => mergedHistory(data.history[id]))) actions.archiveCard(card);
+      for (const card of settler.ready("archive", due, (c) => c)) actions.archiveCard(card);
     });
-  }, [activeBoards, data.cards, data.history, incomplete, actions, hourTick]);
+  }, [activeBoards, data.cards, data.history, incomplete, actions, hourTick, settler, settleTick]);
   // Cards archived over a month ago leave the folder read at every change (TOD-122).
   useEffect(() => {
     if (incomplete) return;
-    for (const board of data.boards) actions.putAway(dueForColdStorage(board, data.cards[board.id] ?? []));
-  }, [data.boards, data.cards, incomplete, actions, hourTick]);
+    const due = data.boards.flatMap((board) => dueForColdStorage(board, data.cards[board.id] ?? []));
+    actions.putAway(settler.ready("putAway", due, (c) => c));
+  }, [data.boards, data.cards, incomplete, actions, hourTick, settler, settleTick]);
   // The cards filed away, read for a search; checked against the boards as they are then.
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -289,11 +302,11 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     dailySnapshot(snapshotKeep ?? DEFAULT_KEEP).catch((e) => console.warn("snapshot", e));
   }, [incomplete, error, hourTick, snapshotKeep]);
   const [routineNotice, setRoutineNotice] = useState<RoutineNotice | null>(null);
-  // A routine finished (in a « done » column) brings its next card; see recurring.ts.
+  // A routine finished (in a « done » column) brings its next card, at once when finished here; see recurring.ts.
   useEffect(() => {
     if (incomplete) return;
     const today = toISODate(new Date());
-    for (const { card, board } of pendingRepeats(activeBoards, data.cards)) {
+    for (const { card, board } of settler.ready("repeat", pendingRepeats(activeBoards, data.cards), (r) => r.card, (r) => actions.justSavedHere(r.card))) {
       const column = board.columns[0];
       if (!column) continue;
       const cards = data.cards[board.id] ?? [];
@@ -313,7 +326,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
       // Finished just now (not long ago, on another computer): say when it comes back.
       if (made && Date.now() - Date.parse(card.updatedAt) < ROUTINE_NOTICE_MS) setRoutineNotice({ next, column: column.name });
     }
-  }, [activeBoards, data.cards, incomplete, actions]);
+  }, [activeBoards, data.cards, incomplete, actions, settler, settleTick]);
   // « Stop the routine »: its next card goes to the archive, as it is now.
   const stopRoutine = (next: Card) => {
     const latest = (data.cards[next.boardId] ?? []).find((c) => c.id === next.id) ?? next;
@@ -324,24 +337,27 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   useEffect(() => {
     if (incomplete) return;
     const taken = new Set(data.boards.map((b) => b.key).filter((k): k is string => !!k));
+    const boards: { board: Board; atOnce: boolean }[] = [];
+    const cards: { card: Card; number: number }[] = [];
     for (const b of data.boards) {
       if (b.archivedAt) continue;
-      let board = b;
-      if (!b.key) {
-        const key = deriveKey(b.name, taken);
-        taken.add(key);
-        board = { ...b, key };
-        actions.untracked(() => actions.saveBoard(board));
+      const list = data.cards[b.id] ?? [];
+      const key = b.key || deriveKey(b.name, taken);
+      taken.add(key);
+      // The highest number gone to the archive, kept on the board: never given again (TOD-124).
+      const kept = b.archivedNumber ?? 0;
+      const archived = archivedNumber(b, list);
+      if (key !== b.key || archived > kept) {
+        const atOnce = list.some((c) => c.archivedAt && (c.number ?? 0) > kept && actions.justSavedHere(c));
+        boards.push({ board: { ...b, key, ...(archived > kept ? { archivedNumber: archived } : {}) }, atOnce });
       }
-      actions.untracked(() => {
-        const cards = data.cards[b.id] ?? [];
-        for (const { card, number } of numbering(cards, b.archivedNumber)) actions.saveCard({ ...card, number });
-        // The highest number gone to the archive, kept on the board: never given again (TOD-124).
-        const archived = archivedNumber(b, cards);
-        if (archived > (b.archivedNumber ?? 0)) actions.saveBoard({ ...board, archivedNumber: archived });
-      });
+      cards.push(...numbering(list, b.archivedNumber));
     }
-  }, [data.boards, data.cards, incomplete, actions]);
+    actions.untracked(() => {
+      for (const { board } of settler.ready("boards", boards, (x) => x.board, (x) => x.atOnce)) actions.saveBoard(board);
+      for (const { card, number } of settler.ready("numbers", cards, (x) => x.card, (x) => actions.justSavedHere(x.card))) actions.saveCard({ ...card, number });
+    });
+  }, [data.boards, data.cards, incomplete, actions, settler, settleTick]);
 
   // Google Drive conflict copies of cards (TOD-151): merged once the folder is whole.
   useEffect(() => {
