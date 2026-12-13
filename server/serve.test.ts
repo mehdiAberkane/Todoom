@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -245,6 +245,31 @@ describe("todoom serve (TOD-144)", () => {
 });
 
 describe("the server's loader and allow list", () => {
+  it("reads again a file changed while an earlier load was reading it, once (TOD-196)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "todoom-loader-"));
+    writeFileSync(join(root, "settings.json"), "{}");
+    const reads: { done: (content: string) => void; failed: (e: Error) => void }[] = [];
+    const loader = createLoader(root, 500, () => new Promise<string>((done, failed) => reads.push({ done, failed })));
+    expect((await loader.load()).pending).toEqual(["settings.json"]);
+    writeFileSync(join(root, "settings.json"), '{"language":"en"}');
+    const second = loader.load();
+    reads[0].done("{}");
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    reads[1].done('{"language":"en"}');
+    expect((await second).files).toEqual([{ path: "settings.json", content: '{"language":"en"}' }]);
+
+    // Never readable: one more read, then it is pending.
+    writeFileSync(join(root, "settings.json"), '{"language":"fr" }');
+    await loader.load();
+    const last = loader.load();
+    reads[2].failed(new Error("not yet"));
+    await vi.waitFor(() => expect(reads).toHaveLength(4));
+    reads[3].failed(new Error("not yet"));
+    expect((await last).pending).toEqual(["settings.json"]);
+    expect(reads).toHaveLength(4);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("lists a file still being read as pending, then has it", async () => {
     const root = join(temp, "slow");
     mkdirSync(root, { recursive: true });
