@@ -263,6 +263,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   // written as « Todoom » in its history; a move can be undone (Ctrl + Z).
   const current = (boardId: string, cardId: string) => (data.cards[boardId] ?? []).find((c) => c.id === cardId);
   const mergeHandlers: MergeHandlers = {
+    host: () => actions.claimHere().host,
     fresh: actions.fresh,
     apply: (outcomes) => {
       // Changed since they were decided (here or elsewhere): the next look sees them as they are now.

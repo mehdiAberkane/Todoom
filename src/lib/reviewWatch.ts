@@ -60,10 +60,11 @@ export const BACK_LOOK_AFTER_MS = 30_000;
  * request opened by a person (it may be merged or pushed to): soon. Nothing open,
  * or only robots' (they only report a red CI): slowly. A slower look only delays a
  * notice: what changed is found by comparing with what was seen, never missed.
+ * `soon`: a release or the main branch being built, or a card waiting to be written.
  */
-export function nextLookDelay(open: Review[], awaySince: number | null, now: number, building = false): number {
-  // A release being built, or the default branch's CI running: their end is what the popup is for, as a CI's failure.
-  if (building || open.some((r) => r.ci === "running")) return PR_WATCH_FAST_MS;
+export function nextLookDelay(open: Review[], awaySince: number | null, now: number, soon = false): number {
+  // A build's end is what the popup is for, as a CI's failure; a card waiting needs looks close together (settle).
+  if (soon || open.some((r) => r.ci === "running")) return PR_WATCH_FAST_MS;
   if (awaySince !== null && now - awaySince >= AWAY_LONG_MS) return PR_WATCH_SLOW_MS;
   return open.some((r) => !isBot(r)) ? PR_WATCH_FAST_MS : PR_WATCH_SLOW_MS;
 }
@@ -252,6 +253,8 @@ export function mayMoveOnMerge(card: Card, board: Board, column: Column | null):
   return !current || !isDoneName(current.name);
 }
 
+const takenElsewhere = (card: Card, here: string) => !!card.claimedBy && card.claimedBy.host !== here;
+
 export interface MergeOutcome {
   review: Review;
   /** The card as it is, and as it should be written. */
@@ -264,6 +267,8 @@ export interface MergeOutcome {
    */
   outcome: "state" | "moved" | "propose" | "held";
   column: Column | null;
+  /** Taken on another computer: that one, or whoever takes it next, writes the card; never this one (TOD-194). */
+  elsewhere: boolean;
 }
 
 /**
@@ -272,9 +277,9 @@ export interface MergeOutcome {
  * branch that has none; its state becomes merged, once (a card already merged is
  * left alone, so two computers, or a card moved back by hand, don't move it again).
  * A closed one: only the card with its address, state closed, never moved.
- * `bottom` gives the order at the bottom of a column.
+ * `bottom` gives the order at the bottom of a column; `here` is this computer's name.
  */
-export function mergeOutcomes(board: Board, cards: Card[], merged: Review[], closed: Review[], bottom: (columnId: string) => number): MergeOutcome[] {
+export function mergeOutcomes(board: Board, cards: Card[], merged: Review[], closed: Review[], bottom: (columnId: string) => number, here: string): MergeOutcome[] {
   const live = cards.filter((c) => !c.archivedAt);
   const { action, column } = mergeSetting(board);
   const out: MergeOutcome[] = [];
@@ -287,16 +292,17 @@ export function mergeOutcomes(board: Board, cards: Card[], merged: Review[], clo
     done.add(card.id);
     const next: Card = { ...card, mergeRequest: { url: card.mergeRequest?.url ?? review.url, state: "merged" } };
     const movable = action !== "none" && mayMoveOnMerge(card, board, column);
-    if (!movable) out.push({ review, card, next, outcome: "state", column });
-    else if (action === "propose") out.push({ review, card, next, outcome: "propose", column });
-    else if (card.claimedBy) out.push({ review, card, next, outcome: "held", column });
-    else out.push({ review, card, next: { ...next, columnId: column.id, order: bottom(column.id) }, outcome: "moved", column });
+    const elsewhere = takenElsewhere(card, here);
+    if (!movable) out.push({ review, card, next, outcome: "state", column, elsewhere });
+    else if (action === "propose" && !elsewhere) out.push({ review, card, next, outcome: "propose", column, elsewhere });
+    else if (card.claimedBy) out.push({ review, card, next, outcome: "held", column, elsewhere });
+    else out.push({ review, card, next: { ...next, columnId: column.id, order: bottom(column.id) }, outcome: "moved", column, elsewhere });
   }
   for (const review of closed) {
     const card = live.find((c) => c.mergeRequest?.state === "open" && sameUrl(c.mergeRequest.url, review.url));
     if (!card || done.has(card.id)) continue;
     done.add(card.id);
-    out.push({ review, card, next: { ...card, mergeRequest: { ...card.mergeRequest!, state: "closed" } }, outcome: "state", column: null });
+    out.push({ review, card, next: { ...card, mergeRequest: { ...card.mergeRequest!, state: "closed" } }, outcome: "state", column: null, elsewhere: takenElsewhere(card, here) });
   }
   return out;
 }
@@ -308,13 +314,13 @@ export interface RepoChanges {
 }
 
 /** The cards of every board on the repository `key` whose PR/MR was merged or closed, with their board. */
-export function repoOutcomes(boards: Board[], cards: Record<string, Card[]>, key: string, sets: RepoChanges): (MergeOutcome & { board: Board })[] {
+export function repoOutcomes(boards: Board[], cards: Record<string, Card[]>, key: string, sets: RepoChanges, here: string): (MergeOutcome & { board: Board })[] {
   return boards
     .filter((b) => !b.archivedAt && b.repo && parseRepo(b.repo) && repoKey(parseRepo(b.repo)!) === key)
     .flatMap((b) => {
       const own = cards[b.id] ?? [];
       const bottom = (columnId: string) => own.filter((c) => c.columnId === columnId && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
-      return mergeOutcomes(b, own, sets.merged, sets.closed, bottom).map((o) => ({ ...o, board: b }));
+      return mergeOutcomes(b, own, sets.merged, sets.closed, bottom, here).map((o) => ({ ...o, board: b }));
     });
 }
 
@@ -329,13 +335,48 @@ export async function freshOutcomes(
   fresh: () => Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null>,
   key: string,
   sets: RepoChanges,
-  /** The cards as already read: nothing to change on them, the folder isn't read again (TOD-158). */
+  /** This computer's name. */
+  here: string,
+  /** The cards as already read: nothing to write on them, the folder isn't read again (TOD-158). */
   known?: { boards: Board[]; cards: Record<string, Card[]> },
 ): Promise<(MergeOutcome & { board: Board })[]> {
   if (!sets.merged.length && !sets.closed.length) return [];
-  if (known && !repoOutcomes(known.boards, known.cards, key, sets).length) return [];
+  if (known) {
+    const seen = repoOutcomes(known.boards, known.cards, key, sets, here);
+    if (seen.every((o) => o.elsewhere)) return seen;
+  }
   const now = await fresh();
-  return now ? repoOutcomes(now.boards, now.cards, key, sets) : [];
+  return now ? repoOutcomes(now.boards, now.cards, key, sets, here) : [];
+}
+
+/** A card to write once it has stayed the same for a while: since when, and at which look it was last seen so. */
+export type Settling = Record<string, { since: number; last: number; updatedAt: string }>;
+/** How long a card must stay the same before the app writes its merge by itself. */
+export const SETTLE_MS = 3 * 60_000;
+/** Looks further apart than this don't add up: the computer slept, or was offline. */
+export const SETTLE_GAP_MS = 2 * PR_WATCH_FAST_MS + 60_000;
+
+/**
+ * The outcomes to write now, and those to wait for (TOD-194). The folder read is this
+ * computer's copy: Drive may not have brought yet what another one just wrote (the card
+ * moved to « A verifier » and released), and writing the whole card, with a newer date,
+ * would undo it everywhere. So a card is only written once seen unchanged, look after
+ * look, for a few minutes: counted from when this computer sees the merge, not from the
+ * merge itself, as a computer that wakes up has yet to receive everything. A card taken
+ * on another computer is never written.
+ */
+export function settle<T extends MergeOutcome>(outcomes: T[], before: Settling, now: number): { write: T[]; waiting: Settling } {
+  const write: T[] = [];
+  const waiting: Settling = {};
+  for (const o of outcomes) {
+    if (o.elsewhere) continue;
+    const { id, updatedAt } = o.card;
+    const seen = before[id];
+    const since = seen && seen.updatedAt === updatedAt && now - seen.last <= SETTLE_GAP_MS ? seen.since : now;
+    if (now - since >= SETTLE_MS) write.push(o);
+    else waiting[id] = { since, last: now, updatedAt };
+  }
+  return { write, waiting };
 }
 
 /**

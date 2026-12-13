@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "./reviews";
-import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
+import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, SETTLE_GAP_MS, SETTLE_MS, stillToWrite, watchedRepos, type Seen, type Settling } from "./reviewWatch";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
   number,
@@ -191,7 +191,7 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
   const url = (n: number) => `https://github.com/o/r/pull/${n}`;
   const bottom = () => 7;
   const outcomes = (b: Board, cards: Card[], merged: Review[], closed: Review[] = []) =>
-    mergeOutcomes(b, cards, merged, closed, bottom).map((o) => [o.card.id, o.outcome, o.next.columnId, o.next.mergeRequest?.state]);
+    mergeOutcomes(b, cards, merged, closed, bottom, "PC").map((o) => [o.card.id, o.outcome, o.next.columnId, o.next.mergeRequest?.state]);
 
   it("offers to move by default, to the column named « A verifier », never to a done one", () => {
     expect(mergeSetting(board())).toMatchObject({ action: "propose", column: { id: "check" } });
@@ -209,12 +209,12 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
       ["b", "propose", "doing", "merged"],
     ]);
     // Found by its branch: the card gets the PR's address.
-    expect(mergeOutcomes(board(), cards, merged, [], bottom)[1].next.mergeRequest).toEqual({ url: url(2), state: "merged" });
+    expect(mergeOutcomes(board(), cards, merged, [], bottom, "PC")[1].next.mergeRequest).toEqual({ url: url(2), state: "merged" });
   });
 
   it("moves it when the board says so, at the bottom of the column, unless someone has taken it", () => {
     const cards = [card("a", { mergeRequest: { url: url(1), state: "open" } }), card("b", { mergeRequest: { url: url(2), state: "open" }, claimedBy: { host: "PC", agent: "Claude", at: "x" } })];
-    const o = mergeOutcomes(board({ action: "move" }), cards, [pr(1, { url: url(1) }), pr(2, { url: url(2) })], [], bottom);
+    const o = mergeOutcomes(board({ action: "move" }), cards, [pr(1, { url: url(1) }), pr(2, { url: url(2) })], [], bottom, "PC");
     expect(o.map((x) => [x.card.id, x.outcome, x.next.columnId, x.next.order])).toEqual([
       ["a", "moved", "check", 7],
       ["b", "held", "doing", 0],
@@ -232,15 +232,15 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
       // Meanwhile the agent moved the card to « À vérifier » and released it, PR still open on the card.
       const now = { ...seenAtStart, columnId: "check", claimedBy: null, updatedAt: "2026-11-26T10:05:00Z" };
       const fresh = async () => ({ boards: [repoBoard({ action: "move" })], cards: { b: [now] } });
-      const [o] = await freshOutcomes(fresh, key, merged);
+      const [o] = await freshOutcomes(fresh, key, merged, "PC");
       expect(o.card).toBe(now);
       expect(o.next).toMatchObject({ columnId: "check", claimedBy: null, mergeRequest: { url: url(1), state: "merged" } });
     });
 
     it("writes nothing when the agent already marked the PR merged, or when the folder couldn't be read again", async () => {
       const marked = { ...seenAtStart, columnId: "check", claimedBy: null, mergeRequest: { url: url(1), state: "merged" as const } };
-      expect(await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [marked] } }), key, merged)).toEqual([]);
-      expect(await freshOutcomes(async () => null, key, merged)).toEqual([]);
+      expect(await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [marked] } }), key, merged, "PC")).toEqual([]);
+      expect(await freshOutcomes(async () => null, key, merged, "PC")).toEqual([]);
     });
 
     it("doesn't read the folder again when nothing was merged or closed", async () => {
@@ -249,7 +249,7 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
         reads++;
         return { boards: [repoBoard()], cards: { b: [seenAtStart] } };
       };
-      expect(await freshOutcomes(fresh, key, { merged: [], closed: [] })).toEqual([]);
+      expect(await freshOutcomes(fresh, key, { merged: [], closed: [] }, "PC")).toEqual([]);
       expect(reads).toBe(0);
     });
 
@@ -260,17 +260,94 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
         return { boards: [repoBoard()], cards: { b: [seenAtStart] } };
       };
       const marked = { ...seenAtStart, mergeRequest: { url: url(1), state: "merged" as const } };
-      expect(await freshOutcomes(fresh, key, merged, { boards: [repoBoard()], cards: { b: [marked] } })).toEqual([]);
+      expect(await freshOutcomes(fresh, key, merged, "PC", { boards: [repoBoard()], cards: { b: [marked] } })).toEqual([]);
       expect(reads).toBe(0);
-      expect(await freshOutcomes(fresh, key, merged, { boards: [repoBoard()], cards: { b: [seenAtStart] } })).toHaveLength(1);
+      expect(await freshOutcomes(fresh, key, merged, "PC", { boards: [repoBoard()], cards: { b: [seenAtStart] } })).toHaveLength(1);
       expect(reads).toBe(1);
     });
 
     it("leaves a card changed since the decision for the next look", async () => {
-      const [o] = await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [seenAtStart] } }), key, merged);
+      const [o] = await freshOutcomes(async () => ({ boards: [repoBoard()], cards: { b: [seenAtStart] } }), key, merged, "PC");
       expect(stillToWrite([o], () => seenAtStart)).toEqual([o]);
       expect(stillToWrite([o], () => ({ ...seenAtStart, updatedAt: "2026-11-26T10:09:00Z" }))).toEqual([]);
       expect(stillToWrite([o], () => undefined)).toEqual([]);
+    });
+  });
+
+  describe("with two computers and Drive in between (TOD-194)", () => {
+    const repoBoard = (onMerge?: Board["onMerge"]) => ({ ...board(onMerge), repo: "https://github.com/o/r" }) as Board;
+    const key = "github:github.com/o/r";
+    const sets = { merged: [pr(1, { url: url(1) })], closed: [] };
+    const open = { url: url(1), state: "open" as const };
+    const t0 = Date.parse("2026-12-12T17:47:41Z");
+    /** A computer with its own copy of the card, looking at the PR/MR as prWatcher does. */
+    const computer = (host: string, copy: Card, onMerge?: Board["onMerge"]) => {
+      let waiting: Settling = {};
+      const self = {
+        copy,
+        async look(now: number) {
+          const found = await freshOutcomes(async () => ({ boards: [repoBoard(onMerge)], cards: { b: [self.copy] } }), key, sets, host);
+          const settled = settle(found, waiting, now);
+          waiting = settled.waiting;
+          for (const o of stillToWrite(settled.write, () => self.copy)) self.copy = { ...o.next, updatedAt: new Date(now).toISOString() };
+          return found.map((o) => o.outcome);
+        },
+      };
+      return self;
+    };
+    /** Drive brings both to the version with the newest date. */
+    const sync = (a: { copy: Card }, b: { copy: Card }) => {
+      a.copy = b.copy = a.copy.updatedAt > b.copy.updatedAt ? a.copy : b.copy;
+    };
+    const free = card("a", { mergeRequest: open });
+    const taken = { ...free, claimedBy: { host: "PC", agent: "Claude", at: "x" } };
+    const reviewed = { ...free, columnId: "check", mergeRequest: { ...open, state: "merged" as const }, updatedAt: "2026-12-12T17:47:29.300Z" };
+
+    it("keeps the card moved and released on the other computer, whose changes Drive hasn't brought yet", async () => {
+      for (const before of [taken, free]) {
+        const pc = computer("PC", reviewed);
+        const laptop = computer("portable", before);
+        await laptop.look(t0);
+        sync(pc, laptop);
+        await laptop.look(t0 + PR_WATCH_FAST_MS);
+        await laptop.look(t0 + 2 * PR_WATCH_FAST_MS);
+        sync(pc, laptop);
+        expect(pc.copy).toEqual(reviewed);
+      }
+    });
+
+    it("never writes a card taken on another computer, however long its copy is late", async () => {
+      const laptop = computer("portable", taken);
+      for (let i = 0; i < 10; i++) expect(await laptop.look(t0 + i * PR_WATCH_FAST_MS)).toEqual(["held"]);
+      expect(laptop.copy).toBe(taken);
+    });
+
+    it("marks it merged a few minutes later when nobody else does, or when it is taken here", async () => {
+      for (const own of [free, taken]) {
+        const pc = computer("PC", own);
+        for (const i of [0, 1]) await pc.look(t0 + i * PR_WATCH_FAST_MS);
+        expect(pc.copy).toBe(own);
+        await pc.look(t0 + 2 * PR_WATCH_FAST_MS);
+        expect(pc.copy).toMatchObject({ columnId: "doing", claimedBy: own.claimedBy, mergeRequest: { state: "merged" } });
+      }
+      const moving = computer("PC", free, { action: "move" });
+      for (const i of [0, 1, 2]) await moving.look(t0 + i * PR_WATCH_FAST_MS);
+      expect(moving.copy).toMatchObject({ columnId: "check", mergeRequest: { state: "merged" } });
+    });
+
+    it("waits again after a sleep, and after a change of the card", async () => {
+      const laptop = computer("portable", free);
+      await laptop.look(t0);
+      // Back eight hours later: Drive hasn't had the time to bring anything.
+      const back = t0 + 8 * 3_600_000;
+      await laptop.look(back);
+      expect(laptop.copy).toBe(free);
+      const edited = (laptop.copy = { ...free, title: "x", updatedAt: "2026-12-13T01:49:00Z" });
+      await laptop.look(back + SETTLE_MS);
+      expect(laptop.copy).toBe(edited);
+      expect(SETTLE_GAP_MS).toBeGreaterThan(PR_WATCH_FAST_MS);
+      await laptop.look(back + 2 * SETTLE_MS);
+      expect(laptop.copy.mergeRequest?.state).toBe("merged");
     });
   });
 
@@ -298,7 +375,7 @@ describe("a card's PR/MR merged or closed (TOD-69)", () => {
     const b = board({ action: "move" });
     const cards = [card("a", { number: 4, mergeRequest: { url: url(1), state: "open" } }), card("b", { number: 5, mergeRequest: { url: url(2), state: "open" }, claimedBy: { host: "PC", agent: "Claude", at: "x" } })];
     const merged = [pr(1, { url: url(1) }), pr(2, { url: url(2) })];
-    const o = mergeOutcomes(b, cards, merged, [], bottom);
+    const o = mergeOutcomes(b, cards, merged, [], bottom, "PC");
     const notices = noticesOf(
       merged.map((r, i) => ({ kind: "merged" as const, review: r, repo, board: b, cards, merge: { ...o[i], board: b } })),
       "t",
