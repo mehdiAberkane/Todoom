@@ -483,6 +483,44 @@ pub(crate) fn is_fresh(l: &Listed, cache: &HashMap<PathBuf, CachedFile>) -> bool
         .is_some_and(|c| c.modified == l.modified && c.len == l.len)
 }
 
+/// Reads files on background threads, into the cache. The caller has put them in `busy`.
+fn start_readers(
+    queue: Vec<Listed>,
+    cache: &FileCache,
+    reading: &Arc<Reading>,
+    read: fn(&Path) -> std::io::Result<String>,
+) {
+    let workers = READERS.min(queue.len());
+    let queue = Arc::new(Mutex::new(queue));
+    for _ in 0..workers {
+        let (queue, cache, reading) = (queue.clone(), cache.clone(), reading.clone());
+        thread::spawn(move || {
+            loop {
+                let Some(l) = queue.lock().unwrap().pop() else {
+                    break;
+                };
+                match read(&l.path) {
+                    Ok(content) => {
+                        cache.lock().unwrap().insert(
+                            l.path.clone(),
+                            CachedFile {
+                                modified: l.modified,
+                                len: l.len,
+                                content,
+                            },
+                        );
+                    }
+                    Err(e) => log::warn!("lecture impossible de {} : {e}", l.rel),
+                }
+                // Removed after the cache is filled, and under the lock the waiting load
+                // checks both with: it cannot miss this notification.
+                reading.busy.lock().unwrap().remove(&l.path);
+                reading.done.notify_all();
+            }
+        });
+    }
+}
+
 /// Lists the data files and reads those that changed since the last load (the
 /// rest comes from the cache: on Google Drive a listing costs ~30 ms while
 /// reading every file costs seconds). Reads run in parallel on background
@@ -551,42 +589,13 @@ pub(crate) fn load_files_since(
             .collect()
     };
     // Files an earlier load is still reading aren't read twice: their reader will fill the cache.
-    let queue: Vec<Listed> = {
+    let (mine, mut theirs): (Vec<Listed>, Vec<Listed>) = {
         let mut busy = reading.busy.lock().unwrap();
         todo.iter()
-            .filter(|l| busy.insert(l.path.clone()))
             .cloned()
-            .collect()
+            .partition(|l| busy.insert(l.path.clone()))
     };
-    let workers = READERS.min(queue.len());
-    let queue = Arc::new(Mutex::new(queue));
-    for _ in 0..workers {
-        let (queue, cache, reading) = (queue.clone(), cache.clone(), reading.clone());
-        thread::spawn(move || {
-            loop {
-                let Some(l) = queue.lock().unwrap().pop() else {
-                    break;
-                };
-                match read(&l.path) {
-                    Ok(content) => {
-                        cache.lock().unwrap().insert(
-                            l.path.clone(),
-                            CachedFile {
-                                modified: l.modified,
-                                len: l.len,
-                                content,
-                            },
-                        );
-                    }
-                    Err(e) => log::warn!("lecture impossible de {} : {e}", l.rel),
-                }
-                // Removed after the cache is filled, and under the lock the waiting load
-                // checks both with: it cannot miss this notification.
-                reading.busy.lock().unwrap().remove(&l.path);
-                reading.done.notify_all();
-            }
-        });
-    }
+    start_readers(mine, cache, reading, read);
     // Waits for the files to read, until the deadline, or until no reader works on them any more.
     // Woken by each reader that finishes, not on a timer: no delay after the last file.
     if !todo.is_empty() {
@@ -598,7 +607,23 @@ pub(crate) fn load_files_since(
             };
             let working = todo.iter().any(|l| busy.contains(&l.path));
             let elapsed = started.elapsed();
-            if missing == 0 || !working || elapsed >= deadline {
+            if missing == 0 || elapsed >= deadline {
+                break;
+            }
+            // An earlier load's reader is done with a file, and what it left isn't this version:
+            // the file changed meanwhile, or the cache was emptied. Read here, once (TOD-196).
+            let (left, still): (Vec<Listed>, Vec<Listed>) = {
+                let cached = cache.lock().unwrap();
+                theirs
+                    .into_iter()
+                    .filter(|l| !is_fresh(l, &cached))
+                    .partition(|l| !busy.contains(&l.path))
+            };
+            theirs = still;
+            if !left.is_empty() {
+                busy.extend(left.iter().map(|l| l.path.clone()));
+                start_readers(left, cache, reading, read);
+            } else if !working {
                 break;
             }
             busy = reading
@@ -865,6 +890,7 @@ pub(crate) async fn remove_path(app: AppHandle, path: String) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn only_a_conflict_copy_of_a_card_is_put_away_and_never_listed_again() {
@@ -1178,32 +1204,85 @@ mod tests {
     #[test]
     fn the_load_answers_as_soon_as_the_last_file_is_read() {
         // Waiting by steps of 40 ms (before TOD-95), a load that had any file to read
-        // answered after 40 ms at least: its first check comes before the readers finish.
+        // answered after 40 ms at least: its first check comes before the readers finish,
+        // as each read takes 10 ms here.
+        fn ten_ms(path: &Path) -> std::io::Result<String> {
+            thread::sleep(Duration::from_millis(10));
+            read_file(path)
+        }
         let root = std::env::temp_dir().join(format!("todoom-wake-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
         fs::write(root.join("boards/b1/board.json"), "board").unwrap();
         fs::write(root.join("boards/b1/cards/c.json"), "card").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        // The median of nine loads, each reading both files again: a slow machine or
-        // other tests running may delay a few of them, not most.
-        let mut took: Vec<Duration> = (0..9)
+        // The fastest of nine loads, each reading both files again: a slow machine or
+        // other tests running may delay some of them, not all.
+        let fastest = (0..9)
             .map(|_| {
                 cache.lock().unwrap().clear();
                 let started = Instant::now();
-                let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), read_file);
+                let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), ten_ms);
                 let took = started.elapsed();
                 assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
                 assert_eq!(loaded.files.len(), 2);
                 took
             })
-            .collect();
-        took.sort();
+            .min()
+            .unwrap();
         assert!(
-            took[4] < Duration::from_millis(25),
-            "answered after {:?} (median)",
-            took[4]
+            fastest < Duration::from_millis(30),
+            "answered after {fastest:?} (fastest)"
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A folder with one card, and a load that gave up on it: its reader is still at work.
+    fn left_reading(
+        name: &str,
+        read: fn(&Path) -> std::io::Result<String>,
+    ) -> (PathBuf, PathBuf, FileCache, Arc<Reading>) {
+        let root = std::env::temp_dir().join(format!("todoom-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let card = root.join("boards/b1/cards/c.json");
+        fs::create_dir_all(card.parent().unwrap()).unwrap();
+        fs::write(&card, "old").unwrap();
+        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+        let first = load_files(&root, &cache, &reading, Duration::from_millis(50), read);
+        assert_eq!(first.pending, ["boards/b1/cards/c.json"]);
+        (root, card, cache, reading)
+    }
+
+    #[test]
+    fn a_file_changed_while_an_earlier_load_reads_it_is_read_again() {
+        // TOD-196: the earlier reader brings the old version only; nobody read the new
+        // one, and the load said it was pending.
+        fn slow(path: &Path) -> std::io::Result<String> {
+            let content = read_file(path);
+            thread::sleep(Duration::from_millis(300));
+            content
+        }
+        let (root, card, cache, reading) = left_reading("changed-while-read", slow);
+        fs::write(&card, "a newer one").unwrap();
+        let loaded = load_files(&root, &cache, &reading, Duration::from_secs(10), slow);
+        assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
+        assert_eq!(loaded.files[0].content, "a newer one");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_file_no_reader_manages_to_read_is_read_again_only_once() {
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        fn failing(_: &Path) -> std::io::Result<String> {
+            READS.fetch_add(1, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(300));
+            Err(std::io::Error::other("pas encore là"))
+        }
+        let (root, _, cache, reading) = left_reading("failing-reader", failing);
+        let loaded = load_files(&root, &cache, &reading, Duration::from_secs(10), failing);
+        assert_eq!(loaded.pending, ["boards/b1/cards/c.json"]);
+        assert_eq!(READS.load(Ordering::SeqCst), 2);
+        assert!(reading.busy.lock().unwrap().is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Chargement.** Un fichier modifié pendant que Todoom le lisait s'affiche tout de suite dans sa nouvelle version, au lieu de passer quelques secondes pour « en attente ».
+
 ## v0.31.1
 
 - **PR fusionnée, avec deux ordinateurs.** Un ordinateur en retard sur Google Drive ne remet plus « En cours » une carte que l'autre vient de ranger. Todoom attend quelques minutes avant de noter la fusion sur la carte, et ne touche pas à une carte prise sur un autre ordinateur.
