@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.31.1
 
 - **PR fusionnée, avec deux ordinateurs.** Un ordinateur en retard sur Google Drive ne remet plus « En cours » une carte que l'autre vient de ranger. Todoom attend quelques minutes avant de noter la fusion sur la carte, et ne touche pas à une carte prise sur un autre ordinateur.
 - **Archivage automatique, routines et corbeille, avec deux ordinateurs.** Un ordinateur qu'on rallume ou qui sort de veille attend quelques minutes, le temps que Google Drive se mette à jour, avant d'archiver une carte, de faire venir la suivante d'une routine ou de vider un tableau de la corbeille. Une routine terminée sur cet ordinateur a toujours sa carte suivante tout de suite.
