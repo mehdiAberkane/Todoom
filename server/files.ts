@@ -260,6 +260,16 @@ export function createLoader(root: string, deadlineMs = 15_000, read: (path: str
     const c = cache.get(l.path);
     return !!c && c.mtime === l.mtime && c.size === l.size;
   };
+  const start = (l: Listed): Promise<void> => {
+    const reading = read(l.path)
+      .then(
+        (content) => void cache.set(l.path, { mtime: l.mtime, size: l.size, content }),
+        () => {}, // unreadable for now: stays pending
+      )
+      .finally(() => busy.delete(l.path));
+    busy.set(l.path, reading);
+    return reading;
+  };
   return {
     forget(): void {
       cache.clear();
@@ -273,17 +283,10 @@ export function createLoader(root: string, deadlineMs = 15_000, read: (path: str
       const reads = listed
         .filter((l) => !fresh(l))
         .map((l) => {
-          let reading = busy.get(l.path);
-          if (!reading) {
-            reading = read(l.path)
-              .then(
-                (content) => void cache.set(l.path, { mtime: l.mtime, size: l.size, content }),
-                () => {}, // unreadable for now: stays pending
-              )
-              .finally(() => busy.delete(l.path));
-            busy.set(l.path, reading);
-          }
-          return reading;
+          const earlier = busy.get(l.path);
+          if (!earlier) return start(l);
+          // An earlier load is reading it: if what it brings isn't this version, read here, once (TOD-196).
+          return earlier.then(() => (fresh(l) ? undefined : (busy.get(l.path) ?? start(l))));
         });
       if (reads.length) {
         let timer: NodeJS.Timeout | undefined;
