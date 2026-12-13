@@ -1204,36 +1204,71 @@ mod tests {
     #[test]
     fn the_load_answers_as_soon_as_the_last_file_is_read() {
         // Waiting by steps of 40 ms (before TOD-95), a load that had any file to read
-        // answered after 40 ms at least: its first check comes before the readers finish,
-        // as each read takes 10 ms here.
-        fn ten_ms(path: &Path) -> std::io::Result<String> {
-            thread::sleep(Duration::from_millis(10));
-            read_file(path)
-        }
+        // answered late. How it waits is checked, not how long it takes: a limit in
+        // milliseconds fails on a slow machine (TOD-197).
         let root = std::env::temp_dir().join(format!("todoom-wake-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
-        fs::write(root.join("boards/b1/board.json"), "board").unwrap();
         fs::write(root.join("boards/b1/cards/c.json"), "card").unwrap();
-        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        // The fastest of nine loads, each reading both files again: a slow machine or
-        // other tests running may delay some of them, not all.
-        let fastest = (0..9)
-            .map(|_| {
-                cache.lock().unwrap().clear();
-                let started = Instant::now();
-                let loaded = load_files(&root, &cache, &reading, Duration::from_secs(5), ten_ms);
-                let took = started.elapsed();
-                assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
-                assert_eq!(loaded.files.len(), 2);
-                took
-            })
-            .min()
-            .unwrap();
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        let card = listed.pop().unwrap();
+        let long = Duration::from_secs(20);
+
+        // The test plays an earlier load's reader: it fills the cache without a word, then
+        // says it is done. A load that looks by itself now and then answers before that.
+        let waits_to_be_told = || {
+            let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+            reading.busy.lock().unwrap().insert(card.path.clone());
+            let load = thread::spawn({
+                let (root, cache, reading) = (root.clone(), cache.clone(), reading.clone());
+                move || {
+                    let started = Instant::now();
+                    let loaded = load_files(&root, &cache, &reading, long, read_file);
+                    (loaded, started.elapsed())
+                }
+            });
+            thread::sleep(Duration::from_millis(100));
+            cache.lock().unwrap().insert(
+                card.path.clone(),
+                CachedFile {
+                    modified: card.modified,
+                    len: card.len,
+                    content: "card".into(),
+                },
+            );
+            thread::sleep(Duration::from_millis(200));
+            let waited = !load.is_finished();
+            reading.busy.lock().unwrap().remove(&card.path);
+            reading.done.notify_all();
+            let (loaded, took) = load.join().unwrap();
+            assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
+            assert!(took < long / 2, "told, yet answered after {took:?}");
+            waited
+        };
+        // One try is enough, unless the machine is so slow that the load had not begun
+        // to wait when the cache was filled: it then rightly answers at once.
         assert!(
-            fastest < Duration::from_millis(30),
-            "answered after {fastest:?} (fastest)"
+            (0..10).any(|_| waits_to_be_told()),
+            "answered before being told the file was read"
         );
+
+        // And its own readers do tell it: else it would wait until the deadline.
+        fn slowly(path: &Path) -> std::io::Result<String> {
+            thread::sleep(Duration::from_millis(100));
+            read_file(path)
+        }
+        let started = Instant::now();
+        let loaded = load_files(
+            &root,
+            &Default::default(),
+            &Default::default(),
+            long,
+            slowly,
+        );
+        let took = started.elapsed();
+        assert!(loaded.pending.is_empty(), "{:?}", loaded.pending);
+        assert!(took < long / 2, "never told, answered after {took:?}");
         fs::remove_dir_all(&root).unwrap();
     }
 
