@@ -21,7 +21,9 @@ import {
   type MergeOutcome,
   type NoticeEvent,
   type PrNotice,
+  settle,
   type Seen,
+  type Settling,
 } from "./reviewWatch";
 
 /** Main → popup: notices to show. Popup → main: ready, received (ids), open (address). */
@@ -57,6 +59,8 @@ function sendPending(notices: PrNotice[]) {
 
 /** What the watch asks the main window to write (TOD-69). */
 export interface MergeHandlers {
+  /** This computer's name, as in the claims of cards. */
+  host: () => string;
   /** Reads the folder again: the boards and cards as they are now, null when it couldn't (TOD-113). */
   fresh: () => Promise<{ boards: Board[]; cards: Record<string, Card[]> } | null>;
   /** The cards whose PR/MR was merged or closed: their state, and the move when the board says so. */
@@ -100,6 +104,8 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
     // The open ones and the release of each repository at its last successful look: they set the pace.
     const known: Record<string, Review[]> = {};
     const building: Record<string, boolean> = {};
+    // The cards of each repository waiting to be written (TOD-194), forgotten when Todoom closes.
+    const waiting: Record<string, Settling> = {};
     // Since when Todoom is not the application in front (null: it is).
     let awaySince: number | null = document.hasFocus() ? null : Date.now();
     const look = async () => {
@@ -127,10 +133,17 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
             const boardCards = boards.flatMap((b) => cards[b.id] ?? []);
             // The cards of every board on this repository whose PR/MR was merged or closed,
             // as they are now: gh took a while, an agent may have moved them meanwhile (TOD-113).
-            const outcomes = merge ? await freshOutcomes(merge.fresh, w.key, sets, { boards, cards }) : [];
-            if (outcomes.length) latest.current.merge?.apply(outcomes);
+            const outcomes = merge ? await freshOutcomes(merge.fresh, w.key, sets, merge.host(), { boards, cards }) : [];
+            const settled = settle(outcomes, waiting[w.key] ?? {}, Date.now());
+            waiting[w.key] = settled.waiting;
+            if (settled.write.length) latest.current.merge?.apply(settled.write);
             for (const e of allowed(result.events, reviewNotifySettings(settings))) {
               const m = "review" in e ? outcomes.find((o) => sameUrl(o.review.url, e.review.url)) : undefined;
+              // Its card will be moved in a few minutes: said then, once it is true, as if merged at that look.
+              if (m?.outcome === "moved" && settled.waiting[m.card.id]) {
+                result.next.merged = result.next.merged.filter((u) => u !== m.review.url);
+                continue;
+              }
               events.push({ ...e, repo: w.repo, board: m?.board ?? w.board, cards: boardCards, ...(m ? { merge: m } : {}) });
             }
           } catch {
@@ -157,7 +170,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
     };
     const run = async () => {
       await look();
-      schedule(nextLookDelay(Object.values(known).flat(), awaySince, Date.now(), Object.values(building).some(Boolean)));
+      schedule(nextLookDelay(Object.values(known).flat(), awaySince, Date.now(), Object.values(building).some(Boolean) || Object.values(waiting).some((w) => Object.keys(w).length > 0)));
     };
     const onBack = () => {
       awaySince = null;
