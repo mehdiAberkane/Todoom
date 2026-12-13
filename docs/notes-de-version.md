@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **PR fusionnée, avec deux ordinateurs.** Un ordinateur en retard sur Google Drive ne remet plus « En cours » une carte que l'autre vient de ranger. Todoom attend quelques minutes avant de noter la fusion sur la carte, et ne touche pas à une carte prise sur un autre ordinateur.
+- **Archivage automatique, routines et corbeille, avec deux ordinateurs.** Un ordinateur qu'on rallume ou qui sort de veille attend quelques minutes, le temps que Google Drive se mette à jour, avant d'archiver une carte, de faire venir la suivante d'une routine ou de vider un tableau de la corbeille. Une routine terminée sur cet ordinateur a toujours sa carte suivante tout de suite.
 
 ## v0.31.0
 

@@ -23,8 +23,8 @@ import {
   type PrNotice,
   settle,
   type Seen,
-  type Settling,
 } from "./reviewWatch";
+import type { Settling } from "./settling";
 
 /** Main → popup: notices to show. Popup → main: ready, received (ids), open (address). */
 export const PR_NOTICES = "todoom://pr-notices";

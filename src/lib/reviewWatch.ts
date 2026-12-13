@@ -2,6 +2,7 @@
 // the PR/MR popups (see PrPopupWindow): a new one opened, a CI that went red,
 // one merged. The last state seen is kept per repository on this computer.
 
+import { settled, type Settling } from "./settling";
 import type { AppSettings, Board, Card, Column } from "../types";
 import { cardOfReview, hostAllowed, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
 import { isDoneName } from "./links";
@@ -349,34 +350,12 @@ export async function freshOutcomes(
   return now ? repoOutcomes(now.boards, now.cards, key, sets, here) : [];
 }
 
-/** A card to write once it has stayed the same for a while: since when, and at which look it was last seen so. */
-export type Settling = Record<string, { since: number; last: number; updatedAt: string }>;
-/** How long a card must stay the same before the app writes its merge by itself. */
-export const SETTLE_MS = 3 * 60_000;
-/** Looks further apart than this don't add up: the computer slept, or was offline. */
-export const SETTLE_GAP_MS = 2 * PR_WATCH_FAST_MS + 60_000;
-
 /**
- * The outcomes to write now, and those to wait for (TOD-194). The folder read is this
- * computer's copy: Drive may not have brought yet what another one just wrote (the card
- * moved to « A verifier » and released), and writing the whole card, with a newer date,
- * would undo it everywhere. So a card is only written once seen unchanged, look after
- * look, for a few minutes: counted from when this computer sees the merge, not from the
- * merge itself, as a computer that wakes up has yet to receive everything. A card taken
- * on another computer is never written.
+ * The outcomes to write now, and those to wait for, as Drive may be late (TOD-194): see
+ * settling.ts. A card taken on another computer is never written.
  */
 export function settle<T extends MergeOutcome>(outcomes: T[], before: Settling, now: number): { write: T[]; waiting: Settling } {
-  const write: T[] = [];
-  const waiting: Settling = {};
-  for (const o of outcomes) {
-    if (o.elsewhere) continue;
-    const { id, updatedAt } = o.card;
-    const seen = before[id];
-    const since = seen && seen.updatedAt === updatedAt && now - seen.last <= SETTLE_GAP_MS ? seen.since : now;
-    if (now - since >= SETTLE_MS) write.push(o);
-    else waiting[id] = { since, last: now, updatedAt };
-  }
-  return { write, waiting };
+  return settled(outcomes.filter((o) => !o.elsewhere), (o) => o.card, before, now);
 }
 
 /**
