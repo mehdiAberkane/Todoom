@@ -59,7 +59,17 @@
     ],
     "category": "Productivity",
     "shortDescription": "Gestion de tickets kanban",
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "wix": {
+        "fragmentPaths": [
+          "windows/installer.wxs"
+        ],
+        "componentGroupRefs": [
+          "TodoomInstaller"
+        ]
+      }
+    }
   },
   "plugins": {
     "updater": {

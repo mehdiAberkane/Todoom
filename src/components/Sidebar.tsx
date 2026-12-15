@@ -10,6 +10,8 @@ import { Modal } from "./ui";
 import { Markdown } from "./Markdown";
 import { TrashModal } from "./TrashModal";
 import type { UpdateState } from "../lib/updater";
+import { releasePage } from "../lib/missedUpdate";
+import { openExternal } from "../lib/open";
 import { t, tn } from "../lib/i18n";
 import { issueText } from "../lib/doctor";
 import { LIMITS } from "../lib/validate";
@@ -74,6 +76,9 @@ interface Props {
   version: string | null;
   update: UpdateState;
   onInstallUpdate: () => void;
+  /** The version whose installation was started and did not succeed (TOD-198). */
+  missedUpdate: string | null;
+  onForgetMissedUpdate: () => void;
 }
 
 /** « Import (Trello, GitLab)… »: reads the chosen file and makes a board of it. */
@@ -227,6 +232,7 @@ export function Sidebar(props: Props) {
       </nav>
 
       <footer className="sidebar-foot">
+        {props.missedUpdate && props.update.kind !== "installing" && <MissedUpdate version={props.missedUpdate} onForget={props.onForgetMissedUpdate} />}
         <UpdateBanner state={props.update} onInstall={props.onInstallUpdate} />
         <FileIssues issues={props.issues} dataDir={dataDir} />
         {others.length > 0 && (
@@ -350,6 +356,21 @@ function FileIssues({ issues, dataDir }: { issues: FileIssue[]; dataDir: string 
         </Modal>
       )}
     </>
+  );
+}
+
+/** The last update was started but the app is still in the old version: how to install it by hand. */
+function MissedUpdate({ version, onForget }: { version: string; onForget: () => void }) {
+  return (
+    <div className="update-missed" role="status">
+      <span>{t("update.missed", { version })}</span>
+      <button className="icon-btn" onClick={onForget} title={t("update.missedForget")} aria-label={t("update.missedForget")}>
+        ✕
+      </button>
+      <button className="link" onClick={() => openExternal(releasePage(version))} title={t("update.missedTitle")}>
+        {t("update.missedPage")}
+      </button>
+    </div>
   );
 }
 

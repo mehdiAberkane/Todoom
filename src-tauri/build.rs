@@ -32,6 +32,8 @@ const COMMANDS: &[&str] = &[
     "set_forge_host",
     "local_settings",
     "save_local_settings",
+    "update_note",
+    "save_update_note",
     "read_archive",
     "read_conflicts",
     "archive_card_files",

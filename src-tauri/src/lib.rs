@@ -28,6 +28,7 @@ mod local_settings;
 mod reading;
 mod reviews;
 mod snapshots;
+mod update_note;
 mod windows;
 
 use archive::*;
@@ -40,6 +41,7 @@ use local_settings::*;
 use reading::*;
 use reviews::*;
 use snapshots::*;
+use update_note::*;
 use windows::*;
 
 /// Messages shown to the user follow the interface language, French by default.
@@ -259,6 +261,8 @@ pub fn run() {
             set_forge_host,
             local_settings,
             save_local_settings,
+            update_note,
+            save_update_note,
             read_archive,
             read_conflicts,
             archive_card_files,

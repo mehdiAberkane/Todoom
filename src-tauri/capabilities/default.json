@@ -58,6 +58,8 @@
     "allow-set-forge-host",
     "allow-local-settings",
     "allow-save-local-settings",
+    "allow-update-note",
+    "allow-save-update-note",
     "allow-read-archive",
     "allow-read-conflicts",
     "allow-archive-card-files",
