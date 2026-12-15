@@ -7,6 +7,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Mise à jour sous Windows.** L'installation ne crée plus de point de restauration, une étape de Windows qui pouvait la bloquer une demi-heure avant de la faire échouer.
+- **Mise à jour qui n'aboutit pas.** Si Todoom se rouvre dans l'ancienne version, il le dit en bas de la barre de gauche, avec un lien pour télécharger l'installateur.
 - **Chargement.** Un fichier modifié pendant que Todoom le lisait s'affiche tout de suite dans sa nouvelle version, au lieu de passer quelques secondes pour « en attente ».
 
 ## v0.31.1

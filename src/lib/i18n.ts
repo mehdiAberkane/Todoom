@@ -423,6 +423,10 @@ const fr = {
   "update.installNow": "Installer maintenant",
   "update.installing": "Installation…",
   "update.failed": "Échec de la mise à jour, réessayer",
+  "update.missed": "La mise à jour vers {version} n'a pas été installée.",
+  "update.missedPage": "Télécharger l'installateur",
+  "update.missedTitle": "Ouvre la page de cette version. Sous Windows, prends le fichier .msi, ferme Todoom, puis ouvre-le.",
+  "update.missedForget": "Ne plus l'afficher",
 
   // New board content
   "board.untitled": "Sans nom",
@@ -1496,6 +1500,10 @@ const en: Record<Key, string> = {
   "update.installNow": "Install now",
   "update.installing": "Installing…",
   "update.failed": "Update failed, retry",
+  "update.missed": "The update to {version} was not installed.",
+  "update.missedPage": "Download the installer",
+  "update.missedTitle": "Opens this version's page. On Windows, take the .msi file, close Todoom, then open it.",
+  "update.missedForget": "Don't show again",
 
   // New board content
   "board.untitled": "Untitled",

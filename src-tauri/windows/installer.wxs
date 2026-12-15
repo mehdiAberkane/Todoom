@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Added to the MSI that Tauri makes (tauri.conf.json, bundle.windows.wix).
+     Windows saves a system restore point before an MSI is installed. When that step
+     hangs, the update gave up after 31 minutes, without a word (TOD-198): 1 skips it.
+     Written in the MSI rather than given by the updater: the update is started by the
+     version already installed, which may not know the option.
+     https://learn.microsoft.com/en-us/windows/win32/msi/msifastinstall -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Property Id="MSIFASTINSTALL" Value="1" />
+    <!-- Empty: a fragment is only taken in when something of it is referenced. -->
+    <ComponentGroup Id="TodoomInstaller" />
+  </Fragment>
+</Wix>

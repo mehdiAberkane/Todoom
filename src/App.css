@@ -296,6 +296,9 @@ textarea { resize: vertical; }
 .update-notes { max-height: 50vh; overflow-y: auto; margin: 8px 0; font-size: 13px; }
 .update-notes-modal { max-width: 560px; }
 .update-progress { color: var(--accent-2); font-weight: 600; }
+.update-missed { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 6px; border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; }
+.update-missed > span { flex: 1; min-width: 0; }
+.update-missed > .link { flex-basis: 100%; margin-left: 0; text-align: left; }
 .update-error { background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px; padding: 6px 10px; text-align: left; }
 
 .count {

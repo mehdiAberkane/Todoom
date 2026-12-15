@@ -504,6 +504,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         version={updater.version}
         update={updater.state}
         onInstallUpdate={updater.install}
+        missedUpdate={updater.missed}
+        onForgetMissedUpdate={updater.forgetMissed}
       />
       <main className="main">
         {page && page !== "settings" && (
