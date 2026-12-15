@@ -45,6 +45,11 @@ updates:
     groups:
       cargo-minor:
         update-types: [minor, patch]
+    # Todoom uses Tauri's own version of this crate (src-tauri/Cargo.toml): a newer
+    # one does not compile. Raise it by hand when Tauri does; security updates still come.
+    ignore:
+      - dependency-name: windows
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # The base image of the Dockerfile, pinned by digest.
   - package-ecosystem: docker
