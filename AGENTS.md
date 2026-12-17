@@ -206,7 +206,7 @@ Todoom/
 | Dossier | Contenu |
 |---|---|
 | `src-tauri/src/` | Le côté Rust (Tauri 2), un module par sujet, chacun avec ses tests en bas du fichier :<br>• `lib.rs` : l'état, la configuration et l'enregistrement des commandes (`run`) ;<br>• `data.rs` : liste blanche `allowed()`, `resolve()`, lecture et écriture des fichiers ;<br>• `folder.rs` : choix et surveillance du dossier de données ;<br>• `attachments.rs`, `snapshots.rs`, `export.rs`, `reading.rs` (résumés pour le téléphone), `inbox.rs` (boîte de réception) ;<br>• `reviews.rs` : `list_reviews` (gh/glab) ;<br>• `update_note.rs` : la version dont l'installation a été lancée, pour dire au démarrage suivant si elle a échoué ;<br>• `windows.rs` : fenêtres de capture et de popup PR, icône de la barre des tâches. |
-| `src-tauri/windows/` | Ce qui s'ajoute à l'installateur Windows (MSI) fait par Tauri : pas de point de restauration. |
+| `src-tauri/windows/` | Ce qui s'ajoute à l'installateur Windows (MSI) fait par Tauri : pas de point de restauration. La CI construit un `.msi` et vérifie que l'option y est (`scripts/check-msi.ps1`). |
 | `src-tauri/capabilities/` | Ce que chaque fenêtre a le droit de faire (`default` : principale, `capture`, `prpopup`). CSP dans `tauri.conf.json`. |
 | `src/lib/` | La logique, testée (`*.test.ts` à côté) : `store.ts` (chargement, écriture, file d'attente), `validate.ts` (format des fichiers), `backend.ts` (Tauri ou navigateur), `reviews.ts`, `reviewWatch.ts`, `myWorkView.ts`, `inbox.ts`, `reading.ts`… |
 | `src/components/` | L'interface React 19. `main.tsx` choisit la fenêtre (principale, capture, popup PR) selon son nom. |
