@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Nom de colonne trop long.** Quand un nom de colonne est coupé, la souris dessus le montre en entier, par-dessus. Un clic le renomme toujours. Pareil pour le nom du tableau.
+- **Infobulles des graphiques.** Elles étaient vides dans les thèmes Manga, Papier, Sakura clair et Océan clair : leur texte avait la couleur du fond.
 
 ## v0.31.2
 

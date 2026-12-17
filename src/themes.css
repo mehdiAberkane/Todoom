@@ -369,6 +369,7 @@
   --merged: #c9aaff;
   --info: #7cc0ff;
   --tip-bg: #f1ede2;
+  --tip-text: #111111;
   --backdrop: rgba(0, 0, 0, 0.7);
   --shadow-rgb: 0 0 0;
   --card-shadow: 2px 2px 0 #f1ede2;
@@ -401,6 +402,7 @@
   --merged: #5b2bb0;
   --info: #0b5aa8;
   --tip-bg: #111111;
+  --tip-text: #f6f2e8;
   --backdrop: rgba(17, 17, 17, 0.55);
   --shadow-rgb: 17 17 17;
   --card-shadow: 2px 2px 0 #111111;
@@ -469,6 +471,7 @@
   --merged: #5a2aa8;
   --info: #0b5594;
   --tip-bg: #1b2a4a;
+  --tip-text: #faf3e0;
   --backdrop: rgba(27, 42, 74, 0.45);
   --shadow-rgb: 60 45 10;
   --card-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.25), 0 2px 5px rgb(var(--shadow-rgb) / 0.12);
@@ -607,6 +610,7 @@
   --merged: #5b2bb0;
   --info: #0b5594;
   --tip-bg: #3a1f2b;
+  --tip-text: #fffafb;
   --backdrop: rgba(58, 31, 43, 0.45);
   --shadow-rgb: 120 40 70;
   --bg-pattern: none;
@@ -682,6 +686,7 @@
   --merged: #5b2bb0;
   --info: #0b5594;
   --tip-bg: #0d2f3a;
+  --tip-text: #f6fcfb;
   --backdrop: rgba(13, 47, 58, 0.45);
   --shadow-rgb: 10 60 70;
   --ocean-glow: 0 0 10px rgb(0 102 112 / 0.25);
