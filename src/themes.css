@@ -243,7 +243,7 @@
 /* A selected card is ringed, not only tinted. */
 :root[data-palette="contraste"] .card.selected { border-color: var(--text); box-shadow: none; outline: 4px double var(--text); outline-offset: 3px; }
 /* No drop shadow under lifted things (the bars that carry a state stay). */
-:root[data-palette="contraste"] :is(.board-link.dragging, .column.overlay, .card.overlay:not(.stacked), .modal, .zoom-indicator, .link-results, .sort-options, .bulk-bar, .chart-tip, .undo-toast) { box-shadow: none; }
+:root[data-palette="contraste"] :is(.board-link.dragging, .column.overlay, .card.overlay:not(.stacked), .modal, .zoom-indicator, .link-results, .sort-options, .bulk-bar, .chart-tip, .full-text, .undo-toast) { box-shadow: none; }
 :root[data-palette="contraste"] .sync-synced .dot { box-shadow: none; }
 /* The sync dot and the progress bar get an outline: a coloured fill alone isn't enough. */
 :root[data-palette="contraste"] .sync .dot { border: 2px solid var(--text); width: 12px; height: 12px; }

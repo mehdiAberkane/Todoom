@@ -197,7 +197,7 @@ export function MyWork({
           .map((col) => (
             <div key={col.name} className="column my-work-col">
               <header className="column-head">
-                <span className="column-title">{col.name}</span>
+                <span className="column-title" title={col.name}>{col.name}</span>
                 <span className="count">{col.items.length}</span>
               </header>
               <div className="card-list">
