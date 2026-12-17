@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { PALETTES } from "../src/lib/appearance";
 
 const css = readFileSync(join(__dirname, "..", "src", "themes.css"), "utf8");
+const baseCss = readFileSync(join(__dirname, "..", "src", "App.css"), "utf8");
 
-/** The variables of one block of themes.css, by name. */
-function block(selector: string): Record<string, string> {
-  const start = css.indexOf(`${selector} {`);
+/** The variables of one block of themes.css (or of another stylesheet), by name. */
+function block(selector: string, sheet = css): Record<string, string> {
+  const start = sheet.indexOf(`${selector} {`);
   expect(start, `${selector} block`).toBeGreaterThanOrEqual(0);
-  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("\n}", start));
+  const body = sheet.slice(sheet.indexOf("{", start) + 1, sheet.indexOf("\n}", start));
   return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
@@ -32,6 +33,31 @@ describe("the palettes of themes.css", () => {
       if (p.modes.includes("dark")) expect(css).toContain(`[data-palette="${p.id}"] {`);
       if (p.modes.includes("light")) expect(css).toContain(`[data-palette="${p.id}"][data-theme="light"]`);
     }
+  });
+});
+
+describe("the chart tooltips (TOD-202)", () => {
+  /** #rrggbb from a color of the sheet: a variable is followed, a light transparency ignored. */
+  const hex = (vars: Record<string, string>, name: string): string => {
+    const value = vars[name];
+    const ref = value.match(/^var\(--([\w-]+)\)$/);
+    if (ref) return hex(vars, ref[1]);
+    const rgba = value.match(/^rgba\((\d+), (\d+), (\d+), 0\.9\d*\)$/);
+    const color = rgba ? `#${rgba.slice(1).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : value;
+    expect(color, name).toMatch(/^#[\da-f]{6}$/);
+    return color;
+  };
+  const modes = PALETTES.flatMap((p) => p.modes.map((mode) => [p.id, mode, p.modes[0]] as const));
+
+  it.each(modes)("read at WCAG AA (4.5:1): %s, %s", (id, mode, first) => {
+    // What applies to the page, in the order of the stylesheets: a light block is laid over the dark one.
+    const vars = {
+      ...block(":root, [data-palette]", baseCss),
+      ...(mode === "light" ? block(':root[data-theme="light"], [data-palette][data-theme="light"]', baseCss) : {}),
+      ...(id === "base" ? {} : block(`[data-palette="${id}"]`)),
+      ...(id !== "base" && mode !== first ? block(`[data-palette="${id}"][data-theme="${mode}"]`) : {}),
+    };
+    expect(contrast(hex(vars, "tip-text"), hex(vars, "tip-bg"))).toBeGreaterThanOrEqual(4.5);
   });
 });
 
