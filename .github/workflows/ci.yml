@@ -81,6 +81,17 @@ jobs:
           cargo audit --version >/dev/null 2>&1 || cargo install cargo-audit --locked --version 0.23.0
           cargo audit
 
+      # The MSI itself is read: a Tauri update could stop taking installer.wxs in.
+      # Debug and unsigned: quicker, and it takes the same installer configuration
+      # as the release. The interface is already built (tauri.sign.conf.json).
+      - name: The Windows installer skips the restore point (TOD-199)
+        shell: powershell
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction Ignore src-tauri/target/debug/bundle/msi
+          npx tauri build --debug --bundles msi --no-sign --config src-tauri/tauri.sign.conf.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/check-msi.ps1 src-tauri/target/debug/bundle/msi
+
       - name: Agent tests
         run: python -m unittest discover -s agent -v
 
