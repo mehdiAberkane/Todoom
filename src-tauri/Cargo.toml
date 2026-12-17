@@ -1,6 +1,6 @@
 [package]
 name = "todoom"
-version = "0.31.2"
+version = "0.31.3"
 description = "Todoom - gestion de tickets kanban"
 authors = ["devsecops-force"]
 license = "MIT"

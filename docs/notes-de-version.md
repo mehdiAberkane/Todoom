@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.31.3
 
 - **Nom de colonne trop long.** Quand un nom de colonne est coupé, la souris dessus le montre en entier, par-dessus. Un clic le renomme toujours. Pareil pour le nom du tableau.
 - **Infobulles des graphiques.** Elles étaient vides dans les thèmes Manga, Papier, Sakura clair et Océan clair : leur texte avait la couleur du fond.
