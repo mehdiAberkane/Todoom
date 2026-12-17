@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Nom de colonne trop long.** Quand un nom de colonne est coupé, la souris dessus le montre en entier, par-dessus. Un clic le renomme toujours. Pareil pour le nom du tableau.
+
 ## v0.31.2
 
 - **Mise à jour sous Windows.** L'installation ne crée plus de point de restauration, une étape de Windows qui pouvait la bloquer une demi-heure avant de la faire échouer.

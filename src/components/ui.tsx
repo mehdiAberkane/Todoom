@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { FOCUSABLE, trapTarget } from "../lib/focusTrap";
 import { t } from "../lib/i18n";
@@ -8,6 +8,35 @@ import { focusCard } from "../lib/keys";
 const stop = (e: React.PointerEvent) => e.stopPropagation();
 
 /** Text that turns into an input on click. Stops pointer events so it works inside drag handles. */
+/**
+ * The whole of a text cut by "…", laid over it. The mouse goes through: a click
+ * still reaches the text below, to rename it.
+ */
+function FullText({ text, at, className, onGone }: { text: string; at: DOMRect; className: string; onGone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(at.left);
+
+  // Near the right edge, it moves left to stay in the window.
+  useLayoutEffect(() => {
+    const width = ref.current!.offsetWidth;
+    setLeft(Math.max(8, Math.min(at.left, document.documentElement.clientWidth - width - 8)));
+  }, [at, text]);
+
+  // The text under it moves with the scroll, not this.
+  useEffect(() => {
+    window.addEventListener("scroll", onGone, true);
+    return () => window.removeEventListener("scroll", onGone, true);
+  });
+
+  return createPortal(
+    <div ref={ref} className="full-text" style={{ left, top: at.top }} aria-hidden>
+      <div className={className}>{text}</div>
+      <div className="full-text-hint">{t("ui.renameTitle")}</div>
+    </div>,
+    document.body,
+  );
+}
+
 export function InlineEdit({
   value,
   onSave,
@@ -23,20 +52,31 @@ export function InlineEdit({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  // Where the cut text is while the mouse is on it: its full text shows there.
+  const [cutAt, setCutAt] = useState<DOMRect | null>(null);
 
   if (!editing) {
     return (
-      <span
-        className={`inline-edit ${className}`}
-        onPointerDown={stop}
-        onClick={() => {
-          setDraft(value);
-          setEditing(true);
-        }}
-        title={t("ui.renameTitle")}
-      >
-        {value || placeholder}
-      </span>
+      <>
+        <span
+          className={`inline-edit ${className}`}
+          onPointerDown={stop}
+          onPointerEnter={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollWidth > el.clientWidth) setCutAt(el.getBoundingClientRect());
+          }}
+          onPointerLeave={() => setCutAt(null)}
+          onClick={() => {
+            setCutAt(null);
+            setDraft(value);
+            setEditing(true);
+          }}
+          title={cutAt ? undefined : t("ui.renameTitle")}
+        >
+          {value || placeholder}
+        </span>
+        {cutAt && <FullText text={value} at={cutAt} className={className} onGone={() => setCutAt(null)} />}
+      </>
     );
   }
 
