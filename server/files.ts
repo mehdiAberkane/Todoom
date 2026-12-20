@@ -443,15 +443,16 @@ export function saveLocalSettings(state: string, content: string) {
 
 // ---- The archive kept apart (archive.rs) -------------------------------------------
 
-export function readArchive(root: string, boardId?: string): FileEntry[] {
+export function readArchive(root: string, boardId?: string, maxFiles = MAX_DATA_FILES, maxBytes = MAX_TOTAL_BYTES): FileEntry[] {
   if (boardId !== undefined && !isId(boardId)) throw new Refused(`Identifiant invalide : ${boardId}`);
-  return readBoardFolders(root, "archive", boardId);
+  return readBoardFolders(root, "archive", boardId, maxFiles, maxBytes);
 }
 
 /** The conflict copies put away in the boards' conflicts/ folders (TOD-162). */
-export const readConflicts = (root: string) => readBoardFolders(root, "conflicts");
+export const readConflicts = (root: string, maxFiles = MAX_DATA_FILES, maxBytes = MAX_TOTAL_BYTES) => readBoardFolders(root, "conflicts", undefined, maxFiles, maxBytes);
 
-function readBoardFolders(root: string, folder: "archive" | "conflicts", boardId?: string): FileEntry[] {
+/** Under the same caps as a load (TOD-220): past them, refused from the listing, before anything is read. */
+function readBoardFolders(root: string, folder: "archive" | "conflicts", boardId: string | undefined, maxFiles: number, maxBytes: number): FileEntry[] {
   const boards = boardId !== undefined ? [boardId] : names(join(root, "boards")).filter(isId);
   const listed: Listed[] = [];
   for (const b of boards) {
@@ -461,8 +462,12 @@ function readBoardFolders(root: string, folder: "archive" | "conflicts", boardId
     } catch {
       continue; // through a link: not read
     }
-    if (!isLink(dir)) list(root, dir, listed);
+    if (!isLink(dir)) list(root, dir, listed, maxFiles);
+    if (listed.length > maxFiles) break;
   }
+  const bytes = listed.filter((l) => l.size <= MAX_DATA_FILE_BYTES).reduce((n, l) => n + l.size, 0);
+  if (listed.length > maxFiles || bytes > maxBytes)
+    throw new Refused(`${folder === "archive" ? "L'archive" : "Les copies de conflit"} des tableaux dépasse ${maxFiles} fichiers ou ${Math.floor(maxBytes / 1024 / 1024)} Mo : rien n'en est lu. Retire de « boards/…/${folder} » ce qui n'est pas à Todoom.`);
   return listed.filter((l) => l.size <= MAX_DATA_FILE_BYTES).map((l) => ({ path: l.rel, content: readFileSync(l.path, "utf8") }));
 }
 
