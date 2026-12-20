@@ -203,6 +203,8 @@ const browserBackend: Backend = {
   }),
   write: async (path, content, expected) => {
     const fs = readFs();
+    // A file with a date was expected and is gone: writing would bring it back (TOD-224).
+    if (!(path in fs) && expected) return "";
     // Same rule as the desktop backend: never overwrite a file that isn't valid JSON.
     if (path in fs) {
       try {

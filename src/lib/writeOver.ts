@@ -156,6 +156,8 @@ export async function writeOver(
   merge: Merge = mergeFile,
   /** The fields changed both here and on disk: ours was kept (TOD-226). */
   onDecided?: (fields: string[]) => void,
+  /** The file is gone since (moved, archived, deleted elsewhere): nothing written (TOD-224). */
+  onGone?: () => void,
 ): Promise<boolean> {
   if (base === undefined) {
     await backend.write(path, content);
@@ -169,6 +171,10 @@ export async function writeOver(
     // The backend writes only if the file still has that date, else gives it back.
     const current = await backend.write(path, next, expected);
     if (typeof current !== "string") return attempt > 0;
+    if (current === "") {
+      onGone?.();
+      return true;
+    }
     const theirs = JSON.parse(current) as Json;
     const later = stamp(ours) > stamp(theirs) ? stamp(ours) : stamp(theirs);
     const decided: string[] = [];
@@ -198,10 +204,15 @@ export function unionEvents(theirs: HistoryEvent[], ours: HistoryEvent[]): Histo
 export async function appendOver(backend: Pick<Backend, "write">, path: string, content: string): Promise<void> {
   const ours = JSON.parse(content) as { events: HistoryEvent[] };
   let next = content;
-  let expected = READ_FIRST;
+  let expected: string | undefined = READ_FIRST;
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await backend.write(path, next, expected);
     if (typeof current !== "string") return;
+    if (current === "") {
+      // Not there (yet): written as it is.
+      expected = undefined;
+      continue;
+    }
     const theirs = JSON.parse(current) as Json;
     if (!Array.isArray(theirs.events)) throw new Error(`${path} : l'historique sur le disque n'est pas lisible, il n'est pas écrasé.`);
     next = JSON.stringify({ ...ours, events: unionEvents(theirs.events as HistoryEvent[], ours.events) }, null, 2);

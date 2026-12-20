@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, fileWritable, settingsWritable, type PendingOp, waits } from "./store";
+import type { Card } from "../types";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, fileWritable, forgetGone, settingsWritable, type PendingOp, waits } from "./store";
+import { undoPlan } from "./undo";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -299,5 +301,23 @@ describe("a project sheet the app couldn't read (TOD-226)", () => {
     expect(fileWritable("boards/b1/info.json", [{ path: "boards/b1/info.json" }], [])).toBe(false);
     expect(fileWritable("boards/b1/info.json", [], ["boards/b1/info.json"])).toBe(false);
     expect(fileWritable("boards/b1/info.json", [{ path: "boards/b2/info.json" }], ["boards/b1/board.json"])).toBe(true);
+  });
+});
+
+describe("a card moved to another board elsewhere, after a change here (TOD-224)", () => {
+  it("is forgotten once a complete read no longer has it, so undoing the change doesn't bring it back", () => {
+    const before = { id: "c1", boardId: "a", columnId: "todo", title: "Carte", updatedAt: "1" } as unknown as Card;
+    const after = { ...before, title: "Changée", updatedAt: "2" };
+    const saved = new Map([["c1", after]]);
+    // The agent moved it to board b meanwhile.
+    forgetGone(saved, { cards: { a: [], b: [{ ...after, boardId: "b", updatedAt: "3" }] } });
+    expect(saved.size).toBe(0);
+    const plan = undoPlan({ entries: [{ kind: "card", id: "c1", before, after }] } as unknown as Parameters<typeof undoPlan>[0], () => saved.get("c1"), () => undefined);
+    expect(plan.save).toEqual([]);
+    expect(plan.stale).toBe(1);
+    // Still where it was saved: kept.
+    const here = new Map([["c1", after]]);
+    forgetGone(here, { cards: { a: [after] } });
+    expect(here.size).toBe(1);
   });
 });

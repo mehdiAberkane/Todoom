@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoomServer, type ServeOptions } from "./serve";
-import { allowed, createLoader, readArchive, readConflicts } from "./files";
+import { allowed, createLoader, readArchive, readConflicts, writeData } from "./files";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
 const temp = mkdtempSync(join(tmpdir(), "todoom-serve-"));
@@ -335,5 +335,17 @@ describe("the server's loader and allow list", () => {
     expect(allowed("boards/b/archive/c/comments/m.json", "write")).toBe(true);
     expect(allowed("boards/b/archive/c", "remove")).toBe(true);
     expect(allowed("boards/b/agents/pc-agent.json", "write")).toBe(false);
+  });
+});
+
+describe("a write made from a file gone since (TOD-224)", () => {
+  it("gives back \"\" instead of bringing the file back; without a date expected, writes it", () => {
+    const root = mkdtempSync(join(tmpdir(), "todoom-gone-"));
+    const rel = "boards/b1/cards/c1.json";
+    expect(writeData(root, rel, JSON.stringify({ id: "c1", updatedAt: "2" }), "1")).toBe("");
+    expect(existsSync(join(root, "boards/b1/cards/c1.json"))).toBe(false);
+    expect(writeData(root, rel, JSON.stringify({ id: "c1", updatedAt: "2" }), "")).toBeNull();
+    expect(existsSync(join(root, "boards/b1/cards/c1.json"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
   });
 });

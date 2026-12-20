@@ -39,6 +39,15 @@ const SETTINGS_PATH = "settings.json";
 
 /** Whether settings.json may be written: not while it is left out (⚠) or not downloaded yet (TOD-217). */
 export const settingsWritable = (issues: { path: string }[], pending: string[]) => fileWritable(SETTINGS_PATH, issues, pending);
+/**
+ * Forgets the cards saved here that a complete read of the folder no longer has where they
+ * were saved: moved to another board or archived elsewhere, they mustn't be taken for the
+ * card as it is now, and written back (TOD-224).
+ */
+export function forgetGone(saved: Map<string, Card>, data: Pick<Data, "cards">) {
+  for (const [id, card] of saved) if (!(data.cards[card.boardId] ?? []).some((c) => c.id === id)) saved.delete(id);
+}
+
 /** A file the app couldn't read (⚠) or hasn't yet (downloading) is never written without a base (TOD-226). */
 export const fileWritable = (path: string, issues: { path: string }[], pending: string[]) => !issues.some((i) => i.path === path) && !pending.includes(path);
 // Safety net only: the folder watcher reports other machines' changes as they happen.
@@ -206,6 +215,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const next = afterLoad(prev, loaded, queue.current);
       const prevComplete = lastComplete.current;
       lastComplete.current = pending.length === 0;
+      // A card saved here and no longer in the folder (moved, archived elsewhere) isn't « now » any more (TOD-224).
+      if (!pending.length) forgetGone(lastSaved.current, next);
       dataRef.current = next;
       revision.current = loaded.revision;
       setData(next);
@@ -269,6 +280,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
                 const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
                 const name = typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path;
                 setRefused({ reason: { code: "decided", field: `${name}\u0000${[...new Set(fields.map((f) => f.replace(/\[.*$/, "")))].join(", ")}` } });
+              }, () => {
+                const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
+                setRefused({ reason: { code: "gone", field: typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path } });
               })) || reloadAsked.current;
           else if (op.kind === "remove") await backend.remove(path);
           else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);

@@ -914,8 +914,13 @@ pub(crate) fn remove_data(cache: &FileCache, target: &Path) -> Result<(), String
 
 /// What the file holds, when `expected` is given and its updatedAt is another one
 /// (an agent or another computer wrote it since): the caller merges, then writes again.
+/// "" when a file with a date was expected and is gone (moved to another board, archived
+/// elsewhere): writing would bring it back to life, so the caller gives up (TOD-224).
 pub(crate) fn changed_since(target: &Path, expected: Option<&str>) -> Option<String> {
     let expected = expected?;
+    if !expected.is_empty() && fs::symlink_metadata(target).is_err() {
+        return Some(String::new());
+    }
     let current = fs::read_to_string(target).ok()?;
     let value: serde_json::Value = serde_json::from_str(&current).ok()?;
     let updated_at = value
@@ -1935,6 +1940,10 @@ mod tests {
             Some(r#"{"updatedAt":"2"}"#)
         );
         fs::remove_file(&file).unwrap();
-        assert_eq!(changed_since(&file, Some("1")), None);
+        // Gone since (moved to another board, archived elsewhere): not brought back (TOD-224).
+        assert_eq!(changed_since(&file, Some("1")).as_deref(), Some(""));
+        // Nothing dated was expected (a file not there before): written.
+        assert_eq!(changed_since(&file, Some("")), None);
+        assert_eq!(changed_since(&file, None), None);
     }
 }
