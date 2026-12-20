@@ -63,7 +63,10 @@ export function SnapshotsSection({
     run(async () => {
       const r = await restoreSnapshot(name, kept);
       onRestored();
-      return t("snapshots.restored", { written: r.written, removed: r.removed });
+      const done = t("snapshots.restored", { written: r.written, removed: r.removed });
+      if (!r.skipped.length) return done;
+      const shown = r.skipped.slice(0, 5).join(", ") + (r.skipped.length > 5 ? "…" : "");
+      return `${done} ${t("snapshots.skipped", { count: r.skipped.length, files: shown })}`;
     });
 
   return (

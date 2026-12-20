@@ -3,6 +3,7 @@
 // list/save/restore_snapshot). The last N daily ones are kept; one is also
 // made before each restore, and on demand.
 import type { FileEntry } from "../types";
+import { isRestorable, sortSnapshotFiles } from "./dataPaths";
 import { toISODate } from "./utils";
 import { isCold } from "./coldStorage";
 
@@ -32,11 +33,10 @@ export interface Snapshot {
 /**
  * The files a snapshot holds: the board, card, comment, history and attachment
  * descriptions, and the settings. Not the agent's state (boards/<id>/agents/) nor the
- * conflict copies put away (conflicts/): the app may not write them, so a snapshot
- * holding them could not be restored (TOD-109).
+ * conflict copies put away (conflicts/), nor a file with a name Todoom doesn't write
+ * (a Drive copy « board (1).json »): the same rule as the restore (TOD-109, TOD-216).
  */
-export const isSnapshotData = (path: string) =>
-  path.endsWith(".json") && (path === "settings.json" || (path.startsWith("boards/") && !/^boards\/[^/]+\/(agents|conflicts)\//.test(path)));
+export const isSnapshotData = isRestorable;
 
 /** A snapshot of the files read; those that aren't valid JSON are left out (they would be restored broken). */
 export function snapshotOf(files: FileEntry[], host: string, at = new Date()): Snapshot {
@@ -91,9 +91,13 @@ export function toPrune(names: string[], keep = DEFAULT_KEEP, now = new Date()):
  * The archive kept apart (TOD-122) is written back, never emptied: an older snapshot
  * doesn't hold the cards put away since, and they would be lost.
  */
-export function restorePlan(snapshot: Pick<Snapshot, "files">, current: string[]): { write: [string, string][]; remove: string[] } {
+export function restorePlan(snapshot: Pick<Snapshot, "files">, current: string[]): { write: [string, string][]; remove: string[]; skipped: string[] } {
+  // A file Todoom doesn't write is left out, not a reason to refuse the snapshot (TOD-216).
+  const sorted = sortSnapshotFiles(snapshot.files);
+  if (!sorted) throw new Error("Instantané refusé : un chemin sort du dossier Todoom.");
   return {
-    write: Object.entries(snapshot.files),
+    write: sorted.kept,
+    skipped: sorted.skipped,
     remove: current.filter((p) => isSnapshotData(p) && !isCold(p) && !(p in snapshot.files)),
   };
 }

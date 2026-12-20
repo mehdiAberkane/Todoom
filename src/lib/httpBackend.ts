@@ -2,7 +2,7 @@
 // over HTTP, on the server's data folder. What only the desktop app can do
 // (choosing a folder, showing a file, gh and glab) does nothing here.
 
-import type { Backend, Loaded } from "./backend";
+import type { Backend, Loaded, Restored } from "./backend";
 import type { InboxFile } from "./inbox";
 import type { SnapshotInfo } from "./snapshots";
 import type { FileEntry } from "../types";
@@ -89,7 +89,11 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     listSnapshots: () => call<SnapshotInfo[]>("listSnapshots"),
     saveSnapshot: (name, content) => call("saveSnapshot", name, content),
     deleteSnapshot: (name) => call("deleteSnapshot", name),
-    restoreSnapshot: (name) => call<{ written: number; removed: number }>("restoreSnapshot", name),
+    // An older server gives no skipped list.
+    restoreSnapshot: async (name) => {
+      const r = await call<Partial<Restored> & { written: number; removed: number }>("restoreSnapshot", name);
+      return { ...r, skipped: r.skipped ?? [] };
+    },
     readArchive: (boardId) => call<FileEntry[]>("readArchive", boardId ?? null),
     readConflicts: () => call<FileEntry[]>("readConflicts"),
     archiveCardFiles: (boardId, cardId, back) => call("archiveCardFiles", boardId, cardId, back),
