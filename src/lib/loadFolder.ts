@@ -261,6 +261,19 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     }
   }
 
+  // A card on two boards: a move to another board cut short. The newest is shown; the
+  // other is said, and the app finishes the move (TOD-223).
+  const boardsOfCard = new Map<string, string[]>();
+  for (const where of filesOfCard.keys()) {
+    const [boardId, cardId] = where.split("/");
+    (boardsOfCard.get(cardId) ?? boardsOfCard.set(cardId, []).get(cardId)!).push(boardId);
+  }
+  for (const [cardId, list] of boardsOfCard) {
+    const shown = cards.get(cardId)?.card.boardId;
+    if (list.length < 2 || !shown) continue;
+    for (const boardId of list) if (boardId !== shown) issues.push({ path: `boards/${boardId}/cards/${cardId}.json`, reason: { code: "two_boards", field: shown } });
+  }
+
   // Where Drive left several files for one card: the app merges and tidies them.
   const conflicts: CardConflict[] = [];
   for (const [where, list] of filesOfCard) {

@@ -87,3 +87,31 @@ export function moveInMap(files: Record<string, string>, boardId: string, cardId
     delete files[path];
   }
 }
+
+/**
+ * A card moved to another board in a map of paths (the browser backend), as the desktop
+ * does it (TOD-223): with `content`, the card is written in `to` unless the one of `from`
+ * isn't at `expected` (then given back); its comments, history and attachments follow;
+ * the old card goes. Without `content`: only the followers (the attachment bytes).
+ */
+export function moveToBoardInMap(map: Record<string, string>, from: string, to: string, cardId: string, content?: string, expected?: string): string | null {
+  const src = `boards/${from}/cards/${cardId}.json`;
+  if (content !== undefined) {
+    const current = map[src];
+    if (current !== undefined) {
+      const stamp = (JSON.parse(current) as { updatedAt?: unknown } | null)?.updatedAt;
+      if ((typeof stamp === "string" ? stamp : "") !== expected) return current;
+      map[`boards/${to}/cards/${cardId}.json`] = content;
+    } else if (map[`boards/${to}/cards/${cardId}.json`] === undefined) throw new Error(`Carte ${cardId} introuvable`);
+  }
+  for (const kind of FOLLOWERS) {
+    const prefix = `boards/${from}/${kind}/${cardId}/`;
+    for (const path of Object.keys(map)) {
+      if (!path.startsWith(prefix)) continue;
+      map[`boards/${to}/${kind}/${cardId}/${path.slice(prefix.length)}`] = map[path];
+      delete map[path];
+    }
+  }
+  if (content !== undefined) delete map[src];
+  return null;
+}

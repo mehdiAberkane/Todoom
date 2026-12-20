@@ -159,6 +159,97 @@ pub(crate) fn move_card(root: &Path, board: &str, card: &str, back: bool) -> Res
 }
 
 /// The JSON files of the archive, of one board or of all: cards, comments, history, attachment descriptions.
+/// Moves a card to another board (TOD-223) by renaming its files, as the archive does:
+/// the card is written in `to` first (cut short, it is on both boards, never on none),
+/// then its comments, history and attachments are moved, whatever they hold now (one
+/// added by an agent meanwhile included), then the old card file goes. The card of
+/// `from` must still have the `expected` updatedAt: changed meanwhile, it is given back
+/// and nothing moves. Done again, it finishes what an interruption left.
+pub(crate) fn move_to_board(
+    root: &Path,
+    from: &str,
+    to: &str,
+    card: &str,
+    content: &str,
+    expected: &str,
+) -> Result<Option<String>, String> {
+    let src = card_places(root, from, card)?;
+    let dst = card_places(root, to, card)?;
+    if from == to {
+        return Err(invalid(to));
+    }
+    let value: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
+    // A card file may leave its board out (it is the folder's); one naming another is refused.
+    if value.get("id").and_then(|v| v.as_str()) != Some(card)
+        || value.get("boardId").is_some_and(|b| b.as_str() != Some(to))
+    {
+        return Err(invalid(card));
+    }
+    if content.len() as u64 > MAX_DATA_FILE_BYTES {
+        return Err(tr(
+            format!("La carte {card} dépasserait 5 Mo : pas déplacée."),
+            format!("Card {card} would be over 5 MB: not moved."),
+        ));
+    }
+    if src.live.exists() {
+        if let Some(current) = changed_since(&src.live, Some(expected)).filter(|c| !c.is_empty()) {
+            return Ok(Some(current));
+        }
+        refuse_unreadable(&dst.live, card)?;
+        fs::create_dir_all(dst.live.parent().unwrap()).map_err(|e| e.to_string())?;
+        write_atomic(&dst.live, content)?;
+    } else if !dst.live.exists() {
+        return Err(tr(
+            format!("Carte {card} introuvable"),
+            format!("Card {card} not found"),
+        ));
+    }
+    for ((here, _), (there, _)) in src.followers.iter().zip(&dst.followers) {
+        move_files(here, there)?;
+    }
+    if src.live.exists() {
+        fs::remove_file(&src.live).map_err(|e| e.to_string())?;
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+pub(crate) async fn move_card_to_board(
+    app: AppHandle,
+    from: String,
+    to: String,
+    card: String,
+    content: String,
+    expected: String,
+) -> Result<Option<String>, String> {
+    let what = format!("déplacement de la carte {card}");
+    let result = blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        let root = data_root(&state)?;
+        let places = [
+            card_places(&root, &from, &card)?,
+            card_places(&root, &to, &card)?,
+        ];
+        // Our own moves: the watcher shouldn't take them for another computer's.
+        for p in &places {
+            remember(&state, &root, &p.live, false);
+            for (live, _) in &p.followers {
+                remember(&state, &root, live, true);
+            }
+        }
+        let moved = move_to_board(&root, &from, &to, &card, &content, &expected);
+        for p in &places {
+            forget_cached(&state.files, &p.live);
+            for (live, _) in &p.followers {
+                forget_cached(&state.files, live);
+            }
+        }
+        moved
+    })
+    .await;
+    logged(what, result)
+}
+
 pub(crate) fn read_archive_files(
     root: &Path,
     board: Option<&str>,
@@ -392,6 +483,76 @@ mod tests {
         assert!(move_card(&root, "b", "c2", false).is_err());
         assert!(move_card(&root, "b", "c3", false).is_err());
         assert!(root.join("boards/b/cards/c2.json").exists());
+    }
+
+    const MOVED: &str = r#"{"id":"c1","boardId":"t","updatedAt":"3"}"#;
+
+    #[test]
+    fn a_card_moves_to_another_board_with_what_was_added_meanwhile() {
+        let root = temp("board-move");
+        seed(&root);
+        put(
+            &root,
+            "boards/b/cards/c1.json",
+            r#"{"id":"c1","boardId":"b","updatedAt":"2"}"#,
+        );
+        // A comment an agent added while the app was copying: still moved.
+        put(&root, "boards/b/comments/c1/m2.json", r#"{"id":"m2"}"#);
+        assert_eq!(move_to_board(&root, "b", "t", "c1", MOVED, "2"), Ok(None));
+        let now = files(&root);
+        for moved in [
+            "boards/t/cards/c1.json",
+            "boards/t/comments/c1/m1.json",
+            "boards/t/comments/c1/m2.json",
+            "boards/t/history/c1/PC.json",
+            "boards/t/attachments/c1/a1.json",
+            "boards/t/attachments/c1/a1-photo.png",
+        ] {
+            assert!(now.contains(&moved.to_string()), "{moved}: {now:?}");
+        }
+        assert!(
+            now.iter().all(|f| !f.starts_with("boards/b/")
+                || f.ends_with("c2.json")
+                || f.ends_with("board.json")),
+            "{now:?}"
+        );
+        // Done again: nothing changes.
+        assert_eq!(move_to_board(&root, "b", "t", "c1", MOVED, "2"), Ok(None));
+        assert_eq!(files(&root), now);
+    }
+
+    #[test]
+    fn a_card_changed_meanwhile_is_given_back_and_nothing_moves() {
+        let root = temp("board-stale");
+        seed(&root);
+        put(
+            &root,
+            "boards/b/cards/c1.json",
+            r#"{"id":"c1","boardId":"b","updatedAt":"5"}"#,
+        );
+        let before = files(&root);
+        let back = move_to_board(&root, "b", "t", "c1", MOVED, "2").unwrap();
+        assert!(back.unwrap().contains(r#""updatedAt":"5""#));
+        assert_eq!(files(&root), before);
+        // Wrong ids, or a card that doesn't say where it goes: refused before anything.
+        assert!(move_to_board(&root, "b", "../t", "c1", MOVED, "5").is_err());
+        assert!(move_to_board(&root, "b", "u", "c1", MOVED, "5").is_err());
+        assert!(move_to_board(&root, "b", "b", "c1", MOVED, "5").is_err());
+        assert_eq!(files(&root), before);
+    }
+
+    #[test]
+    fn a_board_move_cut_short_is_finished_by_doing_it_again() {
+        let root = temp("board-half");
+        seed(&root);
+        // The card was written in t and its comments moved; the rest and the old card stayed.
+        put(&root, "boards/t/cards/c1.json", MOVED);
+        fs::remove_file(root.join("boards/b/cards/c1.json")).unwrap();
+        assert_eq!(move_to_board(&root, "b", "t", "c1", MOVED, "2"), Ok(None));
+        assert!(root.join("boards/t/history/c1/PC.json").exists());
+        assert!(!root.join("boards/b/history/c1").exists());
+        // Neither there nor there: not found.
+        assert!(move_to_board(&root, "b", "t", "c9", r#"{"id":"c9","boardId":"t"}"#, "1").is_err());
     }
 
     #[test]

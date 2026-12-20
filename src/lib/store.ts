@@ -94,7 +94,50 @@ export type PendingOp =
   /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
   | { kind: "remove"; after?: string[] }
   /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
-  | { kind: "move"; boardId: string; cardId: string; back: boolean };
+  | { kind: "move"; boardId: string; cardId: string; back: boolean }
+  /** A card and what follows it moved to another board, its files as they are on disk (TOD-223). */
+  | { kind: "relocate"; from: string; to: string; cardId: string; content: string; expected: string; title: string; boardName: string };
+
+/** The queue's key of a card's move to another board: never a file's path either (TOD-223). */
+const relocatePath = (from: string, cardId: string, to: string) => `${archiveDir(from, cardId)}/to-${to}`;
+
+/** The history additions queued for a card on board `to`: moot when its move there is given up (TOD-223). */
+export function droppedWithMove(queue: ReadonlyMap<string, PendingOp>, to: string, cardId: string): string[] {
+  const prefix = `boards/${to}/history/${cardId}/`;
+  return [...queue].filter(([p, o]) => p.startsWith(prefix) && o.kind === "write" && o.append).map(([p]) => p);
+}
+
+/** A card on two boards newer than this may be a move still under way elsewhere: left alone. */
+const HALF_MOVE_MS = 60_000;
+
+/**
+ * The moves to another board cut short (a card on two boards, see loadFolder), to finish:
+ * the older copy's comments, history and attachments join the newer one, then it goes (TOD-223).
+ */
+export function halfMoves(issues: readonly FileIssue[], files: readonly FileEntry[], queue: ReadonlyMap<string, PendingOp>, nowMs = Date.now()): [string, PendingOp][] {
+  const content = new Map(files.map((f) => [f.path, f.content]));
+  const out: [string, PendingOp][] = [];
+  for (const issue of issues) {
+    const m = issue.path.match(/^boards\/([^/]+)\/cards\/([^/]+)\.json$/);
+    if (issue.reason.code !== "two_boards" || !issue.reason.field || !m) continue;
+    const [, from, cardId] = m;
+    const to = issue.reason.field;
+    const key = relocatePath(from, cardId, to);
+    const left = content.get(issue.path);
+    const there = content.get(`boards/${to}/cards/${cardId}.json`);
+    if (queue.has(key) || left === undefined || there === undefined) continue;
+    try {
+      const stamp = (JSON.parse(left) as { updatedAt?: unknown }).updatedAt;
+      const moved = JSON.parse(there) as { updatedAt?: unknown; title?: unknown };
+      if (typeof moved.updatedAt !== "string" || !(nowMs - Date.parse(moved.updatedAt) >= HALF_MOVE_MS)) continue;
+      const title = typeof moved.title === "string" ? moved.title : cardId;
+      out.push([key, { kind: "relocate", from, to, cardId, content: there, expected: typeof stamp === "string" ? stamp : "", title, boardName: from }]);
+    } catch {
+      /* unreadable: left as it is, and said */
+    }
+  }
+  return out;
+}
 
 /** The queue's key of a card's move: never a file's path, so it doesn't stand for the card's write. */
 const movePath = (boardId: string, cardId: string, back: boolean) => `${archiveDir(boardId, cardId)}/${back ? "back" : "away"}`;
@@ -133,6 +176,15 @@ export function overlay(files: FileEntry[], queue: ReadonlyMap<string, PendingOp
       out.set(path, op.content);
     } else if (op.kind === "remove") {
       for (const p of [...out.keys()]) if (p === path || p.startsWith(path + "/")) out.delete(p);
+    } else if (op.kind === "relocate") {
+      // On its new board, with what follows it (TOD-223).
+      for (const p of [...out.keys()]) {
+        if (!followsCard(p, op.from, op.cardId)) continue;
+        out.set(`boards/${op.to}/${p.slice(`boards/${op.from}/`.length)}`, out.get(p)!);
+        out.delete(p);
+      }
+      out.delete(`boards/${op.from}/cards/${op.cardId}.json`);
+      out.set(`boards/${op.to}/cards/${op.cardId}.json`, op.content);
     } else if (!op.back) {
       // Gone to the archive: no longer part of the folder read.
       for (const p of [...out.keys()]) if (followsCard(p, op.boardId, op.cardId)) out.delete(p);
@@ -168,6 +220,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   dataRef.current = data;
   // The last version of each card saved here, newer than `data` until it re-renders.
   const lastSaved = useRef(new Map<string, Card>());
+  /** The moves cut short this app has finished, once each (TOD-223). */
+  const finished = useRef(new Set<string>());
+  const enqueueRef = useRef<((path: string, op: PendingOp) => void) | null>(null);
   // Changes waiting for the disk, by path; only the latest change of a path is kept.
   const queue = useRef(new Map<string, PendingOp>());
   const [unsaved, setUnsaved] = useState<string[]>([]);
@@ -216,7 +271,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const prevComplete = lastComplete.current;
       lastComplete.current = pending.length === 0;
       // A card saved here and no longer in the folder (moved, archived elsewhere) isn't « now » any more (TOD-224).
-      if (!pending.length) forgetGone(lastSaved.current, next);
+      if (!pending.length) {
+        forgetGone(lastSaved.current, next);
+        for (const [path, op] of halfMoves(next.issues, loaded.files, queue.current)) {
+          if (finished.current.has(path)) continue;
+          finished.current.add(path);
+          enqueueRef.current?.(path, op);
+        }
+      }
       dataRef.current = next;
       revision.current = loaded.revision;
       setData(next);
@@ -285,7 +347,15 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
                 setRefused({ reason: { code: "gone", field: typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path } });
               })) || reloadAsked.current;
           else if (op.kind === "remove") await backend.remove(path);
-          else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
+          else if (op.kind === "relocate") {
+            // Changed meanwhile (an agent, the other computer): it stays where it is, read again.
+            if ((await backend.moveCardToBoard(op.from, op.to, op.cardId, op.content, op.expected)) !== null) {
+              reloadAsked.current = true;
+              setRefused({ reason: { code: "move_changed", field: `${op.title}\u0000${op.boardName}` } });
+              // The move's history event isn't written on a board the card didn't reach.
+              for (const p of droppedWithMove(queue.current, op.to, op.cardId)) queue.current.delete(p);
+            }
+          } else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
           // A newer change of the same path queued meanwhile stays for the next round.
           if (queue.current.get(path) === op) queue.current.delete(path);
         } catch (e) {
@@ -346,6 +416,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   }, [status, pending, data.cards, enqueue]);
 
   /** Retries now, skipping the wait; resolves once the attempt is over. */
+  enqueueRef.current = enqueue;
+
   const retryNow = useCallback(async () => {
     attempt.current = 0;
     await flush();
@@ -561,16 +633,16 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
      * `from`: a move to another board, and its undo (TOD-104). `edited`: changes
      * saved along with the move, for its history.
      */
-    const relocate = async (card: Card, from: Board, moved: Card, edited: HistoryEvent[] = []) => {
+    /**
+     * Moves a card to another board (TOD-223). Its files move on disk, as they are when the
+     * queue gets there (a comment an agent added meanwhile goes too), after the changes
+     * queued before; the card of the old board must still be the one moved, else nothing
+     * moves and the folder is read again.
+     */
+    const relocate = (card: Card, from: Board, moved: Card, edited: HistoryEvent[] = []) => {
       const d = dataRef.current;
       const target = d.boards.find((b) => b.id === moved.boardId);
       if (!target) throw new Error(`board ${moved.boardId} not found`);
-      // Attached files first: they are the only part that can fail (size, disk).
-      for (const a of d.attachments[card.id] ?? []) {
-        const data = await backend.readAttachment(attachmentFilePath(a, from.id));
-        await backend.writeAttachment(attachmentFilePath(a, target.id), data);
-        writeJson(attachmentMetaPath(a, target.id), a);
-      }
       setData((s) => ({
         ...s,
         cards: {
@@ -580,13 +652,18 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         },
       }));
       lastSaved.current.set(moved.id, moved);
-      // The card first: cut short, it is on both boards, never on none.
-      writeJson(cardPath(moved), moved);
-      for (const c of d.comments[card.id] ?? []) writeJson(commentPath(c, target.id), c);
-      for (const [writer, events] of Object.entries(d.history[card.id] ?? {})) {
-        writeJson(historyPath(target.id, card.id, writer), { cardId: card.id, writer, events });
-      }
+      enqueue(relocatePath(from.id, card.id, target.id), {
+        kind: "relocate",
+        from: from.id,
+        to: target.id,
+        cardId: card.id,
+        content: JSON.stringify(moved, null, 2),
+        expected: card.updatedAt,
+        title: card.title,
+        boardName: from.name,
+      });
       const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
+      // Added to the history file once it is on the new board.
       appendHistory(moved, [
         ...edited,
         {
@@ -597,17 +674,6 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           to: `${target.name} / ${column(target, moved.columnId)}`,
         },
       ]);
-
-      // The old files go only once the new ones are written.
-      const written = [
-        cardPath(moved),
-        ...(d.comments[card.id] ?? []).map((c) => commentPath(c, target.id)),
-        ...Object.keys(dataRef.current.history[card.id] ?? {}).map((writer) => historyPath(target.id, card.id, writer)),
-        ...(d.attachments[card.id] ?? []).map((a) => attachmentMetaPath(a, target.id)),
-      ];
-      for (const old of [cardPath(card), commentsDir(from.id, card.id), historyDir(from.id, card.id), attachmentsDir(from.id, card.id)]) {
-        removePath(old, written);
-      }
     };
 
     /** Puts the card back at the bottom of its column, or of the first column if its own was deleted. */
@@ -682,8 +748,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           const from = boardOf(card.boardId)!;
           const back = returned(to, { ...card, updatedAt: nextUpdatedAt(card.updatedAt) }, dataRef.current.cards[to.boardId] ?? [], boardOf(to.boardId)?.archivedNumber);
           track({ kind: "boardMove", id: card.id, before: card, after: back, boardName: boardOf(to.boardId)!.name });
-          // Attachments are read and written asynchronously: a failure there leaves the card where it is.
-          relocate(card, from, back).catch((e) => console.error("undo: moving the card back failed", e));
+          // Queued: a failure shows with the other writes that failed.
+          relocate(card, from, back);
         }
       } finally {
         tracking.current = true;
@@ -922,7 +988,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const why = cardProblem(moved);
         if (why) throw new Error(issueText(why));
         const edited = eventsFor(changesBetween(latest, before, source), { host: hostRef.current });
-        await relocate(before, source, moved, edited);
+        relocate(before, source, moved, edited);
         // Undoable: the card goes back to its board, with its number, comments, history and attachments (TOD-104).
         track({ kind: "boardMove", id: card.id, before, after: moved, boardName: target.name });
         return moved;

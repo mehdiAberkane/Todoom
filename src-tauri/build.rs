@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "read_archive",
     "read_conflicts",
     "archive_card_files",
+    "move_card_to_board",
     "open_pr_popup",
     "pr_popup_layout",
 ];

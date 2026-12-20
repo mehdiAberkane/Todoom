@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-move-card-to-board"
+description = "Enables the move_card_to_board command without any pre-configured scope."
+commands.allow = ["move_card_to_board"]
+
+[[permission]]
+identifier = "deny-move-card-to-board"
+description = "Denies the move_card_to_board command without any pre-configured scope."
+commands.deny = ["move_card_to_board"]

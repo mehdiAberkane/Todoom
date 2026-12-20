@@ -138,6 +138,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     readArchive: { run: ([board]) => files.readArchive(root, optional(board)) },
     readConflicts: { run: () => files.readConflicts(root) },
     archiveCardFiles: { run: ([board, card, back]) => changed(files.archiveCardFiles(root, str(board), str(card), back === true)), changes: true },
+    moveCardToBoard: { run: ([from, to, card, content, expected]) => changed(files.moveCardToBoard(root, str(from), str(to), str(card), str(content), str(expected))), changes: true },
   };
 }
 

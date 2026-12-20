@@ -12,6 +12,19 @@ function decidedText(field: string) {
   return t("write.decided", { name, field: fields ?? "" });
 }
 
+/** « name\0board »: a move to another board given up, the card changed meanwhile (TOD-223). */
+function movedText(field: string) {
+  const [name, board] = field.split("\u0000");
+  return t("move.changed", { name, board: board ?? "" });
+}
+
+/** What the toast says. */
+function toastText(reason: IssueReason) {
+  if (reason.code === "decided") return decidedText(reason.field ?? "");
+  if (reason.code === "move_changed") return movedText(reason.field ?? "");
+  return t("limit.refused", { why: issueText(reason) });
+}
+
 export function RefusedToast({ refused }: { refused: { reason: IssueReason } | null }) {
   const [shown, setShown] = useState(refused);
   useEffect(() => {
@@ -22,7 +35,7 @@ export function RefusedToast({ refused }: { refused: { reason: IssueReason } | n
   if (!shown) return null;
   return (
     <div className="undo-toast" role="alert">
-      <span>{shown.reason.code === "decided" ? decidedText(shown.reason.field ?? "") : t("limit.refused", { why: issueText(shown.reason) })}</span>
+      <span>{toastText(shown.reason)}</span>
       <button className="icon-btn" onClick={() => setShown(null)} title={t("common.close")}>
         ✕
       </button>
