@@ -228,9 +228,27 @@ jobs:
           syft-version: v1.57.2
           output-file: todoom-image-sbom.cdx.json
           artifact-name: todoom-image-sbom.cdx.json
-          upload-artifact: true
+          upload-artifact: false
           upload-release-assets: false
           dependency-snapshot: false
+
+      # The packages bundled in todoom.mjs and in the interface's files leave no
+      # node_modules behind: Syft can't see them. Their lists, written at build time
+      # (scripts/bundledPackages.mjs), are added to the image's SBOM (TOD-209).
+      - name: Add the bundled packages to the image's SBOM
+        run: |
+          id=$(docker create todoom:release)
+          docker cp "$id:/app/todoom.cdx.json" cli.cdx.json
+          docker cp "$id:/app/dist/bundled-packages.cdx.json" web.cdx.json
+          docker rm "$id" > /dev/null
+          node scripts/mergeSbom.mjs todoom-image-sbom.cdx.json cli.cdx.json web.cdx.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: todoom-image-sbom.cdx.json
+          path: todoom-image-sbom.cdx.json
+          retention-days: 1
+          if-no-files-found: error
 
   # Pushes that very image to ghcr.io, with a signed provenance, and attaches its
   # SBOM to the release (which the build job has created by then).
