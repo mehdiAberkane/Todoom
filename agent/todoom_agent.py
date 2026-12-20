@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 import unicodedata
+from fnmatch import fnmatchcase
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -48,6 +49,16 @@ REMOTE = "origin"
 # Commands Claude may run besides git, as in Claude Code's Bash(...) rules.
 TOOLS = ["go *", "gofmt *"]
 FORGE = "gitlab"
+# Files a ticket may not change in what is pushed (TOD-236): the push starts the
+# forge's CI with the branch's own definition, before anyone reads the change.
+# « dir/ »: everything under it, from the root; a name without « / »: that file
+# anywhere; else a path from the root, with * and ? (case ignored).
+PROTECTED_PATHS = [".github/", ".gitlab/", ".gitlab-ci.yml", ".gitlab-ci/", ".circleci/", ".woodpecker/", ".woodpecker.yml",
+                   ".drone.yml", ".travis.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile",
+                   ".husky/", ".pre-commit-config.yaml", ".claude/", "CLAUDE.md", "AGENTS.md"]
+PROTECTED = PROTECTED_PATHS
+# GitLab: the branch is pushed with « ci.skip », the user starts the pipeline once the change is read (TOD-236).
+CI_ON_PUSH = False
 # Every board watched, from config.json.
 TARGETS = []
 
@@ -873,6 +884,27 @@ def branch_for(card):
     return f"{name}-{card['id'][-6:]}" if branch_exists(name) else name
 
 
+def is_protected(path, patterns):
+    """Whether `path` (from the repository's root, « / ») is one of `patterns` (see PROTECTED_PATHS)."""
+    p = path.replace("\\", "/").casefold()
+    for pattern in patterns:
+        q = pattern.replace("\\", "/").strip().casefold()
+        if not q:
+            continue
+        if q.endswith("/"):
+            if p.startswith(q):
+                return True
+        elif fnmatchcase(p, q) or ("/" not in q and fnmatchcase(p.rsplit("/", 1)[-1], q)):
+            return True
+    return False
+
+
+def protected_changes(branch):
+    """The protected files the branch changes, added or removes compared with the base: what would be pushed."""
+    listed = git("diff", "--name-only", "--no-renames", "-z", f"{BASE_BRANCH}...{branch}")
+    return sorted({p for p in listed.split("\0") if p and is_protected(p, PROTECTED)})
+
+
 def push_branch(branch, title):
     """Pushes the branch and opens a merge request (GitLab) or a pull request (GitHub).
 
@@ -905,6 +937,7 @@ def push_gitlab(branch, title):
     """Pushes the branch and opens a merge request through GitLab push options."""
     one_line_title = " ".join(title.split())
     proc = git_run("push", "-u", REMOTE, branch,
+                   *([] if CI_ON_PUSH else ["-o", "ci.skip"]),
                    "-o", "merge_request.create",
                    "-o", f"merge_request.target={BASE_BRANCH}",
                    "-o", f"merge_request.title={one_line_title}",
@@ -1234,6 +1267,19 @@ def work(card_path, card, cols, claim_events):
     ok, summary = verdict(ok, summary, new + earlier, dirty)
 
     pushed = False
+    guarded = []
+    if ok:
+        # A change of the CI, of hooks or of Claude's instructions isn't pushed: the user reads it first (TOD-236).
+        try:
+            guarded = protected_changes(branch)
+        except (subprocess.CalledProcessError, OSError) as e:
+            ok, summary = False, f"Non poussé : la liste des fichiers changés n'a pas pu être lue ({(getattr(e, 'stderr', None) or str(e)).strip()}).\n\n{summary}"
+        if guarded:
+            ok = False
+            names = ", ".join(guarded[:MAX_FILES_TOLD]) + (f" et {len(guarded) - MAX_FILES_TOLD} autre(s)" if len(guarded) > MAX_FILES_TOLD else "")
+            summary = (f"Non poussé : l'essai modifie des fichiers protégés ({names}). Le push lancerait la CI avec "
+                       f"cette définition avant toute relecture. Relis la branche {branch} sur cet ordinateur, puis "
+                       f"pousse-la toi-même, ou retire ces chemins de « protected_paths » dans config.json.\n\n{summary}")
     if ok:
         try:
             mr_url = push_branch(branch, title)
@@ -1255,6 +1301,10 @@ def work(card_path, card, cols, claim_events):
     if pushed:
         forge = "GitHub" if FORGE == "github" else "GitLab"
         report.append(f"Merge request : {mr_url or f'non créée, à ouvrir à la main sur {forge}'}")
+        if FORGE == "gitlab" and not CI_ON_PUSH:
+            report.append("Pipeline : non lancé (ci.skip). Lance-le sur GitLab après avoir relu le changement.")
+    if guarded:
+        report.append("Fichiers protégés modifiés, branche non poussée : " + ", ".join(guarded))
     if dirty:
         report.append("Attention : modifications non commitées laissées sur la branche.")
     if left:
@@ -1370,8 +1420,9 @@ tick.held_logged = set()
 tick.recovered = set()
 
 
-PER_BOARD = ("project", "checks", "base_branch", "remote", "tools", "forge")
-DEFAULTS = {"checks": CHECKS, "base_branch": BASE_BRANCH, "remote": REMOTE, "tools": TOOLS, "forge": "auto"}
+PER_BOARD = ("project", "checks", "base_branch", "remote", "tools", "forge", "protected_paths", "ci_on_push")
+DEFAULTS = {"checks": CHECKS, "base_branch": BASE_BRANCH, "remote": REMOTE, "tools": TOOLS, "forge": "auto",
+            "protected_paths": PROTECTED_PATHS, "ci_on_push": False}
 
 
 def strings(value):
@@ -1390,6 +1441,10 @@ def make_target(cfg, index):
         sys.exit(f"{where} : les commandes git sont gérées par l'agent, retire-les de « tools ».")
     if t["forge"] not in ("auto", "gitlab", "github"):
         sys.exit(f"{where} : « forge » vaut auto, gitlab ou github.")
+    if not strings(t["protected_paths"]):
+        sys.exit(f"{where} : « protected_paths » doit être une liste de chemins, par exemple [\".github/\", \"CLAUDE.md\"].")
+    if not isinstance(t["ci_on_push"], bool):
+        sys.exit(f"{where} : « ci_on_push » vaut true ou false.")
     t["board_dir"], t["repo"] = Path(t["board_dir"]), Path(t["repo"])
     t.setdefault("project", t["repo"].name)
     return t
@@ -1403,8 +1458,9 @@ def remote_host(url):
 
 def use(t):
     """Makes `t` the board being handled."""
-    global BOARD_DIR, REPO, PROJECT, CHECKS, BASE_BRANCH, REMOTE, TOOLS, FORGE
+    global BOARD_DIR, REPO, PROJECT, CHECKS, BASE_BRANCH, REMOTE, TOOLS, FORGE, PROTECTED, CI_ON_PUSH
     BOARD_DIR, REPO, PROJECT = t["board_dir"], t["repo"], t["project"]
+    PROTECTED, CI_ON_PUSH = t["protected_paths"], t["ci_on_push"]
     CHECKS, BASE_BRANCH, REMOTE, TOOLS = t["checks"], t["base_branch"], t["remote"], t["tools"]
     if t["forge"] == "auto":
         # Guessed once from the remote's address.

@@ -77,6 +77,16 @@ Claude est lancé **sans tes réglages personnels** (`--setting-sources project,
 
 Le texte du ticket est donné à Claude par son entrée standard. Avec `sandbox`, il reste en argument tant qu'il tient sur une ligne de commande (30 000 caractères) ; au-delà, ta commande doit transmettre l'entrée (`docker run -i`).
 
+### Ce qui n'est pas poussé (TOD-236)
+
+Pousser une branche lance la CI de la forge **avec la définition de CI de cette branche**, avant toute relecture : un ticket piégé qui modifie `.gitlab-ci.yml` ou `.github/workflows/` ferait tourner son propre code sur tes runners, avec les variables qu'ils voient.
+
+- Avant de pousser, l'agent compare les fichiers changés par la branche (depuis `base_branch`, ajoutés, modifiés ou supprimés) à `protected_paths`. Si l'un d'eux y est, rien n'est poussé : la carte passe en « Echec » et le commentaire nomme les fichiers. Relis la branche sur l'ordinateur, puis pousse-la toi-même.
+- Par défaut : les fichiers de CI (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.travis.yml`, `.drone.yml`, `.woodpecker/`), les hooks (`.husky/`, `.pre-commit-config.yaml`) et les consignes de Claude (`.claude/`, `CLAUDE.md`, `AGENTS.md`). Ajoute les fichiers que ta CI inclut d'ailleurs (`include: local:`), et les scripts qu'elle lance.
+- Sur GitLab, la branche est poussée avec `-o ci.skip` : le pipeline ne démarre pas. Lance-le sur GitLab après avoir relu la merge request (`"ci_on_push": true` pour le lancer tout de suite).
+- Sur GitHub, le push lance les workflows de la branche ; `protected_paths` empêche seulement qu'ils soient ceux du ticket.
+- Côté forge : un runner auto-hébergé et des variables « protected » réservées aux branches protégées. Une branche de ticket ne doit jamais voir de secret de déploiement.
+
 ### Relire la merge request comme du code tiers
 
 Ce que l'agent pousse a été écrit sous la dictée d'un texte que tu n'as peut-être pas écrit toi-même. Relis toute la merge request avant de fusionner, et méfie-toi des changements hors du sujet du ticket : CI, scripts de build, dépendances, fichiers de configuration.
@@ -104,6 +114,8 @@ Copier `config.example.json` en `config.json` et le remplir :
 | `poll_seconds`, `ticket_timeout_minutes` | rythme de surveillance et durée maximale d'un ticket |
 | `max_attempts` | échecs de suite sur une carte avant que l'agent la laisse dans « Echec » avec un commentaire (3 par défaut, 0 : sans limite) ; un commentaire écrit à la main relance le compte |
 | `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) |
+| `protected_paths` | fichiers qu'une branche de ticket ne peut pas changer pour être poussée : `dossier/` (tout ce qu'il contient, depuis la racine), un nom sans `/` (ce fichier partout), sinon un chemin depuis la racine avec `*` et `?`. Remplace la liste par défaut (voir [Ce qui n'est pas poussé](#ce-qui-nest-pas-poussé-tod-236)) ; `[]` la retire |
+| `ci_on_push` | GitLab : `true` lance le pipeline au push (par défaut, `false` : poussé avec `ci.skip`) |
 | `env_keep` | variables d'environnement à passer en plus à Claude, par leur nom (vide par défaut). Par exemple `["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]` derrière un proxy, ou `["DOCKER_HOST"]` pour `sandbox` |
 
 Traiter une carte précise, une seule fois : `python agent/todoom_agent.py --card TOD-12`. Elle suit les mêmes règles que les autres : dans « En cours », libre et non archivée.
