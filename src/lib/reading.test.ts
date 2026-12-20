@@ -82,3 +82,17 @@ describe("reading files", () => {
     });
   });
 });
+
+describe("a description made to freeze the reading copy (TOD-221)", () => {
+  it("is written in a few milliseconds", () => {
+    for (const description of ["[".repeat(100_000), "[a](".repeat(25_000), "*".repeat(100_000), "`".repeat(100_000)]) {
+      const start = performance.now();
+      boardReading(board(), [card("c1", { description })]);
+      expect(performance.now() - start).toBeLessThan(50);
+    }
+  });
+
+  it("still writes links as « text (address) »", () => {
+    expect(boardReading(board(), [card("c1", { description: "Voir [la doc](https://x.dev/a) et **ça**" })])).toContain("Voir la doc (https://x.dev/a) et ça");
+  });
+});

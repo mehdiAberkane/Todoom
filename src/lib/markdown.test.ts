@@ -67,3 +67,39 @@ describe("block Markdown", () => {
     expect(toggleTask(text, 0)).toBe(text);
   });
 });
+
+describe("a line made to freeze the window (TOD-221)", () => {
+  const hostile = (n: number) => [
+    "# a" + " ".repeat(n) + "b",
+    "# a" + " #".repeat(n / 2) + "b",
+    "```" + " ".repeat(n) + "x",
+    "-" + " -".repeat(n / 2) + "x",
+    " ".repeat(n) + "-x",
+    "[".repeat(n),
+    "[a](".repeat(n / 4),
+    "*".repeat(n),
+    "_".repeat(n),
+    "`".repeat(n),
+  ];
+
+  it("is read in a few milliseconds, at the longest line formatted and at 100 000 characters", () => {
+    for (const n of [7_900, 100_000])
+      for (const text of hostile(n)) {
+        const start = performance.now();
+        parseMarkdown(`${text}\n${text}`);
+        expect(performance.now() - start, `${text.slice(0, 12)}… × ${n}`).toBeLessThan(50);
+      }
+  });
+
+  it("never loops on a line that only looks like a code block", () => {
+    expect(parseMarkdown("````")).toEqual([{ t: "p", lines: [[{ t: "text", v: "````" }]] }]);
+    expect(parseMarkdown("``` du texte\nsuite")).toMatchObject([{ t: "p", lines: [[{ v: "``` du texte" }], [{ v: "suite" }]] }]);
+    expect(parseMarkdown("```js\nx\n```")).toEqual([{ t: "code", lang: "js", v: "x" }]);
+  });
+
+  it("drops the closing #s of a heading, not a # in its last word", () => {
+    expect(parseMarkdown("## Titre ##  ")).toEqual([{ t: "h", level: 2, c: [{ t: "text", v: "Titre" }] }]);
+    expect(parseMarkdown("# C#")).toEqual([{ t: "h", level: 1, c: [{ t: "text", v: "C#" }] }]);
+    expect(parseMarkdown("# ###")).toEqual([{ t: "h", level: 1, c: [] }]);
+  });
+});
