@@ -205,7 +205,7 @@ pub(crate) struct Listed {
     pub(crate) path: PathBuf,
     pub(crate) rel: String,
     modified: SystemTime,
-    len: u64,
+    pub(crate) len: u64,
 }
 
 impl Listed {
@@ -235,6 +235,10 @@ pub(crate) struct Loaded {
     /// Still being read (Google Drive downloading an "online only" file) or unreadable for now;
     /// the UI shows what it has and loads again a moment later.
     pending: Vec<String>,
+    /// Not UTF-8 text (a file saved as ANSI by a script): read, but never usable. Told to
+    /// the user as ignored, and no longer pending for ever (TOD-219).
+    #[serde(rename = "notUtf8")]
+    not_utf8: Vec<String>,
     /// The state of every data file but the heartbeats (see is_heartbeat): the same
     /// revision means the same files, read or pending, with the same content.
     revision: String,
@@ -359,7 +363,7 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
 }
 
 /// As list, stopped once over `max` files.
-fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
+pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -510,6 +514,19 @@ fn start_readers(
                             },
                         );
                     }
+                    // Not UTF-8: the same answer at every read. Kept as such until the file
+                    // changes, instead of staying « pending » and stopping the automations.
+                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                        log::warn!("{} ignoré : ce n'est pas du texte UTF-8", l.rel);
+                        cache.lock().unwrap().insert(
+                            l.path.clone(),
+                            CachedFile {
+                                modified: l.modified,
+                                len: l.len,
+                                content: NOT_UTF8.to_string(),
+                            },
+                        );
+                    }
                     Err(e) => log::warn!("lecture impossible de {} : {e}", l.rel),
                 }
                 // Removed after the cache is filled, and under the lock the waiting load
@@ -640,9 +657,12 @@ pub(crate) fn load_files_since(
     let read_now = todo.iter().filter(|l| is_fresh(l, &cached)).count();
     let revision = revision_of(root, &listed, &too_big, &cached);
     let unchanged = since == Some(revision.as_str());
-    let (mut files, mut pending) = (Vec::new(), Vec::new());
+    let (mut files, mut pending, mut not_utf8) = (Vec::new(), Vec::new(), Vec::new());
     for l in &listed {
         match cached.get(&l.path) {
+            Some(c) if is_fresh(l, &cached) && c.content == NOT_UTF8 => {
+                not_utf8.push(l.rel.clone())
+            }
             Some(c) if is_fresh(l, &cached) => {
                 // Unchanged: the page keeps what it has, only the heartbeats go.
                 if !unchanged || is_heartbeat(&l.rel) {
@@ -687,10 +707,14 @@ pub(crate) fn load_files_since(
         files,
         too_big,
         pending,
+        not_utf8,
         revision,
         unchanged,
     })
 }
+
+/// What the cache keeps for a file that isn't UTF-8 text: never valid JSON, never sent as content.
+const NOT_UTF8: &str = "\u{0}todoom: not UTF-8";
 
 pub(crate) fn read_file(path: &Path) -> std::io::Result<String> {
     fs::read_to_string(path)
@@ -728,6 +752,15 @@ pub(crate) fn refuse_unreadable(target: &Path, rel: &str) -> Result<(), String> 
         ));
     }
     match fs::read_to_string(target) {
+        // Not UTF-8 (a file saved as ANSI): what it holds can't be read, so it isn't replaced (TOD-219).
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err(tr(
+            format!(
+                "{rel} n'est pas du texte UTF-8 : il n'est pas écrasé. Réenregistre-le en UTF-8 ou supprime-le à la main."
+            ),
+            format!(
+                "{rel} isn't UTF-8 text: it is not overwritten. Save it again as UTF-8 or delete it by hand."
+            ),
+        )),
         Ok(existing) if serde_json::from_str::<serde_json::Value>(&existing).is_err() => Err(tr(
             format!(
                 "{rel} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main."
@@ -1675,6 +1708,30 @@ mod tests {
         assert!(copy.join("cards/c1.json").exists());
         // Nothing there: nothing to keep.
         keep_copy(&root.join("data/boards/gone"), &kept, "gone").unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_isnt_utf8_is_ignored_not_pending_and_never_overwritten() {
+        let root = std::env::temp_dir().join(format!("todoom-ansi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        fs::write(root.join("boards/b1/board.json"), r#"{"id":"b1"}"#).unwrap();
+        // « é » as a script writes it in ANSI, then a byte no UTF-8 text holds.
+        fs::write(
+            root.join("boards/b1/cards/c1.json"),
+            b"{\"id\":\"c1\",\"title\":\"caf\xe9 \xff\"}",
+        )
+        .unwrap();
+        let cache = Default::default();
+        for _ in 0..2 {
+            let loaded = load_rev(&root, &cache);
+            assert!(loaded.pending.is_empty(), "the load is complete");
+            assert_eq!(loaded.not_utf8, ["boards/b1/cards/c1.json"]);
+            assert_eq!(loaded.files.len(), 1);
+        }
+        let err = refuse_unreadable(&root.join("boards/b1/cards/c1.json"), "c1.json").unwrap_err();
+        assert!(err.contains("UTF-8"), "{err}");
         fs::remove_dir_all(&root).unwrap();
     }
 

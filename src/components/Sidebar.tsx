@@ -81,6 +81,8 @@ interface Props {
   dataDir: string;
   others: Presence[];
   issues: FileIssue[];
+  /** Why the day's snapshot couldn't be made (TOD-220); null when it was. */
+  snapshotError: string | null;
   version: string | null;
   update: UpdateState;
   onInstallUpdate: () => void;
@@ -279,6 +281,11 @@ export function Sidebar(props: Props) {
         {props.missedUpdate && props.update.kind !== "installing" && <MissedUpdate version={props.missedUpdate} onForget={props.onForgetMissedUpdate} />}
         <UpdateBanner state={props.update} onInstall={props.onInstallUpdate} />
         <FileIssues issues={props.issues} dataDir={dataDir} />
+        {props.snapshotError && (
+          <button className="issues-btn" onClick={props.onOpenSettings} title={t("snapshots.failedTitle", { error: props.snapshotError })}>
+            {t("snapshots.failedBadge")}
+          </button>
+        )}
         {others.length > 0 && (
           <div className="presence" title={t("sidebar.presenceTitle")}>
             {t("sidebar.alsoOpenOn", { hosts: others.map((o) => o.host).join(", ") })}

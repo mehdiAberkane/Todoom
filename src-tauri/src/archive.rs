@@ -182,6 +182,18 @@ fn read_board_folders(
     folder: &str,
     board: Option<&str>,
 ) -> Result<Vec<FileEntry>, String> {
+    read_board_folders_up_to(root, folder, board, MAX_DATA_FILES, MAX_TOTAL_BYTES)
+}
+
+/// The archive or the conflict copies, under the same caps as a load (TOD-220): past
+/// them, refused from the listing, before anything is read into memory.
+fn read_board_folders_up_to(
+    root: &Path,
+    folder: &str,
+    board: Option<&str>,
+    max_files: usize,
+    max_bytes: u64,
+) -> Result<Vec<FileEntry>, String> {
     let boards: Vec<String> = match board {
         Some(b) if is_id(b) => vec![b.to_string()],
         Some(b) => return Err(invalid(b)),
@@ -201,8 +213,35 @@ fn read_board_folders(
             continue; // through a link: not read
         };
         if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-            list(root, &dir, &mut listed);
+            list_up_to(root, &dir, &mut listed, max_files);
         }
+        if listed.len() > max_files {
+            break;
+        }
+    }
+    let bytes: u64 = listed
+        .iter()
+        .map(|l| l.len)
+        .filter(|len| *len <= MAX_DATA_FILE_BYTES)
+        .sum();
+    if listed.len() > max_files || bytes > max_bytes {
+        let (fr, en) = if folder == "archive" {
+            ("L'archive", "The archive")
+        } else {
+            ("Les copies de conflit", "The conflict copies")
+        };
+        let why = tr(
+            format!(
+                "{fr} des tableaux dépasse {max_files} fichiers ou {} Mo : rien n'en est lu. Retire de « boards/…/{folder} » ce qui n'est pas à Todoom.",
+                max_bytes / 1024 / 1024
+            ),
+            format!(
+                "{en} of the boards is over {max_files} files or {} MB: none of it is read. Take out of « boards/…/{folder} » what isn't Todoom's.",
+                max_bytes / 1024 / 1024
+            ),
+        );
+        log::error!("{why}");
+        return Err(why);
     }
     Ok(listed
         .into_iter()
@@ -539,6 +578,34 @@ mod tests {
             let _ = fs::remove_dir(root.join("boards").join(&board).join("archive"));
         }
         assert_eq!(bytes(&root), before, "every file back as it was");
+    }
+
+    #[test]
+    fn an_archive_over_the_caps_is_refused_before_it_is_read() {
+        let root = temp("archive-caps");
+        put(&root, "boards/b1/archive/c1/card.json", r#"{"id":"c1"}"#);
+        put(&root, "boards/b1/archive/c2/card.json", r#"{"id":"c2"}"#);
+        put(&root, "boards/b2/archive/c3/card.json", r#"{"id":"c3"}"#);
+        assert_eq!(
+            read_board_folders_up_to(&root, "archive", None, 10, 1024)
+                .unwrap()
+                .len(),
+            3
+        );
+        let files = read_board_folders_up_to(&root, "archive", None, 2, 1024)
+            .err()
+            .unwrap();
+        assert!(files.contains("archive"), "{files}");
+        let bytes = read_board_folders_up_to(&root, "archive", None, 10, 20)
+            .err()
+            .unwrap();
+        assert!(bytes.contains("archive"), "{bytes}");
+        assert!(
+            read_board_folders_up_to(&root, "conflicts", None, 2, 20)
+                .unwrap()
+                .is_empty()
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

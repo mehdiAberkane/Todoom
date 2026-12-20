@@ -307,6 +307,10 @@ describe("the server's loader and allow list", () => {
     expect(read.sort()).toEqual([...known].sort());
     expect(readArchive(root).map((f) => f.path).sort()).toEqual(apart);
     expect(readConflicts(root)).toHaveLength(1);
+    // Over the caps of a load, refused before anything is read (TOD-220).
+    expect(() => readArchive(root, undefined, 1)).toThrow(/archive des tableaux dépasse 1 fichiers/);
+    expect(() => readArchive(root, undefined, 100, 1)).toThrow(/rien n'en est lu/);
+    expect(() => readConflicts(root, 0)).toThrow(/copies de conflit/);
   });
 
   it("refuses a folder too big with a message, instead of giving part of it (TOD-189)", async () => {

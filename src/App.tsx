@@ -324,9 +324,16 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
   const snapshotKeep = appSettings.snapshotKeep;
+  // A failure is shown in the sidebar, not only in the console: no snapshot at all would go unseen (TOD-220).
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
   useEffect(() => {
     if (incomplete || error) return;
-    dailySnapshot(snapshotKeep ?? DEFAULT_KEEP).catch((e) => console.warn("snapshot", e));
+    dailySnapshot(snapshotKeep ?? DEFAULT_KEEP)
+      .then(() => setSnapshotError(null))
+      .catch((e) => {
+        console.warn("snapshot", e);
+        setSnapshotError((e instanceof Error ? e.message : String(e)).replace(/[.\s]+$/, ""));
+      });
   }, [incomplete, error, hourTick, snapshotKeep]);
   const [routineNotice, setRoutineNotice] = useState<RoutineNotice | null>(null);
   // A routine finished (in a « done » column) brings its next card, at once when finished here; see recurring.ts.
@@ -537,6 +544,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         dataDir={dataDir}
         others={others}
         issues={data.issues}
+        snapshotError={snapshotError}
         version={updater.version}
         update={updater.state}
         onInstallUpdate={updater.install}

@@ -286,6 +286,8 @@ export interface Presence {
 export interface Loaded {
   /** Data files over MAX_DATA_FILE_BYTES: not read, listed as ignored (absent from older app versions). */
   tooBig?: { path: string; size: number }[];
+  /** Data files that aren't UTF-8 text: listed as ignored, never overwritten (TOD-219; absent from older versions). */
+  notUtf8?: string[];
   files: FileEntry[];
   pending: string[];
   /** The state of the data files but the heartbeats (absent from the browser backend, which always sends everything). */
