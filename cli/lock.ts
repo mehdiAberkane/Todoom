@@ -5,10 +5,10 @@
 // synced folder: between two computers, Drive's delay makes it useless, and the
 // app already settles what they do (a card numbered twice gets a new number).
 
-import { closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { uptime } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export interface LockOptions {
   /** Where the lock files go (Todoom's local settings folder). */
@@ -35,9 +35,24 @@ const UNWRITABLE_MS = 500;
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms: number) => Atomics.wait(sleeper, 0, 0, ms);
 
-/** The lock file of a data folder: one per folder, named after its path. */
+/**
+ * The folder as one name, however it is written: absolute, links and « .. » resolved,
+ * one kind of separator, no trailing one (TOD-230). Not there yet: its absolute path.
+ */
+export function canonicalDir(dataDir: string): string {
+  let path = resolve(dataDir);
+  try {
+    path = realpathSync.native(path);
+  } catch {
+    // Missing: the absolute path will do.
+  }
+  path = path.replaceAll("\\", "/");
+  return path.length > 1 && !/^[A-Za-z]:\/$/.test(path) ? path.replace(/\/+$/, "") : path;
+}
+
+/** The lock file of a data folder: one per folder, named after its real path. */
 export function lockPath(dataDir: string, dir: string): string {
-  const name = createHash("sha1").update(dataDir.toLowerCase()).digest("hex").slice(0, 16);
+  const name = createHash("sha1").update(canonicalDir(dataDir).toLowerCase()).digest("hex").slice(0, 16);
   return join(dir, "locks", `${name}.lock`);
 }
 
