@@ -63,8 +63,8 @@ export function isHeartbeat(path: string): boolean {
  * the rest is kept as it was, the same objects, so nothing is checked or drawn again.
  */
 export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string, PendingOp>): Data {
-  const { files, pending, tooBig, unchanged } = loaded;
-  if (!unchanged) return parse(overlay(files, queue), pending, tooBig);
+  const { files, pending, tooBig, notUtf8, unchanged } = loaded;
+  if (!unchanged) return parse(overlay(files, queue), pending, tooBig, notUtf8);
   const beats = parse(files.filter((f) => isHeartbeat(f.path)));
   return {
     ...prev,
@@ -98,8 +98,11 @@ export interface WriteFailure {
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 /** A load taking longer than this is said to be slow. */
 const SLOW_LOAD_MS = 8_000;
-/** While files are pending, the folder is loaded again this often. */
+/** While files are pending, the folder is loaded again after this, then twice as long each time, up to a minute (TOD-219). */
 const PENDING_RETRY_MS = 3_000;
+const PENDING_RETRY_MAX_MS = 60_000;
+/** The wait before the next load, after `rounds` loads in a row that left files pending. */
+export const pendingRetryDelay = (rounds: number) => Math.min(PENDING_RETRY_MAX_MS, PENDING_RETRY_MS * 2 ** Math.min(Math.max(rounds - 1, 0), 10));
 
 export { expiredBoards, purgeDate, TRASH_DAYS } from "./trash";
 
@@ -147,6 +150,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // The folder has been slow to answer: said instead of an endless « loading ».
   const [slow, setSlow] = useState(false);
   const pendingTimer = useRef<number | undefined>(undefined);
+  const pendingRounds = useRef(0);
   // Read by the actions, which don't change between renders.
   const hostRef = useRef("");
   hostRef.current = host;
@@ -214,7 +218,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       setStatus(queue.current.size ? "error" : "synced");
       // Loads again shortly while Drive downloads the rest.
       clearTimeout(pendingTimer.current);
-      if (pending.length) pendingTimer.current = window.setTimeout(() => reloadRef.current(), PENDING_RETRY_MS);
+      pendingRounds.current = pending.length ? pendingRounds.current + 1 : 0;
+      if (pending.length) pendingTimer.current = window.setTimeout(() => reloadRef.current(), pendingRetryDelay(pendingRounds.current));
       return true;
     } catch (e) {
       setStatus("error");

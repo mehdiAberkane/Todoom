@@ -5,6 +5,7 @@ import "./App.css";
 import "./themes.css";
 import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
+import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
 import { archivedNumber, deriveKey, numbering } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
@@ -39,7 +40,7 @@ import { CaptureForm } from "./components/QuickCapture";
 import { Modal } from "./components/ui";
 import { CAPTURE_BOARDS, CAPTURE_HELLO, CAPTURE_SEND, captureBoard, captureTitle, topOrder, type CaptureTarget } from "./lib/capture";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { dailySnapshot } from "./lib/snapshotter";
+import { dailySnapshot, takeSnapshot } from "./lib/snapshotter";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
@@ -208,16 +209,28 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     return () => window.clearInterval(id);
   }, [settler]);
 
-  // Boards left in the trash longer than TRASH_DAYS are deleted for good, once.
+  // Boards left in the trash longer than TRASH_DAYS, and seen there by this computer that
+  // long, are deleted for good, once: after a snapshot, their folder kept on this computer
+  // (Rust, remove_path), attachments included (TOD-218).
   const purged = useRef(new Set<string>());
   useEffect(() => {
     if (incomplete) return;
-    for (const b of settler.ready("purge", expiredBoards(data.boards), (b) => b)) {
-      if (purged.current.has(b.id)) continue;
-      purged.current.add(b.id);
-      actions.purgeBoard(b.id);
-    }
-  }, [data.boards, incomplete, actions, settler, settleTick]);
+    const seen = noteTrashed(data.boards, loadTrashSeen());
+    saveTrashSeen(seen);
+    const due = settler.ready("purge", expiredBoards(data.boards, Date.now(), seen), (b) => b).filter((b) => !purged.current.has(b.id));
+    if (!due.length) return;
+    for (const b of due) purged.current.add(b.id);
+    takeSnapshot("before-purge", appSettings.snapshotKeep ?? DEFAULT_KEEP)
+      .then((name) => {
+        // Not all downloaded yet: the snapshot would miss some files; tried again at the next read.
+        if (!name) throw new Error("pending");
+        for (const b of due) actions.purgeBoard(b.id);
+      })
+      .catch((e) => {
+        console.warn("purge", e);
+        for (const b of due) purged.current.delete(b.id);
+      });
+  }, [data.boards, incomplete, actions, settler, settleTick, appSettings.snapshotKeep]);
   // Columns with a delay archive the cards that stayed in them that long; see autoArchive.ts.
   // Checked on every read of the folder, and every hour for an app left open.
   const [hourTick, setHourTick] = useState(0);
@@ -311,9 +324,16 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
   const snapshotKeep = appSettings.snapshotKeep;
+  // A failure is shown in the sidebar, not only in the console: no snapshot at all would go unseen (TOD-220).
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
   useEffect(() => {
     if (incomplete || error) return;
-    dailySnapshot(snapshotKeep ?? DEFAULT_KEEP).catch((e) => console.warn("snapshot", e));
+    dailySnapshot(snapshotKeep ?? DEFAULT_KEEP)
+      .then(() => setSnapshotError(null))
+      .catch((e) => {
+        console.warn("snapshot", e);
+        setSnapshotError((e instanceof Error ? e.message : String(e)).replace(/[.\s]+$/, ""));
+      });
   }, [incomplete, error, hourTick, snapshotKeep]);
   const [routineNotice, setRoutineNotice] = useState<RoutineNotice | null>(null);
   // A routine finished (in a « done » column) brings its next card, at once when finished here; see recurring.ts.
@@ -524,6 +544,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         dataDir={dataDir}
         others={others}
         issues={data.issues}
+        snapshotError={snapshotError}
         version={updater.version}
         update={updater.state}
         onInstallUpdate={updater.install}

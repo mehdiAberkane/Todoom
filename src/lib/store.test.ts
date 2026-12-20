@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, settingsWritable, type PendingOp, waits } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, settingsWritable, type PendingOp, waits } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -269,6 +269,17 @@ describe("a move to another board (TOD-156)", () => {
     expect(waits(remove, new Map<string, PendingOp>([["boards/b/cards/c.json", { kind: "write", content: "{}" }]]))).toBe(true);
     expect(waits(remove, new Map())).toBe(false);
     expect(waits({ kind: "remove" }, new Map([["boards/b/cards/c.json", remove]]))).toBe(false);
+  });
+});
+
+describe("a file that isn't UTF-8 text (TOD-219)", () => {
+  it("is listed as ignored, and the load is complete", () => {
+    const data = afterLoad(parse([]), { files: files({}), pending: [], notUtf8: ["boards/b1/cards/c1.json"], revision: "r", unchanged: false }, new Map());
+    expect(data.issues).toEqual([{ path: "boards/b1/cards/c1.json", reason: { code: "not_utf8" } }]);
+  });
+
+  it("a file still pending is read again less and less often, up to once a minute", () => {
+    expect([1, 2, 3, 4, 5, 6, 50].map(pendingRetryDelay)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000]);
   });
 });
 

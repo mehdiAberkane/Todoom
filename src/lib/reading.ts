@@ -49,9 +49,10 @@ function facts(board: Board, card: Card): string {
 const line = (board: Board, card: Card) => `- ${[refOf(board, card), card.title.trim() || t("export.untitled")].filter(Boolean).join("  ")}`;
 const indent = (text: string) => text.split("\n").map((l) => (l.trim() ? `    ${l.trimEnd()}` : ""));
 /** Markdown marks that only mean something rendered: ** and __, `code`, [text](address) written as « text (address) ». */
+// Expressions that can't backtrack far: a description can be 100 000 « [ » (TOD-221).
 const plainText = (text: string) =>
   text
-    .replace(/\[([^\]]+)\]\((\S+?)\)/g, "$1 ($2)")
+    .replace(/\[([^[\]\n]+)\]\(([^\s()[\]]+)\)/g, "$1 ($2)")
     .replace(/(\*\*|__)(.+?)\1/g, "$2")
     .replace(/`([^`]+)`/g, "$1");
 

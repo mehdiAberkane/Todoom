@@ -7,8 +7,9 @@ import { toISODate } from "./utils";
 export async function takeSnapshot(kind: SnapshotKind, keep: number): Promise<string | null> {
   const { files, pending } = await backend.loadAll();
   if (pending.length) return null;
-  // The archive kept apart too (TOD-122): a restore writes it back. Unreadable, the copy goes without it.
-  const archive = await backend.readArchive().catch(() => []);
+  // The archive kept apart too (TOD-122): a restore writes it back. Refused (over the caps
+  // of a load, TOD-220), the snapshot fails and says why, rather than leaving it out unseen.
+  const archive = await backend.readArchive();
   files.push(...archive);
   const name = snapshotName(kind);
   await backend.saveSnapshot(name, JSON.stringify(snapshotOf(files, await backend.hostname())));

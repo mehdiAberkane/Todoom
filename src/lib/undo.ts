@@ -57,16 +57,22 @@ export function holds(e: UndoEntry, change: UndoEntry): boolean {
   return e.kind === "boardMove" && change.kind === "card" && change.after.boardId === e.after.boardId;
 }
 
+const stamp = (e: UndoEntry["before"] | UndoEntry["after"]) => e?.updatedAt;
+
 /**
  * An action written outside the user's own (a number given, an undo, a redo)
  * changed a thing: the latest group holding it now ends there, so that it can
- * still be undone, or redone.
+ * still be undone, or redone. Only when that write started from where the group
+ * ended: one made over an agent's or another computer's change (a PR merged, a
+ * routine) must not let undoing the group wipe that change (TOD-222). The group
+ * then stays as it was, and undoing it is refused as stale.
  */
 export function follow(groups: UndoGroup[], change: UndoEntry): void {
   if (!change.after) return;
   for (let i = groups.length - 1; i >= 0; i--) {
     if (!groups[i].entries.some((e) => holds(e, change))) continue;
-    groups[i].entries = groups[i].entries.map((e) => (holds(e, change) ? ({ ...e, after: change.after } as UndoEntry) : e));
+    const fromEnd = (e: UndoEntry) => !!change.before && stamp(e.after) === stamp(change.before);
+    groups[i].entries = groups[i].entries.map((e) => (holds(e, change) && fromEnd(e) ? ({ ...e, after: change.after } as UndoEntry) : e));
     return;
   }
 }
