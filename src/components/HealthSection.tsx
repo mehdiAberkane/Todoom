@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Data } from "../lib/loadFolder";
-import type { Card } from "../types";
+import type { Board, Card } from "../types";
+import { DONE_ARCHIVE_DAYS, heavyDoneColumns } from "../lib/autoArchive";
 import { backend } from "../lib/backend";
 import { cardProblem } from "../lib/validate";
 import { diagnose, differences, findingText, FOLLOWERS, withCopy, type Finding, type Follower } from "../lib/doctor";
@@ -16,7 +17,7 @@ interface Copy {
 }
 
 /** « Folder health » (TOD-162): what is wrong in the data folder, and the conflict copies to compare. */
-export function HealthSection({ data, onSave }: { data: Data; onSave: (card: Card) => void }) {
+export function HealthSection({ data, onSave, onSaveBoard }: { data: Data; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void }) {
   const [result, setResult] = useState<{ findings: Finding[]; copies: Copy[] } | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -53,10 +54,34 @@ export function HealthSection({ data, onSave }: { data: Data; onSave: (card: Car
     },
   };
 
+  // Boards that keep many finished cards and archive none (TOD-246): offered, never done on their own.
+  const heavy = heavyDoneColumns(data.boards, (id) => data.cards[id] ?? []);
+
   return (
     <section className="settings-section">
       <h2>{t("health.title")}</h2>
       <p className="muted">{t("health.intro")}</p>
+      {heavy.length > 0 && (
+        <div className="health-heavy">
+          <p>{t("health.heavyIntro", { days: DONE_ARCHIVE_DAYS })}</p>
+          <ul className="issues-list">
+            {heavy.map(({ board, column, count }) => (
+              <li key={`${board.id} ${column.id}`}>
+                <span>{t("health.heavy", { board: board.name, column: column.name, n: count })}</span>
+                <button
+                  className="btn-ghost small"
+                  onClick={() => {
+                    onSaveBoard({ ...board, columns: board.columns.map((c) => (c.id === column.id ? { ...c, archiveAfter: DONE_ARCHIVE_DAYS } : c)) });
+                    setMessage({ text: t("health.heavyDone", { board: board.name, days: DONE_ARCHIVE_DAYS }) });
+                  }}
+                >
+                  {t("health.heavyArchive", { days: DONE_ARCHIVE_DAYS })}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="settings-row">
         <button className="btn-ghost" onClick={check}>
           {t("health.check")}

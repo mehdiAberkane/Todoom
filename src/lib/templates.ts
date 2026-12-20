@@ -1,6 +1,7 @@
 // Templates: what a new board starts with, and the outline a new card can start from.
 
 import type { Board, Card, Column, CustomTemplate, Label, Priority } from "../types";
+import { DONE_ARCHIVE_DAYS } from "./autoArchive";
 import { t } from "./i18n";
 import { uid } from "./ids";
 import { prioritiesOf, priorityOf } from "./priority";
@@ -37,7 +38,7 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
         { name: t("tpl.todo") },
         { name: t("tpl.doing") },
         { name: t("tpl.review") },
-        { name: t("tpl.done"), collapsed: true },
+        { name: t("tpl.done"), collapsed: true, archiveAfter: DONE_ARCHIVE_DAYS },
         { name: t("tpl.backlog"), collapsed: true },
       ],
       labels: [
@@ -53,8 +54,8 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
     };
   }
   return {
-    // Done is folded, as in the development set-up: finished cards pile up there.
-    columns: [{ name: t("default.todo") }, { name: t("default.doing") }, { name: t("default.done"), collapsed: true }],
+    // Done is folded and archives its cards after a month, as in the development set-up: finished cards pile up there.
+    columns: [{ name: t("default.todo") }, { name: t("default.doing") }, { name: t("default.done"), collapsed: true, archiveAfter: DONE_ARCHIVE_DAYS }],
     labels: [
       { name: t("default.urgent"), color: LABEL_COLORS[0] },
       { name: t("default.bug"), color: LABEL_COLORS[1] },

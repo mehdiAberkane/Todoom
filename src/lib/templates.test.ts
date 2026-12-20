@@ -26,6 +26,9 @@ const source: Board = {
 describe("board templates", () => {
   it("sets up a development board: five columns, Done and Backlog collapsed, labels and a context", () => {
     const dev = boardSetup("dev", []);
+    // Only Done archives its cards, after a month (TOD-246); the simple set-up too.
+    expect(dev.columns.map((c) => c.archiveAfter ?? null)).toEqual([null, null, null, 30, null]);
+    expect(boardSetup("simple", []).columns.map((c) => c.archiveAfter ?? null)).toEqual([null, null, 30]);
     expect(dev.columns.map((c) => [c.name, !!c.collapsed])).toEqual([
       ["À faire", false],
       ["En cours", false],

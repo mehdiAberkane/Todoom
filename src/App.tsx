@@ -633,7 +633,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             layers={layers}
             boards={activeBoards}
             onRestored={reload}
-            health={<HealthSection data={data} onSave={actions.saveCard} />}
+            health={<HealthSection data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}

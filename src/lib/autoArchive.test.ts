@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card, HistoryEvent } from "../types";
-import { dueForArchive, enteredAt } from "./autoArchive";
+import { DONE_ARCHIVE_DAYS, dueForArchive, enteredAt, heavyDoneColumns } from "./autoArchive";
 
 const board = {
   id: "b",
@@ -61,5 +61,25 @@ describe("automatic archiving", () => {
   it("does nothing on a board without a delay", () => {
     const plain = { ...board, columns: board.columns.map(({ archiveAfter: _a, ...c }) => c) } as Board;
     expect(dueForArchive(plain, [card("old")], historyOf, now)).toEqual([]);
+  });
+});
+
+describe("boards that keep many finished cards (TOD-246)", () => {
+  const many = (boardId: string, columnId: string, n: number, extra: Partial<Card> = {}) =>
+    Array.from({ length: n }, (_, i) => card(`${boardId}-${columnId}-${i}`, { boardId, columnId, ...extra }));
+  const keeps = { id: "k", name: "Kanade", columns: [{ id: "todo", name: "À faire" }, { id: "end", name: "Fini", role: "done" }], labels: [] } as unknown as Board;
+  const archives = board; // its « Terminé » archives after 7 days
+  const fewer = { id: "f", name: "Petit", columns: [{ id: "done", name: "Done" }], labels: [] } as unknown as Board;
+  const cards: Record<string, Card[]> = {
+    k: [...many("k", "end", 120), ...many("k", "end", 30, { archivedAt: "2026-11-01T08:00:00.000Z" }), ...many("k", "todo", 200)],
+    b: many("b", "done", 300),
+    f: many("f", "done", 99),
+  };
+
+  it("offers the done columns that keep at least 100 cards and archive none, counting only cards on the board", () => {
+    const heavy = heavyDoneColumns([fewer, archives, keeps], (id) => cards[id] ?? []);
+    expect(heavy.map((h) => [h.board.name, h.column.name, h.count])).toEqual([["Kanade", "Fini", 120]]);
+    expect(heavyDoneColumns([fewer], (id) => cards[id] ?? [], 50).map((h) => h.count)).toEqual([99]);
+    expect(DONE_ARCHIVE_DAYS).toBe(30);
   });
 });
