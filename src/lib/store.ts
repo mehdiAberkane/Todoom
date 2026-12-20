@@ -38,8 +38,9 @@ const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SET
 const SETTINGS_PATH = "settings.json";
 
 /** Whether settings.json may be written: not while it is left out (⚠) or not downloaded yet (TOD-217). */
-export const settingsWritable = (issues: { path: string }[], pending: string[]) =>
-  !issues.some((i) => i.path === SETTINGS_PATH) && !pending.includes(SETTINGS_PATH);
+export const settingsWritable = (issues: { path: string }[], pending: string[]) => fileWritable(SETTINGS_PATH, issues, pending);
+/** A file the app couldn't read (⚠) or hasn't yet (downloading) is never written without a base (TOD-226). */
+export const fileWritable = (path: string, issues: { path: string }[], pending: string[]) => !issues.some((i) => i.path === path) && !pending.includes(path);
 // Safety net only: the folder watcher reports other machines' changes as they happen.
 const POLL_MS = 120_000;
 const HEARTBEAT_MS = 60_000;
@@ -260,7 +261,12 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         try {
           writing.current = op;
           // Merged with what the disk had: read again to show it.
-          if (op.kind === "write") reloadAsked.current = (await writeOver(backend, path, op.content, op.base, path === SETTINGS_PATH ? mergeSettings : undefined)) || reloadAsked.current;
+          if (op.kind === "write") reloadAsked.current =
+              (await writeOver(backend, path, op.content, op.base, path === SETTINGS_PATH ? mergeSettings : undefined, (fields) => {
+                const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
+                const name = typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path;
+                setRefused({ reason: { code: "decided", field: `${name}\u0000${[...new Set(fields.map((f) => f.replace(/\[.*$/, "")))].join(", ")}` } });
+              })) || reloadAsked.current;
           else if (op.kind === "remove") await backend.remove(path);
           else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
           // A newer change of the same path queued meanwhile stays for the next round.
@@ -609,6 +615,11 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
      */
     const saveBoardInfo = (boardId: string, section: InfoSection, fields: Record<string, unknown>): boolean => {
       if (!hostRef.current) return false;
+      // No sheet read for this board while info.json is there unread: writing would wipe it.
+      if (!dataRef.current.info[boardId] && !fileWritable(infoPath(boardId), dataRef.current.issues, pendingRef.current)) {
+        setRefused({ reason: { code: "info_unread" } });
+        return false;
+      }
       const before = dataRef.current.info[boardId] ?? emptyInfo(boardId);
       const next: BoardInfo = {
         ...writeSection(before, section, fields, { host: hostRef.current }, now()),

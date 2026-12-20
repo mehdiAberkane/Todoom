@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, settingsWritable, type PendingOp, waits } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, fileWritable, settingsWritable, type PendingOp, waits } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -291,5 +291,13 @@ describe("the shared settings (TOD-217)", () => {
     expect(settingsWritable(loaded.issues, [])).toBe(false);
     expect(settingsWritable([], ["settings.json"])).toBe(false);
     expect(settingsWritable([{ path: "settings (1).json" }], ["boards/b1/board.json"])).toBe(true);
+  });
+});
+
+describe("a project sheet the app couldn't read (TOD-226)", () => {
+  it("is never written without a base while info.json is left out or downloading", () => {
+    expect(fileWritable("boards/b1/info.json", [{ path: "boards/b1/info.json" }], [])).toBe(false);
+    expect(fileWritable("boards/b1/info.json", [], ["boards/b1/info.json"])).toBe(false);
+    expect(fileWritable("boards/b1/info.json", [{ path: "boards/b2/info.json" }], ["boards/b1/board.json"])).toBe(true);
   });
 });

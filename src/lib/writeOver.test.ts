@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeList, mergeSettings, threeWay, writeOver } from "./writeOver";
+import { mergeFile, mergeList, mergeSettings, threeWay, writeOver } from "./writeOver";
 
 const disk = (file: object) => {
   let content = JSON.stringify(file);
@@ -67,5 +67,54 @@ describe("settings.json written from two computers (TOD-217)", () => {
   it("keeps a setting changed elsewhere and writes ours", () => {
     const base = { updatedAt: at(1), language: "fr", theme: "dark" };
     expect(mergeSettings(base, { ...base, theme: "light" }, { ...base, language: "en" })).toMatchObject({ language: "en", theme: "light" });
+  });
+});
+
+describe("lists of a board, a card and a project sheet (TOD-226)", () => {
+  const label = (id: string, name: string) => ({ id, name, color: "blue" });
+  const column = (id: string, name: string, collapsed = false) => ({ id, name, collapsed });
+  const board = { id: "b", labels: [label("l1", "Bug"), label("l2", "UI")], columns: [column("todo", "À faire"), column("done", "Fait")], updatedAt: "1" };
+
+  it("keeps a label added on disk and one renamed in the app", async () => {
+    const backend = disk({ ...board, labels: [...board.labels, label("l3", "Agent")], updatedAt: "2" });
+    const ours = { ...board, labels: [label("l1", "Anomalie"), label("l2", "UI")] };
+    const decided: string[][] = [];
+    expect(await writeOver(backend, "p", JSON.stringify(ours), JSON.stringify(board), undefined, (f) => decided.push(f))).toBe(true);
+    expect(backend.read().labels.map((l: { name: string }) => l.name)).toEqual(["Anomalie", "UI", "Agent"]);
+    expect(decided).toEqual([]);
+  });
+
+  it("keeps a column made on disk when one is folded in the app", () => {
+    const theirs = { ...board, columns: [...board.columns, column("review", "A verifier")] };
+    const ours = { ...board, columns: [column("todo", "À faire"), column("done", "Fait", true)] };
+    expect(mergeFile(board, ours, theirs).columns).toEqual([column("todo", "À faire"), column("done", "Fait", true), column("review", "A verifier")]);
+  });
+
+  it("keeps a checklist line, a label and a link added on disk while the app ticks another line", () => {
+    const card = { id: "c", labels: ["l1"], checklist: [{ id: "i1", text: "Écrire", done: false }], links: [{ type: "blocks", cardId: "x" }], updatedAt: "1" };
+    const theirs = { ...card, labels: ["l1", "l3"], checklist: [...card.checklist, { id: "i2", text: "Tester", done: false }], links: [...card.links, { type: "relatesTo", cardId: "y" }] };
+    const ours = { ...card, labels: [], checklist: [{ id: "i1", text: "Écrire", done: true }], links: [] };
+    expect(mergeFile(card, ours, theirs)).toMatchObject({
+      labels: ["l3"],
+      checklist: [
+        { id: "i1", done: true },
+        { id: "i2", text: "Tester" },
+      ],
+      links: [{ type: "relatesTo", cardId: "y" }],
+    });
+  });
+
+  it("writes the project sheet section by section", () => {
+    const sheet = { boardId: "b", sections: { tech: { languages: ["TS"] } }, updatedAt: "1" };
+    const theirs = { ...sheet, sections: { ...sheet.sections, ci: { provider: "GitHub Actions" } } };
+    const ours = { ...sheet, sections: { tech: { languages: ["TS", "Rust"] } } };
+    expect(mergeFile(sheet, ours, theirs).sections).toEqual({ tech: { languages: ["TS", "Rust"] }, ci: { provider: "GitHub Actions" } });
+  });
+
+  it("says which fields were changed both here and on disk: ours is kept", () => {
+    const decided: string[] = [];
+    const out = mergeFile({ ...board, name: "A" }, { ...board, name: "B", labels: [label("l1", "Ici"), label("l2", "UI")], updatedAt: "3" }, { ...board, name: "C", labels: [label("l1", "Là"), label("l2", "UI")], updatedAt: "2" }, decided);
+    expect(out).toMatchObject({ name: "B", labels: [label("l1", "Ici"), label("l2", "UI")] });
+    expect(decided).toEqual(["name", "labels[l1]"]);
   });
 });
