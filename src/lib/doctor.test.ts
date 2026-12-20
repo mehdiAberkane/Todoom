@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { diagnose, differences, findingText, withCopy } from "./doctor";
+import { setLang } from "./i18n";
 
 const now = Date.parse("2026-01-10T00:00:00.000Z");
 const board = { id: "b", name: "Todoom", key: "TOD", columns: [{ id: "todo", name: "À faire" }, { id: "agent", name: "Agent" }], labels: [] } as unknown as Board;
@@ -29,6 +30,7 @@ describe("folder health (TOD-162)", () => {
     const other = { ...board, id: "o", name: "Outil", key: "tod", createdAt: "2026-02-01T00:00:00.000Z" } as Board;
     const first = { ...board, createdAt: "2026-01-01T00:00:00.000Z" } as Board;
     const [f] = diagnose({ boards: [other, first], cards: {}, issues: [], conflicts: [] }, { followers: [], coldIds: new Set(), now });
+    setLang("fr"); // the text, whatever the language of the computer running the tests
     expect(f).toEqual({ kind: "duplicateKey", key: "TOD", boards: ["b", "o"] });
     expect(findingText(f, { card: (id) => id, board: (id) => (id === "b" ? "Todoom" : "Outil") })).toBe(
       "La clé TOD est celle de plusieurs tableaux : « Todoom » la garde, l'application donne une autre clé à Outil",
