@@ -91,12 +91,23 @@ version sur chaque poste. Les mises à jour automatiques reprennent ensuite.
 
 ## Protections GitHub conseillées
 
-En place : l'environnement `release`, limité aux tags `v*` (ci-dessus).
+En place :
+
+- l'environnement `release`, limité aux tags `v*` (ci-dessus) ;
+- le job `guard` de `release.yml` (TOD-239), avant tout autre et sans secret : le
+  commit du tag doit être sur `main`, et le tag doit valoir `v` + la version écrite
+  dans les fichiers (`scripts/versions.mjs`, `compose.yaml` compris). Un tag posé par
+  erreur sur une branche de ticket, ou sur des fichiers d'une autre version, ne
+  construit rien. Il ne protège pas d'un `release.yml` modifié dans le commit tagué :
+  c'est le rôle des deux réglages ci-dessous.
 
 Pas encore en place (choix de l'utilisateur, à ajouter s'il le décide) :
 
 - **Règles d'étiquettes** (Settings → Rules → Rulesets) sur `refs/tags/v*` : seules
   les créations par toi, pas de suppression ni de déplacement d'un tag publié.
+- **Relecteur obligatoire** sur l'environnement `release` (Settings → Environments →
+  release → Required reviewers) : chaque publication attend ton accord sur GitHub avant
+  d'avoir la clé. Plus sûr, mais `npm run release` ne finit plus seul.
 - **Règles de branche** sur `main` : pas de suppression ni de réécriture de l'historique
   (`force push`).
 - Les actions du flux de publication sont épinglées par empreinte de commit ;
