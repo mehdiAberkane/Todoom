@@ -31,7 +31,7 @@ export type Block =
 
 // Earliest match wins; groups: 1 code, 2-3 link, 4 bare address, 5-6 bold, 7-8 italic, 9 file path.
 const INLINE =
-  /(`[^`\n]+`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)|([A-Za-z]:\\[^\s"'<>|*?]+|(?<![\w./-])(?:\.{1,2}\/|~\/)?[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z0-9]{1,8}\b)/g;
+  /(`[^`\n]+`)|\[([^[\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)|([A-Za-z]:\\[^\s"'<>|*?]+|(?<![\w./-])(?:\.{1,2}\/|~\/)?[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z0-9]{1,8}\b)/g;
 
 /** A longer line is shown as it is: looking for formatting in it could freeze the window. */
 const MAX_FORMATTED_LINE = 8_000;
@@ -82,6 +82,26 @@ export function parseInline(text: string): Inline[] {
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const TASK = /^\[([ xX])\]\s+/;
 
+// The block marks are found by code or by expressions that can't backtrack: a line
+// can be 100 000 characters, and « # a      …      b » took seconds (TOD-221).
+
+/** ```lang or ~~~lang alone on its line: the mark and the language. */
+function fenceOf(line: string): { mark: string; lang: string } | null {
+  const s = line.trim();
+  const mark = s.slice(0, 3);
+  if (mark !== "```" && mark !== "~~~") return null;
+  const lang = s.slice(3).trim();
+  return /^[\w+-]*$/.test(lang) ? { mark, lang } : null;
+}
+
+/** A heading's text without its closing #s (« ## Title ## »), kept in « C# ». */
+function headingText(rest: string): string {
+  const s = rest.trimEnd();
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "#") end--;
+  return end === 0 || /\s/.test(s[end - 1]) ? s.slice(0, end).trimEnd() : s;
+}
+
 export function parseMarkdown(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -92,18 +112,18 @@ export function parseMarkdown(source: string): Block[] {
       i++;
       continue;
     }
-    const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)\s*$/);
+    const fence = fenceOf(line);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      while (i < lines.length && !lines[i].trim().startsWith(fence.mark)) body.push(lines[i++]);
       i++; // the closing fence (or the end of the text)
-      blocks.push({ t: "code", lang: fence[2], v: body.join("\n") });
+      blocks.push({ t: "code", lang: fence.lang, v: body.join("\n") });
       continue;
     }
-    const heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const heading = line.match(/^(#{1,6})[ \t]+(.*)$/);
     if (heading) {
-      blocks.push({ t: "h", level: heading[1].length, c: parseInline(heading[2]) });
+      blocks.push({ t: "h", level: heading[1].length, c: parseInline(headingText(heading[2])) });
       i++;
       continue;
     }
@@ -137,8 +157,10 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ t: "list", ordered, items });
       continue;
     }
-    const para: Inline[][] = [];
-    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && !/^(#{1,6}\s|\s*>|\s*(```|~~~))/.test(lines[i])) {
+    // The first line always goes in: a line that only looks like the start of another
+    // block (« ```` », « ``` text ») looped forever, until the window ran out of memory.
+    const para: Inline[][] = [parseInline(lines[i++])];
+    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && !/^(#{1,6}[ \t]|\s*>)/.test(lines[i]) && !fenceOf(lines[i])) {
       para.push(parseInline(lines[i++]));
     }
     blocks.push({ t: "p", lines: para });
