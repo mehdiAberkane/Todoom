@@ -16,7 +16,7 @@ const KEEP_OTHERS = 5;
 /** No snapshot younger than this is ever pruned, whatever the settings say (TOD-150). */
 export const KEEP_DAYS = 7;
 
-export type SnapshotKind = "daily" | "manual" | "before-restore";
+export type SnapshotKind = "daily" | "manual" | "before-restore" | "before-purge";
 
 export interface SnapshotInfo {
   name: string;
@@ -64,7 +64,7 @@ export function snapshotName(kind: SnapshotKind, at = new Date()): string {
 
 /** What a name says: its kind, and its date (with the time for the others), to show. */
 export function parseName(name: string): { kind: SnapshotKind; day: string; time: string | null } {
-  const m = name.match(/^(\d{4}-\d{2}-\d{2})(?:_(\d{2})-(\d{2})-(\d{2})_(manual|before-restore))?$/);
+  const m = name.match(/^(\d{4}-\d{2}-\d{2})(?:_(\d{2})-(\d{2})-(\d{2})_(manual|before-restore|before-purge))?$/);
   if (!m) return { kind: "manual", day: name, time: null };
   return { kind: (m[5] as SnapshotKind | undefined) ?? "daily", day: m[1], time: m[2] ? `${m[2]}:${m[3]}` : null };
 }

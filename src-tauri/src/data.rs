@@ -825,6 +825,41 @@ pub(crate) fn prepare_remove(root: &Path, rel: &str) -> Result<PathBuf, String> 
     resolve(root, rel)
 }
 
+/// Copies a board's folder into `kept`/<board> <seconds since 1970>, links neither followed
+/// nor copied. Nothing to copy (already gone): nothing done.
+pub(crate) fn keep_copy(folder: &Path, kept: &Path, board: &str) -> Result<(), String> {
+    if !fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir()) {
+        return Ok(());
+    }
+    let secs = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    copy_tree(folder, &kept.join(format!("{board} {secs}"))).map_err(|e| {
+        tr(
+            format!("Copie locale du tableau impossible, il n'est pas supprimé : {e}"),
+            format!("The board couldn't be copied on this computer, so it isn't deleted: {e}"),
+        )
+    })
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 /// Removes a file or a folder, never through a link: a link's target is left alone.
 pub(crate) fn remove_target(target: &Path) -> Result<(), String> {
     match fs::symlink_metadata(target) {
@@ -913,6 +948,16 @@ pub(crate) async fn remove_path(app: AppHandle, path: String) -> Result<(), Stri
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
         let target = prepare_remove(&root, &path)?;
+        // A whole board deleted for good (the trash's purge): its folder is kept on this
+        // computer first, attachments included, out of Drive (TOD-218).
+        if let ["boards", board] = path.split('/').collect::<Vec<_>>().as_slice() {
+            let kept = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|e| e.to_string())?
+                .join("purged");
+            keep_copy(&target, &kept, board)?;
+        }
         remember(&state, &root, &target, true);
         remove_data(&state.files, &target)
     })
@@ -1632,6 +1677,37 @@ mod tests {
         remove("boards/b1").unwrap();
         assert!(!root.join("boards/b1").exists());
 
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_board_deleted_for_good_is_copied_first_attachments_included() {
+        let root = std::env::temp_dir().join(format!("todoom-purge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let board = root.join("data/boards/b1");
+        fs::create_dir_all(board.join("cards")).unwrap();
+        fs::create_dir_all(board.join("attachments/c1")).unwrap();
+        fs::write(board.join("board.json"), r#"{"id":"b1"}"#).unwrap();
+        fs::write(board.join("cards/c1.json"), r#"{"id":"c1"}"#).unwrap();
+        fs::write(board.join("attachments/c1/a1-photo.png"), [0u8, 1, 2]).unwrap();
+        let kept = root.join("purged");
+        keep_copy(&board, &kept, "b1").unwrap();
+        let copies: Vec<_> = fs::read_dir(&kept).unwrap().flatten().collect();
+        assert_eq!(copies.len(), 1);
+        let copy = copies[0].path();
+        assert!(
+            copy.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("b1 ")
+        );
+        assert_eq!(
+            fs::read(copy.join("attachments/c1/a1-photo.png")).unwrap(),
+            [0, 1, 2]
+        );
+        assert!(copy.join("cards/c1.json").exists());
+        // Nothing there: nothing to keep.
+        keep_copy(&root.join("data/boards/gone"), &kept, "gone").unwrap();
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -1349,7 +1349,7 @@ export class Store {
     const board = this.board(wanted, true);
     if (!board.archivedAt) throw new TodoomError(`Le tableau « ${board.name} » n'est pas dans la corbeille : mets-le d'abord à la corbeille (todoom board trash / trash_board).`);
     refuseTooSoon(board.archivedAt, guard, `Le tableau « ${board.name} » est à la corbeille`);
-    if (guard.snapshotFirst) this.writeSnapshot("manual");
+    if (guard.snapshotFirst) this.writeSnapshot("before-purge");
     const dir = this.boardDir(board.id);
     refuseLinks(this.dir, dir);
     const cards = this.cards(board).length;

@@ -118,7 +118,7 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
       const call = await connect({ immediateDelete: true });
       await call("trash_board", { board: "Todoom" });
       expect((await call("purge_board", { board: "Todoom" })).error).toBe(false);
-      expect(readdirSync(join(base, "snapshots")).filter((f) => f.endsWith("_manual.json"))).toHaveLength(1);
+      expect(readdirSync(join(base, "snapshots")).filter((f) => f.endsWith("_before-purge.json"))).toHaveLength(1);
     } finally {
       delete process.env.TODOOM_SNAPSHOT_DIR;
     }
