@@ -1,6 +1,7 @@
 """Tests for what the agent hands to Claude. Run: python -m unittest discover -s agent"""
 
 import json
+import tempfile
 import os
 import time
 import unittest
@@ -11,6 +12,8 @@ import todoom_agent as agent
 
 # Never the real config.json of this computer, which names a real board.
 agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
+# Never the agent's own file (TOD-235): each test that runs tickets gets its own below.
+agent.SETUP_SEEN_PATH = Path(tempfile.mkdtemp()) / "git-setup-seen.json"
 
 
 class ClaudeEnvTest(unittest.TestCase):
@@ -235,7 +238,8 @@ class TicketRepo(unittest.TestCase):
         env = {**os.environ, **me, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(agent, "BOARD_DIR", self.board),
                       mock.patch.object(agent, "REPO", self.repo), mock.patch.object(agent, "ENV_KEEP", list(me) + ["GIT_CONFIG_GLOBAL"]),
-                      mock.patch.object(agent, "GIT_OPTIONS", []), mock.patch.object(agent, "SETUP", None)):
+                      mock.patch.object(agent, "GIT_OPTIONS", []), mock.patch.object(agent, "SETUP", None),
+                      mock.patch.object(agent, "SETUP_SEEN_PATH", self.tmp / "git-setup-seen.json")):
             patch.start()
             self.addCleanup(patch.stop)
         self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.tmp)
@@ -319,6 +323,8 @@ if not (repo / 'sub').exists():
         own.parent.mkdir(exist_ok=True)
         own.write_text(hook)
         own.chmod(0o755)
+        # Changed by the user between two tickets: they tell the agent so (TOD-235).
+        agent.SETUP_SEEN_PATH.unlink()
         agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
         self.run_ticket("")
         self.assertTrue(self.ran.exists())
