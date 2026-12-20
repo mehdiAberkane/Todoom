@@ -16,7 +16,7 @@ import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./t
 import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
 import { SETTLE_MS } from "./settling";
-import { appendOver, mergeSettings, writeOver } from "./writeOver";
+import { SETTINGS_PATH, WriteQueue, droppedWithMove, relocatePath, waits, type PendingOp, type WriteFailure } from "./writeQueue";
 import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
@@ -27,7 +27,8 @@ import { DEFAULT_SETTINGS, kindOf, parse, sortBoards, type CardConflict, type Da
 import { emptyInfo, infoPath, writeSection, type BoardInfo, type InfoSection } from "./boardInfo";
 
 export { DEFAULT_SETTINGS, parse };
-export type { CardConflict, Data, FileIssue };
+export type { CardConflict, Data, FileIssue, PendingOp, WriteFailure };
+export { droppedWithMove, waits };
 
 /** How many actions can be undone, one after the other. */
 const UNDO_DEPTH = 30;
@@ -35,7 +36,6 @@ const UNDO_DEPTH = 30;
 export type SyncStatus = "loading" | "synced" | "saving" | "error";
 
 const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {}, info: {}, conflicts: [] };
-const SETTINGS_PATH = "settings.json";
 
 /** Whether settings.json may be written: not while it is left out (⚠) or not downloaded yet (TOD-217). */
 export const settingsWritable = (issues: { path: string }[], pending: string[]) => fileWritable(SETTINGS_PATH, issues, pending);
@@ -84,29 +84,6 @@ export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string,
   };
 }
 
-/** A change not yet confirmed on disk: the latest content wanted for a path, or its removal. */
-/** Whether a removal still waits for files that must be written first (TOD-156). */
-export const waits = (op: PendingOp, queue: ReadonlyMap<string, PendingOp>) => op.kind === "remove" && !!op.after?.some((p) => queue.has(p));
-
-export type PendingOp =
-  /** `base`: the file this change was made from (see writeOver.ts). */
-  | { kind: "write"; content: string; base?: string; append?: boolean }
-  /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
-  | { kind: "remove"; after?: string[] }
-  /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
-  | { kind: "move"; boardId: string; cardId: string; back: boolean }
-  /** A card and what follows it moved to another board, its files as they are on disk (TOD-223). */
-  | { kind: "relocate"; from: string; to: string; cardId: string; content: string; expected: string; title: string; boardName: string };
-
-/** The queue's key of a card's move to another board: never a file's path either (TOD-223). */
-const relocatePath = (from: string, cardId: string, to: string) => `${archiveDir(from, cardId)}/to-${to}`;
-
-/** The history additions queued for a card on board `to`: moot when its move there is given up (TOD-223). */
-export function droppedWithMove(queue: ReadonlyMap<string, PendingOp>, to: string, cardId: string): string[] {
-  const prefix = `boards/${to}/history/${cardId}/`;
-  return [...queue].filter(([p, o]) => p.startsWith(prefix) && o.kind === "write" && o.append).map(([p]) => p);
-}
-
 /** A card on two boards newer than this may be a move still under way elsewhere: left alone. */
 const HALF_MOVE_MS = 60_000;
 
@@ -143,13 +120,6 @@ export function halfMoves(issues: readonly FileIssue[], files: readonly FileEntr
 const movePath = (boardId: string, cardId: string, back: boolean) => `${archiveDir(boardId, cardId)}/${back ? "back" : "away"}`;
 
 /** A queued change whose last attempt failed. */
-export interface WriteFailure {
-  path: string;
-  error: string;
-}
-
-const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
-/** A load taking longer than this is said to be slow. */
 const SLOW_LOAD_MS = 8_000;
 /** While files are pending, the folder is loaded again after this, then twice as long each time, up to a minute (TOD-219). */
 const PENDING_RETRY_MS = 3_000;
@@ -222,20 +192,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const lastSaved = useRef(new Map<string, Card>());
   /** The moves cut short this app has finished, once each (TOD-223). */
   const finished = useRef(new Set<string>());
-  const enqueueRef = useRef<((path: string, op: PendingOp) => void) | null>(null);
-  // Changes waiting for the disk, by path; only the latest change of a path is kept.
-  const queue = useRef(new Map<string, PendingOp>());
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const [failures, setFailures] = useState<WriteFailure[]>([]);
   const [nextRetry, setNextRetry] = useState<number | null>(null);
-  const flushing = useRef(false);
-  const flushAgain = useRef(false);
-  /** The change being written now. */
-  const writing = useRef<PendingOp | null>(null);
-  /** A reload asked while writing: done once the queue is through. */
-  const reloadAsked = useRef(false);
-  const retryTimer = useRef<number | undefined>(undefined);
-  const attempt = useRef(0);
   // Undo (see undo.ts): the user's last actions; changes made in one go (a drag
   // rewriting several cards) are one action. Automatic changes aren't kept.
   const journal = useRef<UndoGroup[]>([]);
@@ -244,6 +203,21 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const redoable = useRef<UndoGroup[]>([]);
   /** A change not written, because the app would refuse to read it back (TOD-181); told to the user. */
   const [refused, setRefused] = useState<{ reason: IssueReason } | null>(null);
+  // The changes waiting for the disk (writeQueue.ts, TOD-240); one for the app's life, writing with the backend of the moment.
+  const reloadRef = useRef<() => Promise<boolean>>(async () => false);
+  const queueRef = useRef<WriteQueue | null>(null);
+  queueRef.current ??= new WriteQueue(backend, {
+    status: setStatus,
+    unsaved: setUnsaved,
+    failed: (failed, retryAt) => {
+      setFailures(failed);
+      setNextRetry(retryAt);
+    },
+    refused: (reason) => setRefused({ reason }),
+    reload: () => void reloadRef.current(),
+  });
+  const writes = queueRef.current;
+  writes.backend = backend;
   const capture = useRef<UndoGroup | null>(null);
   const tracking = useRef(true);
   const groupSeq = useRef(0);
@@ -254,29 +228,29 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
   const readFolder = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
-    if (flushing.current) {
-      reloadAsked.current = true;
+    if (writes.busy) {
+      writes.askReload();
       return false;
     }
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
     try {
       const loaded = await backend.loadAll(revision.current);
-      if (flushing.current) {
-        reloadAsked.current = true;
+      if (writes.busy) {
+        writes.askReload();
         return false;
       }
       const { pending } = loaded;
       const prev = dataRef.current;
-      const next = afterLoad(prev, loaded, queue.current);
+      const next = afterLoad(prev, loaded, writes.ops);
       const prevComplete = lastComplete.current;
       lastComplete.current = pending.length === 0;
       // A card saved here and no longer in the folder (moved, archived elsewhere) isn't « now » any more (TOD-224).
       if (!pending.length) {
         forgetGone(lastSaved.current, next);
-        for (const [path, op] of halfMoves(next.issues, loaded.files, queue.current)) {
+        for (const [path, op] of halfMoves(next.issues, loaded.files, writes.ops)) {
           if (finished.current.has(path)) continue;
           finished.current.add(path);
-          enqueueRef.current?.(path, op);
+          writes.enqueue(path, op);
         }
       }
       dataRef.current = next;
@@ -289,7 +263,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       }
       setPending(pending);
       setError(null);
-      setStatus(queue.current.size ? "error" : "synced");
+      setStatus(writes.ops.size ? "error" : "synced");
       // Loads again shortly while Drive downloads the rest.
       clearTimeout(pendingTimer.current);
       pendingRounds.current = pending.length ? pendingRounds.current + 1 : 0;
@@ -303,109 +277,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       clearTimeout(slowTimer);
       setSlow(false);
     }
-  }, [backend]);
+  }, [backend, writes]);
   // Asked by the folder's watcher, the window coming back, a timer, Drive: one read at a time, the last one asked wins.
   const reload = useMemo(() => oneAtATime(readFolder), [readFolder]);
-  const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
-  /** Set while the data folder is being changed, and once this one is left: nothing is written any more (TOD-180). */
-  const held = useRef(false);
-  /** Resolves once no write is in progress. */
-  const idle = useCallback(async () => {
-    while (flushing.current) await new Promise((r) => setTimeout(r, 20));
-  }, []);
-
-  /** Writes the queued changes in order; failed ones stay queued and are retried later. */
-  const flush = useCallback(async (): Promise<void> => {
-    if (held.current) return;
-    if (flushing.current) {
-      flushAgain.current = true;
-      return;
-    }
-    flushing.current = true;
-    clearTimeout(retryTimer.current);
-    setStatus("saving");
-    const failed: WriteFailure[] = [];
-    try {
-      for (const [path, op] of [...queue.current]) {
-        if (held.current) break;
-        if (waits(op, queue.current)) continue;
-        try {
-          writing.current = op;
-          // Merged with what the disk had: read again to show it.
-          // A history file is added to as it is on disk, never rewritten from memory (TOD-225).
-          if (op.kind === "write" && op.append) await appendOver(backend, path, op.content);
-          else if (op.kind === "write")
-            reloadAsked.current =
-              (await writeOver(backend, path, op.content, op.base, path === SETTINGS_PATH ? mergeSettings : undefined, (fields) => {
-                const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
-                const name = typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path;
-                setRefused({ reason: { code: "decided", field: `${name}\u0000${[...new Set(fields.map((f) => f.replace(/\[.*$/, "")))].join(", ")}` } });
-              }, () => {
-                const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
-                setRefused({ reason: { code: "gone", field: typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path } });
-              })) || reloadAsked.current;
-          else if (op.kind === "remove") await backend.remove(path);
-          else if (op.kind === "relocate") {
-            // Changed meanwhile (an agent, the other computer): it stays where it is, read again.
-            if ((await backend.moveCardToBoard(op.from, op.to, op.cardId, op.content, op.expected)) !== null) {
-              reloadAsked.current = true;
-              setRefused({ reason: { code: "move_changed", field: `${op.title}\u0000${op.boardName}` } });
-              // The move's history event isn't written on a board the card didn't reach.
-              for (const p of droppedWithMove(queue.current, op.to, op.cardId)) queue.current.delete(p);
-            }
-          } else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
-          // A newer change of the same path queued meanwhile stays for the next round.
-          if (queue.current.get(path) === op) queue.current.delete(path);
-        } catch (e) {
-          failed.push({ path, error: e instanceof Error ? e.message : String(e) });
-        }
-      }
-    } finally {
-      writing.current = null;
-      flushing.current = false;
-    }
-    setUnsaved([...queue.current.keys()]);
-    setFailures(failed);
-    if (held.current) return;
-    if (flushAgain.current) {
-      flushAgain.current = false;
-      return flush();
-    }
-    if (failed.length) {
-      const delay = RETRY_DELAYS_MS[Math.min(attempt.current++, RETRY_DELAYS_MS.length - 1)];
-      retryTimer.current = window.setTimeout(flush, delay);
-      setNextRetry(Date.now() + delay);
-      setStatus("error");
-    } else {
-      attempt.current = 0;
-      setNextRetry(null);
-      setStatus("synced");
-      if (reloadAsked.current) {
-        reloadAsked.current = false;
-        void reloadRef.current();
-      }
-    }
-  }, [backend]);
-
-  const enqueue = useCallback(
-    (path: string, op: PendingOp) => {
-      if (op.kind === "remove") {
-        // Writes inside a removed board are moot.
-        for (const p of [...queue.current.keys()]) if (p.startsWith(path + "/")) queue.current.delete(p);
-      }
-      const waiting = queue.current.get(path);
-      if (op.kind === "write" && waiting?.kind === "write") {
-        // Still to be written: the disk is where it was. Being written now: the disk will have it.
-        op = { ...op, base: waiting === writing.current ? waiting.content : waiting.base };
-      }
-      queue.current.set(path, op);
-      setUnsaved([...queue.current.keys()]);
-      void flush();
-    },
-    [flush],
-  );
+  const enqueue = useCallback((path: string, op: PendingOp) => writes.enqueue(path, op), [writes]);
+  /** Retries now, skipping the wait; resolves once the attempt is over. */
+  const retryNow = useCallback(() => writes.retryNow(), [writes]);
 
   // Files left by cards deleted before the app was last closed, once the folder is read in full.
   const swept = useRef(false);
@@ -415,39 +294,20 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     for (const { boardId, cardId } of takeDeleted(data.cards)) enqueue(attachmentsDir(boardId, cardId), { kind: "remove" });
   }, [status, pending, data.cards, enqueue]);
 
-  /** Retries now, skipping the wait; resolves once the attempt is over. */
-  enqueueRef.current = enqueue;
-
-  const retryNow = useCallback(async () => {
-    attempt.current = 0;
-    await flush();
-    await idle();
-  }, [flush, idle]);
-
   useEffect(() => {
-    held.current = false;
-    return () => {
-      held.current = true;
-      clearTimeout(retryTimer.current);
-    };
-  }, []);
+    writes.open();
+    return () => writes.dispose();
+  }, [writes]);
 
   /** This folder's queue, for the screen that changes the folder. */
   const waiting = useMemo<Waiting>(
     () => ({
-      count: () => queue.current.size,
-      retry: retryNow,
-      hold: () => {
-        held.current = true;
-        clearTimeout(retryTimer.current);
-        return idle();
-      },
-      release: () => {
-        held.current = false;
-        void flush();
-      },
+      count: () => writes.ops.size,
+      retry: () => writes.retryNow(),
+      hold: () => writes.hold(),
+      release: () => writes.release(),
     }),
-    [retryNow, idle, flush],
+    [writes],
   );
 
   useEffect(() => {
@@ -688,7 +548,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
     /** Moves a card's files to or from the archive, after the changes queued before (TOD-122). */
     const queueMove = (boardId: string, cardId: string, back: boolean) => {
-      queue.current.delete(movePath(boardId, cardId, !back));
+      writes.ops.delete(movePath(boardId, cardId, !back));
       enqueue(movePath(boardId, cardId, back), { kind: "move", boardId, cardId, back });
     };
 
@@ -783,7 +643,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
        */
       async settle(conflicts: CardConflict[]) {
         for (const c of conflicts) {
-          if (queue.current.has(c.main)) continue;
+          if (writes.ops.has(c.main)) continue;
           try {
             if (c.content !== null) await backend.write(c.main, c.content);
             for (const copy of c.copies) await backend.putAwayConflict(copy);
@@ -1118,7 +978,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** A card not written yet, for the editor to fill in before the first save. */
       draftCard: blankCard,
     };
-  }, [writeJson, removePath, enqueue, backend]);
+  }, [writeJson, removePath, enqueue, backend, writes.ops]);
 
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
