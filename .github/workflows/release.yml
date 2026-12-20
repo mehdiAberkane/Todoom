@@ -18,6 +18,9 @@
 # - only the two steps that sign, after the build, run code with the key, and
 #   receive it through the environment, never on a command line; only from
 #   the "release" environment, which only runs from v* tags can enter;
+# - a guard job, first and without any secret, stops the run unless the tagged
+#   commit is on main and the tag names the version written in the files
+#   (TOD-239): a tag pushed by mistake on a ticket's branch builds nothing;
 # - the checks of ci.yml (tests, Clippy, audits) must pass first;
 # - the SBOM is made by ci.yml, without the key; the release only attaches it
 #   (sbom job), with no third-party code next to its write token;
@@ -34,8 +37,33 @@ on:
 permissions: {}
 
 jobs:
+  # The tag must be on main and name the files' version (TOD-239), before anything
+  # else runs. Plain git and node (scripts/versions.mjs, no dependency): nothing is
+  # installed, and there is no secret here.
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main's history, to check the tagged commit is in it
+
+      - name: The tag is on main and names the files' version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::Le commit du tag $TAG n'est pas sur main : une version se publie depuis un commit fusionné dans main (npm run release)."
+            exit 1
+          }
+          node scripts/versions.mjs "$TAG"
+
   # Same checks as on every push: nothing is built or signed unless they pass.
   checks:
+    needs: guard
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
