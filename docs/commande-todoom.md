@@ -174,7 +174,13 @@ dossier contient le dossier personnel. Jamais un fichier caché, une clé (`id_*
 
 **Suppressions définitives** : par le serveur MCP, `purge_board` et `delete_card` n'acceptent qu'un tableau
 à la corbeille ou une carte archivée depuis 24 h au moins (`--allow-immediate-delete` au lancement pour s'en
-passer), et `purge_board` fait d'abord un instantané. La commande tapée à la main ne demande pas ce délai.
+passer), et `purge_board` fait d'abord un instantané.
+
+**La commande lancée par un agent** (TOD-231) a les mêmes garde-fous : sans terminal (un agent la lance par
+un outil), ou avec `TODOOM_AGENT` ou `--as`, `todoom delete` et `todoom board purge` attendent ces 24 h (la purge
+prend d'abord un instantané), et `todoom attach` ne prend qu'un fichier des dossiers `--attach-from` (sinon du
+dossier courant), avec les mêmes refus. Tapée à la main dans un terminal, elle ne les demande pas ; `--by-hand`
+les lève aussi pour un script de l'utilisateur. Un agent ne passe jamais `--by-hand`.
 
 **Un paramètre inconnu est refusé**, jamais ignoré : l'appel échoue sans rien écrire, et l'erreur nomme le
 paramètre, celui qui était sans doute voulu, et ceux que l'outil prend. Exemple : `labels` dans `update_card`
