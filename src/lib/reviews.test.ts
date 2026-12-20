@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { cardOfReview, ciOfChecks, ciOfPipeline, githubReviews, gitlabReviews, parseRepo, parseReviews, recentlyMerged, repoKey, reviewError, reviewLineState, shownRelease } from "./reviews";
+import { cardOfReview, ciOfChecks, ciOfPipeline, githubReviews, gitlabReviews, openSections, parseRepo, parseReviews, recentlyMerged, repoKey, reviewError, reviewLineState, shownRelease } from "./reviews";
 
 describe("the repository of a board", () => {
   it("is read from the address one copies, web or clone", () => {
@@ -67,6 +67,35 @@ describe("what the tools return", () => {
       { number: 6, title: "PR 6", url: "https://github.com/o/r/pull/6", draft: false, branch: "b6", author: "me", ci: "none", updatedAt: "2026-11-22T12:00:00Z" },
     ]);
     expect(sets.merged.map((r) => [r.number, r.mergedAt, r.ci])).toEqual([[4, "2026-11-22T11:00:00Z", "success"]]);
+  });
+
+  it("splits the open ones for the panel: people and agents, then robots, each by what they ask for first (TOD-207)", () => {
+    const ci = (conclusion: string | null) => ({
+      commits: { nodes: [{ commit: { statusCheckRollup: conclusion ? { contexts: { nodes: [{ __typename: "CheckRun", status: conclusion === "RUNNING" ? "IN_PROGRESS" : "COMPLETED", conclusion: conclusion === "RUNNING" ? null : conclusion }] } } : null } }] },
+    });
+    const robot = { author: { __typename: "Bot", login: "dependabot" } };
+    const open = [
+      pr(1, ci("SUCCESS")),
+      pr(2, { ...ci("FAILURE"), isDraft: true }),
+      pr(3, ci("RUNNING")),
+      pr(4, { ...ci("FAILURE"), updatedAt: "2026-11-21T12:00:00Z" }),
+      pr(5, ci("FAILURE")),
+      pr(6, ci(null)),
+      pr(7, { ...robot, ...ci("FAILURE") }),
+      pr(8, { ...robot, ...ci("SUCCESS") }),
+    ];
+    const { people, robots } = openSections(githubReviews(github(open, [])).open);
+    // Red first (latest change first), then running, then ready (green or no CI), the draft last.
+    expect(people.map((r) => r.number)).toEqual([5, 4, 3, 1, 6, 2]);
+    expect(robots.map((r) => r.number)).toEqual([7, 8]);
+  });
+
+  it("knows GitLab's robots by their name, GitLab not saying it in the answer (TOD-207)", () => {
+    const mr = (iid: number, username: string) => ({ iid, title: `MR ${iid}`, webUrl: `https://gitlab.com/g/p/-/merge_requests/${iid}`, draft: false, sourceBranch: `b${iid}`, updatedAt: "2026-11-22T12:00:00Z", author: { username }, headPipeline: { status: "SUCCESS" } });
+    const answer = JSON.stringify({ data: { project: { open: { nodes: [mr(1, "me"), mr(2, "project_12_bot_3f2a"), mr(3, "renovate-bot"), mr(4, "dependabot")] }, merged: { nodes: [] } } } });
+    const { people, robots } = openSections(gitlabReviews(answer).open);
+    expect(people.map((r) => r.number)).toEqual([1]);
+    expect(robots.map((r) => r.number)).toEqual([2, 3, 4]);
   });
 
   // The latest tag and the check suites of its commit, as GitHub answered for v0.16.1:

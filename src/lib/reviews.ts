@@ -324,6 +324,25 @@ export function parseReviews(forge: Forge, output: string, now = Date.now(), hos
   return { open: sets.open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), merged: recentlyMerged(sets.merged, now), closed: sets.closed, release: sets.release, main: sets.main };
 }
 
+/**
+ * Opened by a robot: GitHub says so (Dependabot, Renovate, GitHub Apps); GitLab doesn't
+ * in the query, so its bot users are known by their name (project_12_bot_…, renovate-bot).
+ */
+export const isBot = (review: Review) => review.bot === true || /bot\]?$|^(dependabot|renovate)|_bot_/i.test(review.author);
+
+/** What asks first in the panel (TOD-207): a red CI, then one running, then those ready (green, or no CI); drafts last. */
+const OPEN_RANK: Record<CiState, number> = { failure: 0, running: 1, success: 2, none: 2 };
+const openRank = (r: Review) => (r.draft ? 3 : OPEN_RANK[r.ci]);
+
+/**
+ * The open ones of the panel (TOD-207): those of people and agents, and those of robots,
+ * each by what they ask for first (see OPEN_RANK), then the latest change first.
+ */
+export function openSections(open: Review[]): { people: Review[]; robots: Review[] } {
+  const sorted = [...open].sort((a, b) => openRank(a) - openRank(b) || b.updatedAt.localeCompare(a.updatedAt));
+  return { people: sorted.filter((r) => !isBot(r)), robots: sorted.filter(isBot) };
+}
+
 /** A release worth showing: under way, or finished in the last 24 hours. */
 export const shownRelease = (release: Release | null | undefined, now = Date.now()): Release | null =>
   release && (release.state === "running" || now - Date.parse(release.updatedAt) <= MERGED_WINDOW_MS) ? release : null;
