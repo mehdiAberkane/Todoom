@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.32.2
 
 - **Petit écran : l'en-tête du tableau ne prend plus la moitié de la hauteur.** Sur un écran de 13 pouces, les étiquettes du filtre s'empilaient en une colonne étroite au milieu de la barre d'outils et repoussaient les colonnes vers le bas. Elles passent maintenant à la ligne sur toute la largeur.
 - **Les cartes terminées ne s'accumulent plus.** Un nouveau tableau archive seul les cartes restées 30 jours dans « Terminé » (réglage dans le menu de la colonne) : elles restent dans Archives et se restaurent. Pour les tableaux qui en gardent plus de 100, Paramètres › Santé du dossier propose de le faire, jamais d'office. Une carte archivée est aussi rangée à part après 14 jours au lieu de 30 : le dossier lu en continu reste plus petit.
