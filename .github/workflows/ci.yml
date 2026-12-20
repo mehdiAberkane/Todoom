@@ -247,6 +247,11 @@ jobs:
           docker compose exec -T todoom node /app/todoom.mjs snapshot
           grep -rq "Depuis la commande" "$RUNNER_TEMP/data/boards"
           curl -sf -u "$auth" -H 'Content-Type: application/json' -H 'X-Todoom: ci' --data '[]' "$url/api/listSnapshots" | grep -q manual
+          # The image carries the lists of its bundled packages, which the release adds to its SBOM (TOD-209).
+          docker compose cp todoom:/app/todoom.cdx.json "$RUNNER_TEMP/cli.cdx.json"
+          docker compose cp todoom:/app/dist/bundled-packages.cdx.json "$RUNNER_TEMP/web.cdx.json"
+          echo '{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}' > "$RUNNER_TEMP/image.cdx.json"
+          node scripts/mergeSbom.mjs "$RUNNER_TEMP/image.cdx.json" "$RUNNER_TEMP/cli.cdx.json" "$RUNNER_TEMP/web.cdx.json"
 
       - name: Container log
         if: failure()
