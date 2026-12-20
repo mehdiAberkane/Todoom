@@ -9,11 +9,15 @@ type Json = Record<string, unknown>;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The disk's version with the fields changed from `base` to `ours`. */
-export function threeWay(base: Json, ours: Json, theirs: Json): Json {
+/**
+ * The disk's version with the fields changed from `base` to `ours`. `decided` gets the
+ * fields changed both here and on disk, to different values: ours is kept (TOD-226).
+ */
+export function threeWay(base: Json, ours: Json, theirs: Json, decided?: string[]): Json {
   const out = { ...theirs };
   for (const key of new Set([...Object.keys(base), ...Object.keys(ours)])) {
     if (same(base[key], ours[key])) continue;
+    if (decided && !same(base[key], theirs[key]) && !same(ours[key], theirs[key])) decided.push(key);
     if (ours[key] === undefined) delete out[key];
     else out[key] = ours[key];
   }
@@ -28,10 +32,10 @@ type Item = Record<string, unknown>;
  * are applied onto the disk's list, so another computer's new item stays. The order is
  * ours when we changed it, the disk's otherwise; the disk's new items come last.
  */
-export function mergeList(base: unknown, ours: unknown, theirs: unknown, key: string): unknown {
+export function mergeList(base: unknown, ours: unknown, theirs: unknown, key: string | ((item: Item) => string), decided?: string[], field = ""): unknown {
   if (!Array.isArray(ours)) return ours;
   const list = (v: unknown): Item[] => (Array.isArray(v) ? v.filter((i): i is Item => typeof i === "object" && i !== null) : []);
-  const id = (i: Item) => String(i[key]);
+  const id = typeof key === "function" ? key : (i: Item) => String(i[key]);
   const [b, o, t] = [list(base), list(ours), list(theirs)];
   const inBase = new Map(b.map((i) => [id(i), i]));
   const inOurs = new Map(o.map((i) => [id(i), i]));
@@ -40,6 +44,8 @@ export function mergeList(base: unknown, ours: unknown, theirs: unknown, key: st
   const pick = (k: string) => {
     const mine = inOurs.get(k);
     const before = inBase.get(k);
+    const disk = inTheirs.get(k);
+    if (decided && mine && before && disk && !same(before, mine) && !same(before, disk) && !same(mine, disk)) decided.push(`${field}[${k}]`);
     if (mine && (!before || !same(before, mine))) return mine;
     return inTheirs.get(k) ?? mine;
   };
@@ -58,20 +64,81 @@ export function mergeList(base: unknown, ours: unknown, theirs: unknown, key: st
   return out;
 }
 
+/** A list of strings (a card's labels) merged as a set: what we added or removed, on the disk's list. */
+function mergeStrings(base: unknown[], ours: unknown[], theirs: unknown[]): unknown[] {
+  const added = ours.filter((v) => !base.includes(v));
+  const removed = base.filter((v) => !ours.includes(v));
+  const out = theirs.filter((v) => !removed.includes(v));
+  for (const v of added) if (!out.includes(v)) out.push(v);
+  return out;
+}
+
+const isItemList = (v: unknown, key: (i: Item) => string | undefined) => Array.isArray(v) && v.every((i) => typeof i === "object" && i !== null && typeof key(i as Item) === "string");
+const byId = (i: Item) => (typeof i.id === "string" ? i.id : undefined);
+/** A card's links: a type and a card, no id of their own. */
+const byLink = (i: Item) => (typeof i.type === "string" && typeof i.cardId === "string" ? `${i.type}:${i.cardId}` : undefined);
+const isPlain = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * A card, a board or a project sheet (TOD-226): by key, as threeWay, but a list of things
+ * with an id (labels, columns, priorities, checklist) or of links merged item by item, a
+ * list of strings (a card's labels) as a set, and the sheet's `sections` section by
+ * section: a label added on disk and one renamed here are both kept.
+ */
+export function mergeFile(base: Json, ours: Json, theirs: Json, decided?: string[]): Json {
+  const plain: string[] = [];
+  const out = threeWay(base, ours, theirs, plain);
+  /** A field merged deeper: what was decided is said inside it instead. */
+  const instead = (key: string, inner: string[]) => {
+    const at = plain.indexOf(key);
+    if (at >= 0) plain.splice(at, 1);
+    plain.push(...inner);
+  };
+  for (const key of Object.keys(ours)) {
+    const [b, o, t] = [base[key], ours[key], theirs[key]];
+    if (same(b, o)) continue;
+    if (key === "sections" && isPlain(o) && isPlain(t)) {
+      const inner: string[] = [];
+      out[key] = threeWay(isPlain(b) ? b : {}, o, t, inner);
+      instead(key, inner.map((s) => `${key}.${s}`));
+      continue;
+    }
+    const idOf = isItemList(o, byId) && isItemList(t ?? [], byId) ? byId : isItemList(o, byLink) && isItemList(t ?? [], byLink) ? byLink : null;
+    if (idOf) {
+      const inner: string[] = [];
+      out[key] = mergeList(b, o, t, (i) => idOf(i)!, inner, key);
+      instead(key, inner);
+      continue;
+    }
+    if (Array.isArray(o) && o.every((v) => typeof v === "string") && Array.isArray(t) && Array.isArray(b ?? [])) {
+      out[key] = mergeStrings((b as unknown[] | undefined) ?? [], o, t);
+      instead(key, []);
+    }
+  }
+  decided?.push(...plain.filter((k) => k !== "updatedAt"));
+  return out;
+}
+
 /** settings.json: by key, and its lists of named things item by item (TOD-217). */
-export function mergeSettings(base: Json, ours: Json, theirs: Json): Json {
-  const out = threeWay(base, ours, theirs);
+export function mergeSettings(base: Json, ours: Json, theirs: Json, decided?: string[]): Json {
+  const plain: string[] = [];
+  const out = threeWay(base, ours, theirs, plain);
   for (const [field, key] of [
     ["boardCategories", "id"],
     ["cardTemplates", "name"],
   ] as const) {
     if (same(base[field], ours[field]) || ours[field] === undefined) continue;
-    out[field] = mergeList(base[field], ours[field], theirs[field], key);
+    const inner: string[] = [];
+    out[field] = mergeList(base[field], ours[field], theirs[field], key, inner, field);
+    const at = plain.indexOf(field);
+    if (at >= 0) plain.splice(at, 1);
+    plain.push(...inner);
   }
+  decided?.push(...plain.filter((k) => k !== "updatedAt"));
   return out;
 }
 
-export type Merge = (base: Json, ours: Json, theirs: Json) => Json;
+export type Merge = (base: Json, ours: Json, theirs: Json, decided?: string[]) => Json;
 
 const stamp = (file: Json) => (typeof file.updatedAt === "string" ? file.updatedAt : "");
 
@@ -79,7 +146,15 @@ const stamp = (file: Json) => (typeof file.updatedAt === "string" ? file.updated
  * Writes `content`, made from `base` (the file as it was then). True when the
  * file had changed since and the two were merged: what is shown is then behind.
  */
-export async function writeOver(backend: Pick<Backend, "write">, path: string, content: string, base?: string, merge: Merge = threeWay): Promise<boolean> {
+export async function writeOver(
+  backend: Pick<Backend, "write">,
+  path: string,
+  content: string,
+  base?: string,
+  merge: Merge = mergeFile,
+  /** The fields changed both here and on disk: ours was kept (TOD-226). */
+  onDecided?: (fields: string[]) => void,
+): Promise<boolean> {
   if (base === undefined) {
     await backend.write(path, content);
     return false;
@@ -94,7 +169,9 @@ export async function writeOver(backend: Pick<Backend, "write">, path: string, c
     if (typeof current !== "string") return attempt > 0;
     const theirs = JSON.parse(current) as Json;
     const later = stamp(ours) > stamp(theirs) ? stamp(ours) : stamp(theirs);
-    next = JSON.stringify({ ...merge(from, ours, theirs), updatedAt: nextUpdatedAt(later) }, null, 2);
+    const decided: string[] = [];
+    next = JSON.stringify({ ...merge(from, ours, theirs, decided), updatedAt: nextUpdatedAt(later) }, null, 2);
+    if (decided.length) onDecided?.(decided);
     expected = stamp(theirs);
   }
   throw new Error(`${path} change sans cesse : écriture reportée.`);
