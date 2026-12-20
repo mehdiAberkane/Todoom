@@ -280,7 +280,7 @@ const INFO: Check[] = [
 
 /** Why a data file can't be used; the interface turns the code into a sentence. */
 export interface IssueReason {
-  code: "invalid_json" | "not_object" | "missing_id" | "bad_field" | "too_long" | "too_big" | "missing_board" | "unknown_column";
+  code: "invalid_json" | "not_object" | "missing_id" | "bad_field" | "too_long" | "too_big" | "missing_board" | "unknown_column" | "not_utf8";
   field?: string;
   /** too_long: the longest allowed (characters or items). */
   max?: number;

@@ -126,7 +126,7 @@ const lastRead = new Map<string, { content: string; value: unknown }>();
  * "board (1).json" carry the same id, so the most recently updated one wins.
  * Files that can't be used are listed in `issues` rather than dropped silently.
  */
-export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path: string; size: number }[] = []): Data {
+export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path: string; size: number }[] = [], notUtf8: string[] = []): Data {
   // Boards whose file Google Drive is still downloading: their cards wait silently.
   const boardPending = new Set(pending.filter((p) => /^boards\/[^/]+\/board\.json$/.test(p)).map((p) => p.split("/")[1]));
   const boards = new Map<string, Board>();
@@ -136,6 +136,8 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
   const issues: FileIssue[] = [];
   // Too big to be read (see MAX_DATA_FILE_BYTES): listed as ignored, never overwritten.
   for (const big of tooBig) issues.push({ path: big.path, reason: { code: "too_big", size: big.size } });
+  // Not UTF-8 text (saved as ANSI by a script): ignored, no longer pending for ever (TOD-219).
+  for (const path of notUtf8) issues.push({ path, reason: { code: "not_utf8" } });
   let settings = DEFAULT_SETTINGS;
   const comments = new Map<string, CardComment>();
   // Indexed by ids read from the files: no prototype, so an id such as
