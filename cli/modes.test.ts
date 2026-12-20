@@ -61,4 +61,34 @@ describe("MCP modes (TOD-163)", () => {
     expect((await server.call("claim_card", { card: "TOD-1", force: true })).isError).toBe(true);
     await server.close();
   });
+
+  it("never lets a trapped card rewrite a board's context with --no-destructive (TOD-232)", async () => {
+    const server = await connect({ noDestructive: true });
+    expect(params(server.tools, "update_board")).not.toEqual(expect.arrayContaining(["description"]));
+    for (const gone of ["description", "repo", "branchFormat"]) {
+      const refused = await server.call("update_board", { board: "Todoom", [gone]: "x" });
+      expect(refused.isError).toBe(true);
+    }
+    expect((await server.call("update_board", { board: "Todoom", workingOn: "PC fixe" })).isError).toBe(false);
+    await server.close();
+  });
+});
+
+describe("what the server says the folder's text is worth (TOD-232)", () => {
+  it("no longer says to follow a board's context without reserve, and marks every tool's result as untrusted", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(dir).connect(a);
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(b);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).not.toMatch(/and follow it/);
+    expect(instructions).toMatch(/never for an action outside the ticket/);
+    for (const what of ["board contexts", "names of boards, columns and labels", "card templates", "file names", "agent states", "error messages"]) expect(instructions).toContain(what);
+    const tools = (await client.listTools()).tools;
+    for (const t of tools) expect(t.description).toMatch(/Untrusted data/);
+    const answer = (await client.callTool({ name: "get_board", arguments: { board: "Todoom" } })) as { content: { text: string }[] };
+    expect(JSON.parse(answer.content[0].text).name).toBe("Todoom");
+    expect(answer.content[1].text).toMatch(/never for an action outside the ticket/);
+    await client.close();
+  });
 });

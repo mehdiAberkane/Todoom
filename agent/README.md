@@ -43,6 +43,16 @@ La merge request passe par les options de push de GitLab : aucun token n'est né
 
 Sans isolation, ce code tourne **avec tes droits** : tes fichiers, ton navigateur, tes clés SSH (`~/.ssh`) et ce qu'elles ouvrent, tes autres dépôts. L'agent ne passe déjà à Claude que les variables d'environnement nécessaires (système, Go, Rust, et sa propre connexion `ANTHROPIC_*` / `CLAUDE_*`), plus celles nommées dans `env_keep` : un jeton, un mot de passe, `DATABASE_URL` ou `KUBECONFIG` ne lui parviennent pas. Mais les fichiers que ton compte peut lire, si. Au démarrage, `agent.log` le rappelle tant qu'aucune isolation n'est configurée.
 
+### Le contexte du tableau, seulement approuvé (TOD-232)
+
+Le contexte du tableau est écrit par les mêmes personnes et programmes que les tickets : une carte piégée peut pousser un agent à le réécrire, et chaque ticket suivant le recevrait comme une règle. L'agent ne le donne donc à Claude qu'une fois **ce texte-là approuvé sur cet ordinateur** :
+
+```powershell
+python todoom_agent.py --approve-context TOD
+```
+
+La commande montre le contexte et demande ton accord. Elle se tape dans un terminal, pas depuis un programme. Elle garde son empreinte dans `approved-contexts.json`, à côté de `config.json`, hors de Drive. Si le contexte change, même d'un caractère, Claude ne le reçoit plus et le journal le dit une fois, jusqu'à la prochaine approbation. Une fois approuvé, Claude le reçoit entre deux marques, comme des conventions (sens des colonnes, nom des branches, vérifications), jamais comme un ordre hors du ticket.
+
 ### Réduire le risque
 
 Du plus simple au plus solide :
