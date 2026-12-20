@@ -16,7 +16,7 @@ import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./t
 import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
 import { SETTLE_MS } from "./settling";
-import { mergeSettings, writeOver } from "./writeOver";
+import { appendOver, mergeSettings, writeOver } from "./writeOver";
 import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
@@ -81,7 +81,7 @@ export const waits = (op: PendingOp, queue: ReadonlyMap<string, PendingOp>) => o
 
 export type PendingOp =
   /** `base`: the file this change was made from (see writeOver.ts). */
-  | { kind: "write"; content: string; base?: string }
+  | { kind: "write"; content: string; base?: string; append?: boolean }
   /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
   | { kind: "remove"; after?: string[] }
   /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
@@ -261,7 +261,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         try {
           writing.current = op;
           // Merged with what the disk had: read again to show it.
-          if (op.kind === "write") reloadAsked.current =
+          // A history file is added to as it is on disk, never rewritten from memory (TOD-225).
+          if (op.kind === "write" && op.append) await appendOver(backend, path, op.content);
+          else if (op.kind === "write")
+            reloadAsked.current =
               (await writeOver(backend, path, op.content, op.base, path === SETTINGS_PATH ? mergeSettings : undefined, (fields) => {
                 const written = JSON.parse(op.content) as { title?: unknown; name?: unknown };
                 const name = typeof written.title === "string" ? written.title : typeof written.name === "string" ? written.name : path;
@@ -417,7 +420,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         history: { ...dataRef.current.history, [next.id]: { ...dataRef.current.history[next.id], [writer]: all } },
       };
       setData((d) => ({ ...d, history: { ...d.history, [next.id]: { ...d.history[next.id], [writer]: all } } }));
-      writeJson(historyPath(next.boardId, next.id, writer), { cardId: next.id, writer, events: all });
+      // Added to the file as it is on disk: it may not be read yet (TOD-225).
+      enqueue(historyPath(next.boardId, next.id, writer), { kind: "write", content: JSON.stringify({ cardId: next.id, writer, events: all }, null, 2), append: true });
     };
 
     /** The card as it is now: saved here last, or read from the folder. */

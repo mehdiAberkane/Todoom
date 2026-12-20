@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergeFile, mergeList, mergeSettings, threeWay, writeOver } from "./writeOver";
+import type { HistoryEvent } from "../types";
+import { appendOver, mergeFile, mergeList, mergeSettings, threeWay, unionEvents, writeOver } from "./writeOver";
 
 const disk = (file: object) => {
   let content = JSON.stringify(file);
@@ -116,5 +117,53 @@ describe("lists of a board, a card and a project sheet (TOD-226)", () => {
     const out = mergeFile({ ...board, name: "A" }, { ...board, name: "B", labels: [label("l1", "Ici"), label("l2", "UI")], updatedAt: "3" }, { ...board, name: "C", labels: [label("l1", "Là"), label("l2", "UI")], updatedAt: "2" }, decided);
     expect(out).toMatchObject({ name: "B", labels: [label("l1", "Ici"), label("l2", "UI")] });
     expect(decided).toEqual(["name", "labels[l1]"]);
+  });
+});
+
+describe("this computer's history file of a card, not read yet (TOD-225)", () => {
+  const event = (i: number): HistoryEvent => ({ at: `2026-12-${String(1 + Math.floor(i / 100)).padStart(2, "0")}T00:00:${String(i % 60).padStart(2, "0")}.${String(i).padStart(3, "0")}Z`, by: { host: "PC" }, field: "column", from: "a", to: "b" });
+  const file = (events: object[]) => JSON.stringify({ cardId: "c1", writer: "PC", events });
+  /** A folder of one file, which may be missing; writes as the backends do with « expected ». */
+  const folder = (content: string | null) => {
+    const state = { content, writes: 0 };
+    return {
+      state,
+      write: async (_path: string, next: string, expected?: string) => {
+        if (state.content !== null && expected !== undefined && (JSON.parse(state.content).updatedAt ?? "") !== expected) return state.content;
+        state.content = next;
+        state.writes++;
+        return null;
+      },
+    };
+  };
+
+  it("keeps its 300 events: a move adds the 301st", async () => {
+    const old = Array.from({ length: 300 }, (_, i) => event(i));
+    const disk = folder(file(old));
+    const moved = { at: "2026-12-20T10:00:00.000Z", by: { host: "PC" }, field: "column", from: "todo", to: "doing" };
+    // The app had nothing of it in memory: it writes only the new event.
+    await appendOver(disk, "boards/b/history/c1/PC.json", file([moved]));
+    const events = JSON.parse(disk.state.content!).events;
+    expect(events).toHaveLength(301);
+    expect(events.at(-1)).toEqual(moved);
+    expect(disk.state.writes).toBe(1);
+  });
+
+  it("is written as it is when it doesn't exist yet, and never twice the same event", async () => {
+    const disk = folder(null);
+    await appendOver(disk, "p", file([event(1)]));
+    expect(JSON.parse(disk.state.content!).events).toEqual([event(1)]);
+    await appendOver(disk, "p", file([event(1), event(2)]));
+    expect(JSON.parse(disk.state.content!).events).toEqual([event(1), event(2)]);
+  });
+
+  it("is never written over when its events aren't a list", async () => {
+    const disk = folder(JSON.stringify({ cardId: "c1", writer: "PC", events: "abîmé" }));
+    await expect(appendOver(disk, "p", file([event(1)]))).rejects.toThrow(/pas lisible/);
+    expect(JSON.parse(disk.state.content!).events).toBe("abîmé");
+  });
+
+  it("puts the events in time order", () => {
+    expect(unionEvents([event(3)], [event(1), event(3)]).map((e) => e.at)).toEqual([event(1).at, event(3).at]);
   });
 });

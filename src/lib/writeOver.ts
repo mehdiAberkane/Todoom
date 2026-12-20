@@ -2,6 +2,8 @@
 // card meanwhile, Drive brought another computer's version) is applied onto the
 // disk's version, field by field, instead of replacing it (TOD-154).
 
+import type { HistoryEvent } from "../types";
+import { capped } from "./activity";
 import type { Backend } from "./backend";
 import { nextUpdatedAt } from "./utils";
 
@@ -172,6 +174,37 @@ export async function writeOver(
     const decided: string[] = [];
     next = JSON.stringify({ ...merge(from, ours, theirs, decided), updatedAt: nextUpdatedAt(later) }, null, 2);
     if (decided.length) onDecided?.(decided);
+    expected = stamp(theirs);
+  }
+  throw new Error(`${path} change sans cesse : écriture reportée.`);
+}
+
+/** An updatedAt no file has: the backend gives back what the file holds instead of writing. */
+const READ_FIRST = "\u0000todoom: read it first";
+
+/** The events of both, once each, in time order, capped as the app caps them. */
+export function unionEvents(theirs: HistoryEvent[], ours: HistoryEvent[]): HistoryEvent[] {
+  const seen = new Set(theirs.map((e) => JSON.stringify(e)));
+  const all = [...theirs, ...ours.filter((e) => !seen.has(JSON.stringify(e)))];
+  return capped(all.map((e, i) => [e, i] as const).sort(([a, i], [b, j]) => (a.at < b.at ? -1 : a.at > b.at ? 1 : i - j)).map(([e]) => e));
+}
+
+/**
+ * Writes this computer's history file of a card (TOD-225) without trusting what the app
+ * has of it: the file may not be read yet (downloading, ⚠ left out) and must not be
+ * replaced by the few events made since. It is read back first, and the events are
+ * added to those there. A file whose events aren't a list is never written over.
+ */
+export async function appendOver(backend: Pick<Backend, "write">, path: string, content: string): Promise<void> {
+  const ours = JSON.parse(content) as { events: HistoryEvent[] };
+  let next = content;
+  let expected = READ_FIRST;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await backend.write(path, next, expected);
+    if (typeof current !== "string") return;
+    const theirs = JSON.parse(current) as Json;
+    if (!Array.isArray(theirs.events)) throw new Error(`${path} : l'historique sur le disque n'est pas lisible, il n'est pas écrasé.`);
+    next = JSON.stringify({ ...ours, events: unionEvents(theirs.events as HistoryEvent[], ours.events) }, null, 2);
     expected = stamp(theirs);
   }
   throw new Error(`${path} change sans cesse : écriture reportée.`);
