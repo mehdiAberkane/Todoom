@@ -2,10 +2,8 @@
 // across boards too. « A depends on B » is stored on A (and « B blocks A » on B):
 // here it is the edge B → A, B to finish first. Pure, tested; DependencyGraph draws it.
 import type { Board, Card } from "../types";
-import { blocksNoMore, isFinished, type Located } from "./links";
+import { blocksNoMore, columnRole, isClosed, type Located } from "./links";
 
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-const DOING = ["en cours", "in progress", "doing"];
 
 export type NodeState = "done" | "doing" | "todo" | "blocked";
 
@@ -55,10 +53,10 @@ function dependencyMap(index: Map<string, Located>): Map<string, string[]> {
 }
 
 function stateOf(card: Card, board: Board, waiting: boolean): NodeState {
-  if (isFinished(card, board)) return "done";
+  if (isClosed(card, board)) return "done";
   if (waiting) return "blocked";
   const column = board.columns.find((c) => c.id === card.columnId);
-  return column && DOING.includes(plain(column.name)) ? "doing" : "todo";
+  return column && columnRole(column) === "doing" ? "doing" : "todo";
 }
 
 /** Strongly connected groups of more than one card (or a card depending on itself): the cycles. */

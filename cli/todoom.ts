@@ -49,13 +49,16 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom category delete <nom>                ses tableaux restent, sans catégorie
   todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
-  todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
+  todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, rôle, cartes
   todoom column add <tableau> <nom> [--before <colonne> | --after <colonne>]
                 [--sort manual|priority|due|created|updated] [--limit <n>] [--archive-after <jours>] [--collapse]
   todoom column rename <tableau> <colonne> <nouveau nom>
   todoom column move <tableau> <colonne> --before <colonne> | --after <colonne>
   todoom column set <tableau> <colonne> [--sort …] [--limit <n> | --no-limit]
                 [--archive-after <jours> | --no-archive] [--collapse | --expand]
+                [--role todo|doing|review|done|abandoned|auto]
+                                              rôle : « done » et « abandoned » sortent du travail restant,
+                                              seul « done » compte comme fait ; auto : d'après le nom
   todoom column remove <tableau> <colonne>    ses cartes sont archivées, pas effacées
   todoom labels <tableau>                     étiquettes et niveaux de priorité, avec leurs couleurs
   todoom label add <tableau> <nom> [--color #rrggbb]
@@ -269,6 +272,7 @@ export async function main(argv: string[]): Promise<number> {
       "no-limit": { type: "boolean" },
       "archive-after": { type: "string" },
       "no-archive": { type: "boolean" },
+      role: { type: "string" },
       collapse: { type: "boolean" },
       expand: { type: "boolean" },
       key: { type: "string" },
@@ -464,6 +468,7 @@ export async function main(argv: string[]): Promise<number> {
         limit: o["no-limit"] ? null : count(o.limit, "--limit"),
         archiveAfter: o["no-archive"] ? null : count(o["archive-after"], "--archive-after"),
         collapsed: o.collapse ? true : o.expand ? false : undefined,
+        role: o.role === "auto" ? null : o.role,
         before: o.before,
         after: o.after,
       };

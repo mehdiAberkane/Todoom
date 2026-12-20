@@ -7,7 +7,7 @@ import { Markdown } from "./Markdown";
 import { branchName, DEFAULT_BRANCH_FORMAT } from "../lib/dev";
 import { parseRepo } from "../lib/reviews";
 import { mergeSetting, type MergeAction } from "../lib/reviewWatch";
-import { isDoneName } from "../lib/links";
+import { isClosedColumn } from "../lib/links";
 
 /**
  * The board's context page: repository, working rules, vocabulary, what each
@@ -122,7 +122,7 @@ export function BoardContext({
               <select value={mergeColumn} onChange={(e) => setMergeColumn(e.target.value)} aria-label={t("context.onMergeColumn")}>
                 <option value="">{t("context.onMergeDefault", { column: defaultColumn ?? "—" })}</option>
                 {board.columns
-                  .filter((c) => !isDoneName(c.name))
+                  .filter((c) => !isClosedColumn(c))
                   .map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}

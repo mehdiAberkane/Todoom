@@ -2,7 +2,7 @@
 // « today » list (overdue, due today, the coming days). Only open cards count:
 // not archived, not in a « done » column.
 import type { Board, Card } from "../types";
-import { isFinished } from "./links";
+import { isClosed } from "./links";
 import { toISODate } from "./utils";
 
 export interface DueCard {
@@ -17,7 +17,7 @@ export function dueCards(boards: Board[], cards: Record<string, Card[]>): DueCar
   const out: DueCard[] = [];
   boards.forEach((board) => {
     for (const card of cards[board.id] ?? []) {
-      if (card.due && !isFinished(card, board)) out.push({ card, board, due: card.due });
+      if (card.due && !isClosed(card, board)) out.push({ card, board, due: card.due });
     }
   });
   const boardRank = new Map(boards.map((b, i) => [b.id, i]));

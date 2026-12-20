@@ -280,6 +280,7 @@ textarea { resize: vertical; }
 .columns-bar-part.review { background: var(--accent-2); }
 .columns-bar-part.failed { background: var(--accent); }
 .columns-bar-part.done { background: var(--ok); }
+.columns-bar-part.abandoned { background: rgb(var(--ink) / 0.1); }
 .category-add { max-width: 320px; margin-top: 10px; }
 .category-look-card {
   width: 100%;
@@ -984,6 +985,7 @@ button.badge-link:focus-visible { outline: 2px solid var(--accent-2); outline-of
 .menu-title { padding: 4px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
 .menu-limit { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); }
 .menu-limit input { width: 80px; }
+.menu-limit select { max-width: 150px; font-size: 12px; padding: 2px 4px; }
 /* Swimlanes */
 .lanes { flex: 1; overflow: auto; padding: 0 20px 20px; }
 .lanes-grid { display: grid; gap: 0 12px; align-items: start; }

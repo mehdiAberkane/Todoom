@@ -2,24 +2,21 @@
 // stands, and the cards that ask for a look.
 
 import type { Board, Card } from "../types";
-import { isDoneName, isFinished, isReviewName, openBlockers, type Located } from "./links";
+import { columnRole, isClosed, openBlockers, type Located } from "./links";
+import type { Column } from "../types";
 import { isAsleep } from "./recurring";
 import { validDue } from "./utils";
 import { workLeft } from "./workLeft";
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-const DOING = ["en cours", "in progress", "doing"];
 const FAILED = ["echec", "failed", "failure"];
 
-/** What a column's name says of its cards (case and accents ignored); any other name is work to do. */
-export type ColumnKind = "todo" | "doing" | "review" | "failed" | "done";
+/** What a column says of its cards: its role (TOD-205), and « failed » for a work column named « Echec ». */
+export type ColumnKind = "todo" | "doing" | "review" | "failed" | "done" | "abandoned";
 
-export function columnKind(name: string): ColumnKind {
-  if (isDoneName(name)) return "done";
-  if (isReviewName(name)) return "review";
-  const p = plain(name);
-  if (DOING.includes(p)) return "doing";
-  return FAILED.includes(p) ? "failed" : "todo";
+export function columnKind(column: Pick<Column, "name" | "role">): ColumnKind {
+  const role = columnRole(column);
+  return role === "todo" && !column.role && FAILED.includes(plain(column.name)) ? "failed" : role;
 }
 
 export interface BoardOverview {
@@ -37,7 +34,7 @@ export function boardOverview(board: Board, cards: Card[], today: string): Board
   const latest = [board.updatedAt, ...cards.map((c) => c.updatedAt)].filter(Boolean).sort().pop() ?? null;
   return {
     board,
-    columns: board.columns.map((c) => ({ id: c.id, name: c.name, kind: columnKind(c.name), count: shown.filter((card) => card.columnId === c.id).length })),
+    columns: board.columns.map((c) => ({ id: c.id, name: c.name, kind: columnKind(c), count: shown.filter((card) => card.columnId === c.id).length })),
     left: workLeft(board, cards, today),
     lastChange: latest,
   };
@@ -61,9 +58,9 @@ export interface AttentionItem {
 export function attention(boards: Board[], cards: Record<string, Card[]>, index: Map<string, Located>, today: string): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const board of boards) {
-    const kinds = new Map(board.columns.map((c) => [c.id, columnKind(c.name)]));
+    const kinds = new Map(board.columns.map((c) => [c.id, columnKind(c)]));
     for (const card of cards[board.id] ?? []) {
-      if (card.archivedAt || isAsleep(card, today) || isFinished(card, board)) continue;
+      if (card.archivedAt || isAsleep(card, today) || isClosed(card, board)) continue;
       const kind = kinds.get(card.columnId);
       const due = validDue(card.due);
       const reason: AttentionReason | null =

@@ -3,7 +3,7 @@
 // cards due today. Only the changes read from the data folder are compared, so
 // a card moved in this window never notifies its own mover.
 import type { AppSettings, Board, Card } from "../types";
-import { isFinished } from "./links";
+import { isClosed } from "./links";
 import { refOf } from "./shortid";
 import { t, tn } from "./i18n";
 
@@ -64,7 +64,7 @@ export function arrivals(prev: Snapshot, next: Snapshot, columns: string[], prev
 
 /** Cards due on `today` (YYYY-MM-DD, local) that aren't finished. */
 export function dueOn(data: Snapshot, today: string): { card: Card; board: Board }[] {
-  return live(data).filter(({ card, board }) => card.due?.slice(0, 10) === today && !isFinished(card, board));
+  return live(data).filter(({ card, board }) => card.due?.slice(0, 10) === today && !isClosed(card, board));
 }
 
 /** A reminder older than this is no longer worth a notification (the app was closed). */
@@ -73,7 +73,7 @@ const REMINDER_LASTS = 7 * 24 * 3600 * 1000;
 /** The unfinished cards whose reminder has rung by `now`. A key per card and time: a new time rings again. */
 export function ringing(data: Snapshot, now: Date): { card: Card; board: Board; key: string }[] {
   return live(data).flatMap(({ card, board }) => {
-    if (!card.remindAt || isFinished(card, board)) return [];
+    if (!card.remindAt || isClosed(card, board)) return [];
     // Without a time zone, a date and time is read in this computer's own.
     const since = now.getTime() - new Date(card.remindAt).getTime();
     return since >= 0 && since < REMINDER_LASTS ? [{ card, board, key: `${card.id}@${card.remindAt}` }] : [];

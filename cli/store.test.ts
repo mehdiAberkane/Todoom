@@ -1074,7 +1074,8 @@ describe("a board's columns from the command (TOD-97)", () => {
 
   it("lists the columns with their sort, limit, archiving and cards", () => {
     store.create("Todoom", "Une");
-    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "manual", sortChosen: false, limit: null, archiveAfter: null, collapsed: false, cards: 1 });
+    expect(store.columns("Todoom").columns[0]).toEqual({ name: "À faire", sort: "manual", sortChosen: false, limit: null, archiveAfter: null, collapsed: false, role: "todo", roleChosen: false, cards: 1 });
+    expect(store.columns("Todoom").columns[2]).toMatchObject({ role: "review", roleChosen: false });
     expect(store.columns("Todoom").columns[2]).toMatchObject({ name: "A verifier", sort: "manual" });
   });
 
@@ -1089,6 +1090,20 @@ describe("a board's columns from the command (TOD-97)", () => {
     expect(() => store.addColumn("Todoom", "X", { sort: "random" })).toThrow(/Tri inconnu/);
     expect(() => store.addColumn("Todoom", "X", { limit: 0 })).toThrow(/entier au moins égal à 1/);
     expect(() => store.addColumn("Todoom", "X", { before: "en cours", after: "à faire" })).toThrow(/pas les deux/);
+  });
+
+  it("gives a column a role, or back to the one of its name (TOD-205)", () => {
+    store.addColumn("Todoom", "Give Up");
+    expect(store.columns("Todoom").columns[3]).toMatchObject({ name: "Give Up", role: "abandoned", roleChosen: false });
+    store.editColumn("Todoom", "en cours", { role: "abandoned" });
+    expect(boardFile().columns[1]).toMatchObject({ name: "En cours", role: "abandoned" });
+    expect(store.columns("Todoom").columns[1]).toMatchObject({ role: "abandoned", roleChosen: true });
+    store.editColumn("Todoom", "en cours", { role: null });
+    expect(boardFile().columns[1].role).toBeUndefined();
+    expect(store.columns("Todoom").columns[1]).toMatchObject({ role: "doing", roleChosen: false });
+    expect(() => store.editColumn("Todoom", "en cours", { role: "later" })).toThrow(/Rôle inconnu/);
+    // An abandoned column is no column for a merged card.
+    expect(() => store.updateBoard("Todoom", { onMerge: "move", mergeColumn: "Give Up" })).toThrow(/colonne de fin/);
   });
 
   it("renames, moves and sets a column; null removes a limit; the cards stay in it", () => {

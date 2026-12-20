@@ -1,15 +1,15 @@
 // What is left to do on each board (TOD-174): the number next to it in the board
 // list, which also dims a board where everything is done.
 import type { Board, Card } from "../types";
-import { isFinished } from "./links";
+import { isClosed } from "./links";
 import { isAsleep } from "./recurring";
 
 /**
- * The cards of a board still to do: outside its « done » columns, not archived,
+ * The cards of a board still to do: outside its « done » and « abandoned » columns (TOD-205), not archived,
  * not a routine's next card still waiting. A card whose column was deleted counts.
  */
 export function workLeft(board: Board | undefined, cards: Card[], today: string): number {
-  return cards.filter((c) => !c.archivedAt && !isAsleep(c, today) && !isFinished(c, board)).length;
+  return cards.filter((c) => !c.archivedAt && !isAsleep(c, today) && !isClosed(c, board)).length;
 }
 
 /** `workLeft` for every board that has cards, by board id. */

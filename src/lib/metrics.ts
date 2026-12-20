@@ -1,7 +1,7 @@
 // Figures for the metrics page, per board and for all boards together. Dates
 // and durations come from the cards' history (see timeline.ts).
 import type { Board, Card, Column, HistoryEvent } from "../types";
-import { isDoneName, isFinished } from "./links";
+import { isClosed, roleByName } from "./links";
 import { datesOf, finishedPerWeek, staysOf, timeByColumn, weekOf } from "./timeline";
 import { toISODate } from "./utils";
 
@@ -42,11 +42,13 @@ export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: st
     const { created, started, finished } = datesOf(card, board, stays);
     if (finished) cycleTimes.push(Math.max(0, Date.parse(finished) - Date.parse(started ?? created)));
     for (const { column, ms } of timeByColumn(card, stays, now.getTime())) {
-      if (isDoneName(column)) continue;
+      // Time in a done or abandoned column is not time spent on the work.
+      const role = roleByName(board, column);
+      if (role === "done" || role === "abandoned") continue;
       const entry = columnTime.get(column) ?? { total: 0, cards: 0 };
       columnTime.set(column, { total: entry.total + ms, cards: entry.cards + 1 });
     }
-    if (card.archivedAt || isFinished(card, board)) continue;
+    if (isClosed(card, board)) continue;
     if (card.due && card.due < today) overdue++;
     openCards.push({ card, board, since: started ?? created });
   }
