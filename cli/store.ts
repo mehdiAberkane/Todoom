@@ -217,8 +217,21 @@ function refuseUnreadable(root: string, path: string) {
   }
 }
 
+/** How many Store operations of this process hold the data folder's lock right now. */
+let lockedWrites = 0;
+
+/**
+ * Every write of the data folder goes through the lock (TOD-230): an operation left out of
+ * the list at the bottom of this file fails here, in the tests, instead of racing another
+ * conversation in silence.
+ */
+function mustHoldLock(path: string) {
+  if (!lockedWrites) throw new Error(`Écriture hors verrou : ${path}. Ajoute l'opération à la liste des opérations sous verrou (cli/store.ts).`);
+}
+
 /** Writes through a temporary file, so the app and Drive never see half a file; never past MAX_DATA_FILE_BYTES. */
 function writeAtomic(root: string, path: string, data: unknown) {
+  mustHoldLock(path);
   const text = JSON.stringify(data, null, 2) + "\n";
   if (Buffer.byteLength(text) > MAX_DATA_FILE_BYTES) throw new TodoomError(`Refusé : le fichier dépasserait 5 Mo (${path}).`);
   refuseLinks(root, path);
@@ -637,6 +650,7 @@ export class Store {
     if (this.held) return operation();
     const release = acquireLock(this.dir, this.lock);
     this.held++;
+    lockedWrites++;
     try {
       for (let attempt = 1; ; attempt++) {
         try {
@@ -647,6 +661,7 @@ export class Store {
       }
     } finally {
       this.held--;
+      lockedWrites--;
       release();
     }
   }
@@ -2875,6 +2890,7 @@ export class Store {
     refuseLinks(this.dir, target);
     if (existsSync(target)) throw new TodoomError(`${shown(this.dir, target)} existe déjà`);
     const tmp = `${target}.${process.pid}.part`;
+    mustHoldLock(target);
     rmSync(tmp, { force: true, recursive: true });
     writeFileSync(tmp, bytes, { flag: "wx" });
     renameSync(tmp, target);
@@ -3359,7 +3375,7 @@ const MEDIA_TYPES: Record<string, string> = {
 const mediaType = (name: string) => MEDIA_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // Every operation that writes goes through the lock.
-for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "createMany", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "linkMany", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot", "repairFolder", "unstick"] as const) {
+for (const name of ["createBoard", "setBoardDescription", "setSettings", "addColumn", "editColumn", "removeColumn", "updateBoard", "placeBoard", "trashBoard", "restoreBoard", "purgeBoard", "setColorByPriority", "addLabel", "editLabel", "removeLabel", "create", "createMany", "update", "move", "moveToBoard", "place", "checklist", "archive", "restore", "link", "linkMany", "unlink", "claim", "release", "comment", "editComment", "branch", "deleteComment", "duplicate", "deleteCard", "attach", "detach", "importBoard", "takeSnapshot", "restoreSnapshot", "repairFolder", "unstick", "updateBoardInfo", "saveCardTemplate", "deleteCardTemplate", "createCategory", "updateCategory", "deleteCategory"] as const) {
   const operation = Store.prototype[name] as (...args: unknown[]) => unknown;
   (Store.prototype as unknown as Record<string, unknown>)[name] = function (this: Store, ...args: unknown[]) {
     return this.locked(() => operation.apply(this, args));
