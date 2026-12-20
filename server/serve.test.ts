@@ -233,6 +233,21 @@ describe("todoom serve (TOD-144)", () => {
     await expect(b.archiveCardFiles("b4", "c2", false)).rejects.toThrow(/pas archivée/);
   });
 
+  it("moves a card to another board with what its old folder holds now (TOD-223)", async () => {
+    const b = backendFor(port, "a");
+    await b.write("boards/b5/cards/c1.json", '{"id":"c1","updatedAt":"2"}');
+    await b.write("boards/b5/comments/c1/m1.json", "{}");
+    // Changed meanwhile: given back, nothing moves.
+    expect(await b.moveCardToBoard("b5", "b6", "c1", '{"id":"c1","boardId":"b6","updatedAt":"3"}', "1")).toContain('"updatedAt":"2"');
+    expect(existsSync(join(dataDir, "boards", "b6", "cards", "c1.json"))).toBe(false);
+    expect(await b.moveCardToBoard("b5", "b6", "c1", '{"id":"c1","boardId":"b6","updatedAt":"3"}', "2")).toBeNull();
+    expect(existsSync(join(dataDir, "boards", "b6", "comments", "c1", "m1.json"))).toBe(true);
+    expect(existsSync(join(dataDir, "boards", "b5", "cards", "c1.json"))).toBe(false);
+    // A card naming another board, or a path for an id: refused.
+    await expect(b.moveCardToBoard("b6", "b7", "c1", '{"id":"c1","boardId":"b8"}', "3")).rejects.toThrow(/invalide/);
+    await expect(b.moveCardToBoard("b6", "..", "c1", '{"id":"c1"}', "3")).rejects.toThrow(/invalide/);
+  });
+
   it("tells the other pages of a write, and every page of a change made on the disk", async () => {
     let own = 0;
     let other = 0;

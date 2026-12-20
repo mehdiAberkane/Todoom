@@ -538,3 +538,28 @@ export function archiveCardFiles(root: string, boardId: string, cardId: string, 
   mkdirSync(cold, { recursive: true });
   moveFile(live, coldCard);
 }
+
+/**
+ * Moves a card to another board by moving its files, as the desktop does (TOD-223): the
+ * card is written in `to` first, then its comments, history and attachments move as they
+ * are on disk, then the old card goes. Changed meanwhile (`expected`): given back, nothing
+ * moves. Done again, it finishes an interrupted move.
+ */
+export function moveCardToBoard(root: string, from: string, to: string, cardId: string, content: string, expected: string): string | null {
+  for (const id of [from, to, cardId]) if (!isId(id)) throw new Refused(`Identifiant invalide : ${id}`);
+  if (from === to) throw new Refused(`Identifiant invalide : ${to}`);
+  const card = (isJson(content) ? JSON.parse(content) : null) as { id?: unknown; boardId?: unknown } | null;
+  if (card?.id !== cardId || (card.boardId !== undefined && card.boardId !== to)) throw new Refused(`Identifiant invalide : ${cardId}`);
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`La carte ${cardId} dépasserait 5 Mo : pas déplacée.`);
+  const src = resolve(root, `boards/${from}/cards/${cardId}.json`);
+  const dst = resolve(root, `boards/${to}/cards/${cardId}.json`);
+  if (existsSync(src)) {
+    const current = readFileSync(src, "utf8");
+    if (!isJson(current)) throw new Refused(`La carte ${cardId} est illisible (JSON invalide) : elle n'est pas déplacée.`);
+    if (updatedAt(current) !== expected) return current;
+    writeData(root, `boards/${to}/cards/${cardId}.json`, content);
+  } else if (!existsSync(dst)) throw new Refused(`Carte ${cardId} introuvable`);
+  for (const kind of FOLLOWERS) moveFiles(resolve(root, `boards/${from}/${kind}/${cardId}`), resolve(root, `boards/${to}/${kind}/${cardId}`));
+  if (existsSync(src)) rmSync(src);
+  return null;
+}

@@ -97,5 +97,6 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     readArchive: (boardId) => call<FileEntry[]>("readArchive", boardId ?? null),
     readConflicts: () => call<FileEntry[]>("readConflicts"),
     archiveCardFiles: (boardId, cardId, back) => call("archiveCardFiles", boardId, cardId, back),
+    moveCardToBoard: (from, to, cardId, content, expected) => call<string | null>("moveCardToBoard", from, to, cardId, content, expected),
   };
 }

@@ -63,6 +63,7 @@
     "allow-read-archive",
     "allow-read-conflicts",
     "allow-archive-card-files",
+    "allow-move-card-to-board",
     "allow-open-pr-popup"
   ]
 }

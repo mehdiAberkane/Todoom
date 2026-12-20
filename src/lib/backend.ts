@@ -3,7 +3,7 @@ import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
 import { restorePlan, type SnapshotInfo } from "./snapshots";
-import { isCold, moveInMap } from "./coldStorage";
+import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
 import { createHttpBackend, downloadExport } from "./httpBackend";
 
@@ -77,6 +77,13 @@ export interface Backend {
   readConflicts(): Promise<FileEntry[]>;
   /** Moves an archived card and what follows it to its board's archive, or back (`back`). */
   archiveCardFiles(boardId: string, cardId: string, back: boolean): Promise<void>;
+  /**
+   * Moves a card to another board by moving its files (TOD-223): `content` is written in
+   * `to`, then its comments, history and attachments move as they are on disk, then the
+   * old card file goes. Gives back the card of `from` when its updatedAt isn't `expected`
+   * (changed meanwhile: nothing moves). Done again, it finishes an interrupted move.
+   */
+  moveCardToBoard(from: string, to: string, cardId: string, content: string, expected: string): Promise<string | null>;
 }
 
 const tauriBackend: Backend = {
@@ -117,6 +124,7 @@ const tauriBackend: Backend = {
   readArchive: (boardId) => invoke<FileEntry[]>("read_archive", { board: boardId ?? null }),
   readConflicts: () => invoke<FileEntry[]>("read_conflicts"),
   archiveCardFiles: (boardId, cardId, back) => invoke("archive_card_files", { board: boardId, card: cardId, back }),
+  moveCardToBoard: (from, to, cardId, content, expected) => invoke<string | null>("move_card_to_board", { from, to, card: cardId, content, expected }),
 };
 
 // Lets the UI run in a plain browser (vite dev) with the same file layout kept in localStorage.
@@ -330,6 +338,16 @@ const browserBackend: Backend = {
     const files = readAttachments();
     moveInMap(files, boardId, cardId, back);
     localStorage.setItem(ATTACH_KEY, JSON.stringify(files));
+  },
+  moveCardToBoard: async (from, to, cardId, content, expected) => {
+    const fs = readFs();
+    const moved = moveToBoardInMap(fs, from, to, cardId, content, expected);
+    if (typeof moved === "string") return moved;
+    writeFs(fs);
+    const files = readAttachments();
+    moveToBoardInMap(files, from, to, cardId);
+    localStorage.setItem(ATTACH_KEY, JSON.stringify(files));
+    return null;
   },
 };
 
