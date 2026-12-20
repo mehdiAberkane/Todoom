@@ -57,7 +57,9 @@ Installation, branchement dans Claude Code et liste complète des commandes :
 
 Lancé avec `--read-only`, le serveur n'a que les outils de lecture ; avec `--no-destructive`,
 ni suppression définitive, ni restauration, ni import, ni `force`, ni réglages partagés. Un
-outil refusé pour cette raison ne se contourne pas par la commande : le dire à l'utilisateur.
+outil refusé pour cette raison ne se contourne pas par la commande : le dire à l'utilisateur. La commande lancée
+par un agent a d'ailleurs les garde-fous du serveur (délai de 24 h, instantané, dossiers autorisés) ; ne jamais
+lui passer `--by-hand`, réservé à l'utilisateur.
 
 **Outils MCP** :
 - `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ; `project_sheet_guide` : comment la remplir depuis le dépôt (voir « Remplir la fiche projet ») ;

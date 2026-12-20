@@ -2,6 +2,11 @@
 # then publishes a GitHub Release with the signed installers and the
 # latest.json that the in-app updater reads, and the Docker image on GHCR.
 #
+# The release is a draft until everything is in it (TOD-238): the app reads
+# releases/latest/download/latest.json, and a draft is never « latest ». The
+# last job checks the files and the platforms of latest.json, then publishes it
+# in one go; a job that fails leaves a draft no installation sees.
+#
 # This workflow holds the update signing key: whoever runs code here can sign
 # an update every installed Todoom accepts. Hence:
 # - actions are pinned to a commit SHA (a tag can be moved), version in the
@@ -68,8 +73,54 @@ jobs:
     permissions:
       contents: read
 
-  build:
+  # The draft the builds upload to, with the version's notes. Only gh here, and the
+  # token that writes releases: no secret, no dependency code.
+  create-release:
     needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+      notes: ${{ steps.notes.outputs.body }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version's section of docs/notes-de-version.md (TOD-125), shown by the
+      # app before it installs the update; the usual sentence when there is none.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          body=$(awk -v h="## $GITHUB_REF_NAME" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
+          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis le bouton de Todoom."
+          printf '%s\n' "$body" > "$RUNNER_TEMP/notes.md"
+          {
+            echo "body<<TODOOM_NOTES_END"
+            echo "$body"
+            echo "TODOOM_NOTES_END"
+          } >> "$GITHUB_OUTPUT"
+
+      # A run started again finds its draft; a release already published is never touched.
+      - name: Create the draft release
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1)
+          if [ -z "$found" ]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Todoom $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1)
+          fi
+          [ "${found#* }" = "true" ] || { echo "::error::La release $TAG existe déjà et n'est pas un brouillon : rien n'est republié."; exit 1; }
+          echo "id=${found%% *}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
     # The signing key belongs in this environment's secrets: GitHub only lets a
     # run from a v* tag enter it, so a workflow pushed on a branch never gets it
     # (docs/cle-de-signature.md).
@@ -165,32 +216,15 @@ jobs:
           rm -f "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/probe.txt.sig"
           echo "Clé et mot de passe de signature valides."
 
-      # The version's section of docs/notes-de-version.md (TOD-125), shown by the
-      # app before it installs the update; the usual sentence when there is none.
-      # Plain shell, no secret here.
-      - name: Release notes
-        id: notes
-        shell: bash
-        run: |
-          body=$(awk -v h="## $GITHUB_REF_NAME" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
-          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis le bouton de Todoom."
-          {
-            echo "body<<TODOOM_NOTES_END"
-            echo "$body"
-            echo "TODOOM_NOTES_END"
-          } >> "$GITHUB_OUTPUT"
-
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Todoom ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
+          # The draft of create-release; the notes go into latest.json, which the app shows.
+          releaseId: ${{ needs.create-release.outputs.id }}
+          releaseBody: ${{ needs.create-release.outputs.notes }}
           # Already built: no beforeBuildCommand (src-tauri/tauri.sign.conf.json).
           args: ${{ matrix.args }} --config src-tauri/tauri.sign.conf.json
 
@@ -337,3 +371,38 @@ jobs:
           [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::SBOM de l'image introuvable"; exit 1; }
           cp "$1" "$file"
           gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Publishes the draft once every job has put its part in it (TOD-238): the
+  # installers and their signatures, latest.json with every platform, both SBOMs.
+  # Only gh and jq, and the token that writes releases.
+  publish:
+    needs: [create-release, build, sbom, publish-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish the release
+    steps:
+      - name: Check the draft, then publish it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          version="${TAG#v}"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[].name')
+          missing=""
+          for want in "_x64_en-US.msi" "_x64_en-US.msi.sig" "_universal.dmg" "_universal.app.tar.gz" "_universal.app.tar.gz.sig" \
+                      "_amd64.AppImage" "_amd64.AppImage.sig" "_amd64.deb" "_sbom.cdx.json" "_docker_sbom.cdx.json"; do
+            grep -qxF "Todoom_${version}${want}" <<< "$names" || missing="$missing Todoom_${version}${want}"
+          done
+          grep -qxF latest.json <<< "$names" || missing="$missing latest.json"
+          [ -z "$missing" ] || { echo "::error::Fichiers absents du brouillon :$missing. Il reste en brouillon : relance les jobs en échec."; exit 1; }
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
+          [ "$(jq -r .version latest.json)" = "$version" ] || { echo "::error::latest.json annonce $(jq -r .version latest.json), pas $version."; exit 1; }
+          for platform in windows-x86_64 darwin-aarch64 darwin-x86_64 linux-x86_64; do
+            jq -e --arg p "$platform" '.platforms[$p] | .url and .signature' latest.json > /dev/null \
+              || { echo "::error::latest.json n'a pas la plateforme $platform : le brouillon n'est pas publié. Relance le job de cette plateforme."; exit 1; }
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "Release $TAG publiée."

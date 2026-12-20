@@ -72,7 +72,7 @@ function refuseTooSoon(since: string, guard: DeletionGuard, what: string) {
   const age = Date.now() - Date.parse(since);
   if (age >= guard.minAgeMs) return;
   const hours = Math.ceil((guard.minAgeMs - (Number.isFinite(age) ? Math.max(0, age) : 0)) / 3_600_000);
-  throw new TodoomError(`${what} depuis trop peu : la suppression définitive par le serveur MCP attend 24 h (encore ${hours} h). Elle reste possible depuis l'application ou la commande « todoom ».`);
+  throw new TodoomError(`${what} depuis trop peu : la suppression définitive par un agent (serveur MCP, ou commande « todoom » lancée sans terminal) attend 24 h (encore ${hours} h). Elle reste possible depuis l'application, ou par la commande tapée à la main.`);
 }
 
 /** The card changed on disk between its reading and its writing: the operation is done again on the fresh version. */
