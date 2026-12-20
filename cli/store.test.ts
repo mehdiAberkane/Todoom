@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
@@ -1634,18 +1634,36 @@ describe("snapshots (TOD-109)", () => {
     mkdirSync(store.snapshotDir, { recursive: true });
     const put = (n: string, files: unknown) => writeFileSync(join(store.snapshotDir, `${n}.json`), JSON.stringify({ version: 1, files }));
     put("2020-01-02", { "boards/b1/board.json": "{}", "../evil.json": "{}" });
-    put("2020-01-03", { ".presence/PC.json": "{}" });
     put("2020-01-04", { "boards/b1/cards/x.json": "{ abîmé" });
     put("2020-01-05", ["boards/b1/board.json"]);
     writeFileSync(join(store.snapshotDir, "2020-01-06.json"), "{ abîmé");
-    expect(() => store.restoreSnapshot("2020-01-02")).toThrow(/\.\.\/evil\.json n'est pas un fichier de données/);
-    expect(() => store.restoreSnapshot("2020-01-03")).toThrow(/n'est pas un fichier de données/);
+    expect(() => store.restoreSnapshot("2020-01-02")).toThrow(/un chemin sort du dossier/);
     expect(() => store.restoreSnapshot("2020-01-04")).toThrow(/abîmé : boards\/b1\/cards\/x\.json/);
     expect(() => store.restoreSnapshot("2020-01-05")).toThrow(/abîmé/);
     expect(() => store.restoreSnapshot("2020-01-06")).toThrow(/abîmé/);
     // Nothing touched, not even a snapshot of the current state.
     expect(store.board("Todoom").name).toBe("Todoom");
     expect(store.snapshots().snapshots.every((s) => s.name.startsWith("2020-"))).toBe(true);
+  });
+
+  it("takes and restores a snapshot holding files with unexpected names (TOD-216)", () => {
+    const odd = ["boards/b1/board (1).json", "boards/b1/cards/c1 (1).json", "boards/b1/archive/c1/x.json"];
+    for (const rel of odd) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), "{}");
+    }
+    const taken = store.takeSnapshot();
+    const held = Object.keys(JSON.parse(readFileSync(join(store.snapshotDir, `${taken.name}.json`), "utf8")).files);
+    for (const rel of odd) expect(held).not.toContain(rel);
+    expect(store.restoreSnapshot(taken.name).skipped).toEqual([]);
+    // An older snapshot that holds them is restored, the others left out and said.
+    mkdirSync(store.snapshotDir, { recursive: true });
+    const files = Object.fromEntries([...odd, ".presence/PC.json"].map((rel) => [rel, "{}"]));
+    files["boards/b1/board.json"] = readFileSync(join(dir, "boards", "b1", "board.json"), "utf8");
+    writeFileSync(join(store.snapshotDir, "2020-03-01.json"), JSON.stringify({ version: 1, files }));
+    const r = store.restoreSnapshot("2020-03-01");
+    expect(r.written).toBe(1);
+    expect(r.skipped).toEqual([".presence/PC.json", ...[...odd].sort()].sort());
   });
 
   it("knows the data files a restore may touch, as the app", () => {
