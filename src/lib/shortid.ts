@@ -36,6 +36,52 @@ export function deriveKey(name: string, taken: Iterable<string>): string {
   for (let i = 2; ; i++) if (!used.has(`${base}${i}`)) return `${base}${i}`;
 }
 
+type Keyed = Pick<Board, "id" | "name" | "key" | "createdAt" | "archivedAt">;
+
+/** Who keeps a key several boards carry: a board out of the trash first, then the oldest, then the smallest id. */
+const holderFirst = (a: Keyed, b: Keyed) =>
+  Number(!!a.archivedAt) - Number(!!b.archivedAt) || (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
+
+/**
+ * Keys carried by more than one board, case ignored (TOD-274): two computers giving
+ * the same key at once, or a file changed by hand. Each with its boards, the one
+ * keeping it first. The same answer on every computer.
+ */
+export function keyClashes(boards: Keyed[]): { key: string; boards: string[] }[] {
+  const byKey = new Map<string, Keyed[]>();
+  for (const b of boards) {
+    const key = b.key?.trim().toUpperCase();
+    if (key) byKey.set(key, [...(byKey.get(key) ?? []), b]);
+  }
+  return [...byKey]
+    .filter(([, list]) => list.length > 1)
+    .map(([key, list]) => ({ key, boards: [...list].sort(holderFirst).map((b) => b.id) }));
+}
+
+/** The board a key (any case) leads to: the one keeping it when several carry it. */
+export function keyHolder<B extends Keyed>(boards: B[], key: string): B | undefined {
+  const wanted = key.toUpperCase();
+  return boards.filter((b) => b.key?.toUpperCase() === wanted).sort(holderFirst)[0];
+}
+
+/**
+ * The keys to write so that every board out of the trash has one of its own: a key for
+ * a board without one, a new key for a board that lost a clash. Boards in the given
+ * order (the same on every computer), so two of them write the same keys.
+ */
+export function settledKeys(boards: Keyed[]): Map<string, string> {
+  const losers = new Set(keyClashes(boards).flatMap((c) => c.boards.slice(1)));
+  const taken = new Set(boards.filter((b) => b.key && !losers.has(b.id)).map((b) => b.key!.toUpperCase()));
+  const keys = new Map<string, string>();
+  for (const b of boards) {
+    if (b.archivedAt || (b.key && !losers.has(b.id))) continue;
+    const key = deriveKey(b.name, taken);
+    taken.add(key);
+    keys.set(b.id, key);
+  }
+  return keys;
+}
+
 /** The key typed by the user, cleaned; null when it can't be one. */
 export function cleanKey(input: string): string | null {
   const key = letters(input).replace(/\s+/g, "");
