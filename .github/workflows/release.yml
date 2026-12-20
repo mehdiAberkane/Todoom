@@ -113,11 +113,17 @@ jobs:
         run: |
           found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1)
           if [ -z "$found" ]; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Todoom $TAG" --notes-file "$RUNNER_TEMP/notes.md"
-            found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1)
+            # Its id comes with the answer: the list may not show a release just made (TOD-276).
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="Todoom $TAG" -F draft=true \
+                   -F body=@"$RUNNER_TEMP/notes.md" --jq .id)
+          elif [ "${found#* }" = "true" ]; then
+            id="${found%% *}"
+          else
+            echo "::error::La release $TAG existe déjà et n'est pas un brouillon : rien n'est republié."
+            exit 1
           fi
-          [ "${found#* }" = "true" ] || { echo "::error::La release $TAG existe déjà et n'est pas un brouillon : rien n'est republié."; exit 1; }
-          echo "id=${found%% *}" >> "$GITHUB_OUTPUT"
+          [ -n "$id" ] || { echo "::error::Brouillon de la release $TAG non créé."; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: create-release
