@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
 import { restorePlan, type SnapshotInfo } from "./snapshots";
@@ -244,7 +245,9 @@ const browserBackend: Backend = {
   putAwayConflict: async (path) => {
     const fs = readFs();
     if (!(path in fs)) return;
-    fs[`${path.replace("/cards/", "/conflicts/").slice(0, -5)} ${Date.now()}.json`] = fs[path];
+    const away = conflictDestination(path, Date.now());
+    if (!away) throw new Error(`${path} n'est pas une copie de conflit`);
+    fs[away] = fs[path];
     delete fs[path];
     writeFs(fs);
   },

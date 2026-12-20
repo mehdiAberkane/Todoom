@@ -14,7 +14,7 @@ import { refuseLinks } from "../cli/store";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
 import type { SnapshotInfo } from "../src/lib/snapshots";
-import { isConflictCopy } from "../src/lib/conflicts";
+import { conflictDestination } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
 const READING_DIR = "lecture";
@@ -286,13 +286,13 @@ export function writeAttachment(root: string, rel: string, base64: string) {
   renameSync(tmp, target);
 }
 
-/** Moves a card's conflict copy into its board's conflicts/ folder, never over a file there (TOD-151). */
+/** Moves a conflict copy into its conflicts/ folder (conflictDestination), never over a file there (TOD-151, TOD-227). */
 export function putAwayConflict(root: string, rel: string) {
-  if (!isConflictCopy(rel)) throw new Refused(`${rel} n'est pas une copie de conflit`);
-  const [top, board, , name] = rel.split("/");
+  const away = conflictDestination(rel, Date.now());
+  if (!away) throw new Refused(`${rel} n'est pas une copie de conflit`);
   const source = resolve(root, rel);
   if (sizeOf(source) === null) return; // already gone
-  const target = resolve(root, `${top}/${board}/conflicts/${name.slice(0, -5)} ${Date.now()}.json`);
+  const target = resolve(root, away);
   mkdirSync(dirname(target), { recursive: true });
   renameSync(source, target);
 }

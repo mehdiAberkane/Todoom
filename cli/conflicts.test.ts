@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { card, files } from "../src/lib/conflicts.fixtures";
+import { parse } from "../src/lib/loadFolder";
 import { Store } from "./store";
 
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
@@ -48,5 +49,54 @@ describe("conflict copies (TOD-151)", () => {
     writeFileSync(at("boards/b/cards/c3.json"), card("c3", "b", "Sans date", undefined));
     store.move("c3", "En cours");
     expect(JSON.parse(readFileSync(at("boards/b/cards/c3.json"), "utf8")).columnId).toBe("doing");
+  });
+});
+
+describe("conflict copies of board.json, info.json and settings.json (TOD-227)", () => {
+  const newer = (columns: string[]) => {
+    const board = JSON.parse(readFileSync(at("boards/a/board.json"), "utf8"));
+    return JSON.stringify({ ...board, columns: columns.map((name, i) => ({ id: `k${i}`, name })), updatedAt: "2099-01-01T00:00:00.000Z" });
+  };
+  const appColumns = () => {
+    const all = [...walk(dir)].filter((rel) => !rel.includes("/conflicts/") && !rel.startsWith("conflicts/"));
+    return parse(all.map((path) => ({ path, content: readFileSync(at(path), "utf8") }))).boards.find((b) => b.id === "a")!.columns.map((c) => c.name);
+  };
+  function* walk(root: string, rel = ""): Generator<string> {
+    for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) yield* walk(root, r);
+      else if (e.name.endsWith(".json")) yield r;
+    }
+  }
+
+  it("show the same columns in the app and the command, the copy being newer", () => {
+    writeFileSync(at("boards/a/board (1).json"), newer(["Idées", "Fait"]));
+    expect(store.board("Alpha").columns.map((c) => c.name)).toEqual(["Idées", "Fait"]);
+    expect(appColumns()).toEqual(["Idées", "Fait"]);
+  });
+
+  it("are merged into board.json and put away by the repair, with the sheet's and the settings'", () => {
+    writeFileSync(at("boards/a/board (1).json"), newer(["Idées", "Fait"]));
+    writeFileSync(at("settings.json"), JSON.stringify({ updatedAt: "2026-01-01T00:00:00.000Z", language: "fr" }));
+    writeFileSync(at("settings (1).json"), JSON.stringify({ updatedAt: "2026-02-01T00:00:00.000Z", language: "en" }));
+    expect(store.checkFolder().findings.map((f) => ("path" in f ? f.path : ""))).toEqual(expect.arrayContaining(["boards/a/board.json", "settings.json"]));
+    const { repaired } = store.repairFolder();
+    expect(repaired).toEqual(expect.arrayContaining(["boards/a/board.json", "settings.json"]));
+    expect(JSON.parse(readFileSync(at("boards/a/board.json"), "utf8")).columns.map((c: { name: string }) => c.name)).toEqual(["Idées", "Fait"]);
+    expect(JSON.parse(readFileSync(at("settings.json"), "utf8")).language).toBe("en");
+    expect(existsSync(at("boards/a/board (1).json")) || existsSync(at("settings (1).json"))).toBe(false);
+    expect(readdirSync(at("boards/a/conflicts")).some((n) => n.startsWith("board (1) "))).toBe(true);
+    expect(readdirSync(at("conflicts")).some((n) => n.startsWith("settings (1) "))).toBe(true);
+    expect(appColumns()).toEqual(["Idées", "Fait"]);
+    expect(store.checkFolder().findings.filter((f) => f.kind === "conflict" || f.kind === "copy")).toEqual([]);
+  });
+
+  it("a command's write to the board starts from the newer copy, and wins", () => {
+    writeFileSync(at("boards/a/board (1).json"), newer(["Idées", "Fait"]));
+    store.updateBoard("Alpha", { name: "Alpha 2" });
+    const main = JSON.parse(readFileSync(at("boards/a/board.json"), "utf8"));
+    expect(main.columns.map((c: { name: string }) => c.name)).toEqual(["Idées", "Fait"]);
+    expect(appColumns()).toEqual(["Idées", "Fait"]);
+    expect(store.board("Alpha 2").name).toBe("Alpha 2");
   });
 });

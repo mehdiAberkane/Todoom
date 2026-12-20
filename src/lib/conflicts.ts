@@ -11,11 +11,36 @@ export function cardFileId(name: string): string | null {
 /** board.json, or one of its conflict copies. */
 export const isBoardFile = (name: string) => /^board(?: \([0-9]{1,4}\))?\.json$/.test(name);
 
-/** « boards/<board>/cards/<id> (n).json »: what may be put away once merged. */
-export function isConflictCopy(path: string): boolean {
-  const p = path.split("/");
-  return p.length === 4 && p[0] === "boards" && /^[A-Za-z0-9_-]{1,128}$/.test(p[1]) && p[2] === "cards" && p[3].includes(" (") && cardFileId(p[3]) !== null;
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** « <stem> (n).json » → « <stem> (n) », when <stem> is one of `stems` (or any id when null). */
+function copyStem(name: string, stems: string[] | null): string | null {
+  const m = /^([A-Za-z0-9_-]{1,128}) \([0-9]{1,4}\)\.json$/.exec(name);
+  return m && (stems === null || stems.includes(m[1])) ? name.slice(0, -".json".length) : null;
 }
+
+/**
+ * Where a Drive conflict copy goes once merged (TOD-151, TOD-227): a card's copy
+ * (« boards/<b>/cards/<id> (n).json »), the board's (« board (n).json ») or its project
+ * sheet's (« info (n).json ») into the board's conflicts/ folder; the shared settings'
+ * (« settings (n).json ») into conflicts/ at the root. Kept there, never read again.
+ * null: not a conflict copy, nothing to move.
+ */
+export function conflictDestination(path: string, millis: number): string | null {
+  const p = path.split("/");
+  if (p.length === 1) {
+    const stem = copyStem(p[0], ["settings"]);
+    return stem && `conflicts/${stem} ${millis}.json`;
+  }
+  if (p[0] !== "boards" || !ID.test(p[1])) return null;
+  const stem = p.length === 4 && p[2] === "cards" ? copyStem(p[3], null) : p.length === 3 ? copyStem(p[2], ["board", "info"]) : null;
+  return stem && `boards/${p[1]}/conflicts/${stem} ${millis}.json`;
+}
+
+/** A conflict copy that may be put away once merged (see conflictDestination). */
+export const isConflictCopy = (path: string) => conflictDestination(path, 0) !== null;
+
+/** The file a conflict copy is a copy of: « board (1).json » → « board.json »; the path itself otherwise. */
+export const mainFileOf = (path: string) => path.replace(/ \([0-9]{1,4}\)\.json$/, ".json");
 
 /** Of two files of one card: the one updated last (no date: the oldest), then the one properly named. */
 export function isNewerFile(a: { name: string; updatedAt?: string }, b: { name: string; updatedAt?: string }): boolean {
