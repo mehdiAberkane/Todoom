@@ -3,6 +3,7 @@
 // loader (parse), so there is no second set of rules.
 import type { Board, Card } from "../types";
 import { claimLabel } from "./claim";
+import { keyClashes } from "./shortid";
 import { locale, t } from "./i18n";
 import { formatSize } from "./attachments";
 import type { IssueReason } from "./validate";
@@ -20,6 +21,7 @@ export type Finding =
   | { kind: "conflict"; path: string; copies: string[] }
   | { kind: "copy" | "tmp" | "lock"; path: string }
   | { kind: "duplicateNumber"; boardId: string; number: number; cards: string[] }
+  | { kind: "duplicateKey"; key: string; boards: string[] }
   | { kind: "deadLink"; cardId: string; other: string }
   | { kind: "orphan"; folder: Follower["folder"]; cardId: string; boardId?: string }
   | { kind: "staleClaim"; cardId: string; by: string; since: string }
@@ -59,6 +61,9 @@ export function diagnose(data: Examined, extra: { followers: Follower[]; coldIds
     if (file) known.add(file[1]);
   }
 
+  // Two boards with one key make « TOD-12 » ambiguous (TOD-274); the first keeps it.
+  for (const c of keyClashes(data.boards)) findings.push({ kind: "duplicateKey", key: c.key, boards: c.boards });
+
   for (const board of data.boards) {
     const cards = data.cards[board.id] ?? [];
     const numbers = new Map<number, string[]>();
@@ -93,6 +98,8 @@ export function findingText(f: Finding, names: { card: (id: string) => string; b
       return t(`doctor.${f.kind}`, { path: f.path });
     case "duplicateNumber":
       return t("doctor.duplicateNumber", { board: names.board(f.boardId), number: f.number, cards: f.cards.map(names.card).join(", ") });
+    case "duplicateKey":
+      return t("doctor.duplicateKey", { key: f.key, holder: names.board(f.boards[0]), others: f.boards.slice(1).map(names.board).join(", ") });
     case "deadLink":
       return t("doctor.deadLink", { card: names.card(f.cardId), other: f.other });
     case "orphan":

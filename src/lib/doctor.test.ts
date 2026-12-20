@@ -25,6 +25,16 @@ describe("folder health (TOD-162)", () => {
     expect(findings.map((f) => findingText(f, names)).join("\n")).toContain("boards/b/history/lost");
   });
 
+  it("reports two boards with one key, case ignored, and which one keeps it (TOD-274)", () => {
+    const other = { ...board, id: "o", name: "Outil", key: "tod", createdAt: "2026-02-01T00:00:00.000Z" } as Board;
+    const first = { ...board, createdAt: "2026-01-01T00:00:00.000Z" } as Board;
+    const [f] = diagnose({ boards: [other, first], cards: {}, issues: [], conflicts: [] }, { followers: [], coldIds: new Set(), now });
+    expect(f).toEqual({ kind: "duplicateKey", key: "TOD", boards: ["b", "o"] });
+    expect(findingText(f, { card: (id) => id, board: (id) => (id === "b" ? "Todoom" : "Outil") })).toBe(
+      "La clé TOD est celle de plusieurs tableaux : « Todoom » la garde, l'application donne une autre clé à Outil",
+    );
+  });
+
   it("compares a conflict copy to the card, and takes its content back without its number", () => {
     const current = card("a", { number: 4, title: "Maintenant" });
     const copy = card("a", { number: 9, title: "Avant", description: "Texte", columnId: "disparue" });

@@ -1115,6 +1115,45 @@ describe("a board's settings and life from the command (TOD-98)", () => {
   });
 });
 
+describe("a key of its own for each board (TOD-274)", () => {
+  const boardFile = (id: string) => JSON.parse(readFileSync(join(dir, "boards", id, "board.json"), "utf8"));
+  const writeBoard = (id: string, board: object) => {
+    mkdirSync(join(dir, "boards", id, "cards"), { recursive: true });
+    writeFileSync(join(dir, "boards", id, "board.json"), JSON.stringify(board));
+  };
+
+  it("keeps the key of a board in the trash, in any case", () => {
+    store.create("Todoom", "Dedans"); // gives the board its key, TOD
+    store.createBoard("Autre");
+    store.trashBoard("Todoom");
+    expect(() => store.updateBoard("Autre", { key: "tod" })).toThrow(/déjà celle du tableau « Todoom »/);
+    // A new board never gets it either.
+    expect(store.createBoard("Todo").key).not.toBe("TOD");
+  });
+
+  it("brings a board back from the trash with a new key when another board took it meanwhile", () => {
+    store.create("Todoom", "Dedans");
+    store.trashBoard("Todoom");
+    // Taken while it was in the trash: by another computer, or by hand.
+    writeBoard("b2", { id: "b2", name: "Outil", key: "TOD", createdAt: "2026-06-01T00:00:00.000Z", columns: [{ id: "todo", name: "À faire" }], labels: [] });
+    const back = store.restoreBoard("b1");
+    expect(back.trashed).toBe(false);
+    expect(boardFile("b1").key).toBe("TOD2");
+    expect(boardFile("b2").key).toBe("TOD");
+    expect(store.cards(store.board("Todoom")).map((c) => store.view(c, store.board("Todoom")).ref)).toEqual(["TOD2-1"]);
+  });
+
+  it("leads a short id to the board keeping the key when two carry it, as the app does, and says so in the check", () => {
+    const mine = store.create("Todoom", "La mienne");
+    writeBoard("b2", { id: "b2", name: "Outil", key: "tod", createdAt: "2099-01-01T00:00:00.000Z", columns: [{ id: "todo", name: "À faire" }], labels: [] });
+    expect(store.card("TOD-1").card.id).toBe(mine.id);
+    const { findings } = store.checkFolder();
+    expect(findings.map((f) => f.message)).toContain(
+      "La clé TOD est celle de plusieurs tableaux : « Todoom » la garde, l'application donne une autre clé à Outil",
+    );
+  });
+});
+
 describe("a board's columns from the command (TOD-97)", () => {
   const boardFile = () => JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
   const names = () => store.columns("Todoom").columns.map((c) => c.name);

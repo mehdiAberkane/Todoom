@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { archivedNumber, cleanKey, deriveKey, nextNumber, numbering, parseRef, refOf, refsIn } from "./shortid";
+import { archivedNumber, cleanKey, deriveKey, keyClashes, keyHolder, nextNumber, numbering, parseRef, refOf, refsIn, settledKeys } from "./shortid";
 import { boardProblem, cardProblem } from "./validate";
 
 const card = (id: string, createdAt: string, number?: number) => ({ id, createdAt, number }) as Card;
@@ -24,6 +24,37 @@ describe("board keys", () => {
     expect(cleanKey("a-b")).toBe("AB");
     expect(cleanKey("1AB")).toBeNull();
     expect(cleanKey("TOOLONGKEY")).toBeNull();
+  });
+});
+
+describe("a key of its own for each board (TOD-274)", () => {
+  const b = (id: string, key: string | undefined, createdAt: string, archivedAt: string | null = null) =>
+    ({ id, name: id === "a" ? "Tightscope" : "Test scope", key, createdAt, archivedAt }) as const;
+
+  it("counts « ts » and « TS » as one key, and finds no clash among distinct keys", () => {
+    expect(keyClashes([b("a", "TS", "2026-01-01"), b("b", "ts", "2026-02-01")])).toEqual([{ key: "TS", boards: ["a", "b"] }]);
+    expect(keyClashes([b("a", "TS", "2026-01-01"), b("b", "TS2", "2026-02-01"), b("c", undefined, "2026-03-01"), b("d", "", "2026-03-01")])).toEqual([]);
+  });
+
+  it("lets the oldest board out of the trash keep a key two computers gave at once, the same on both", () => {
+    const one = [b("b", "TS", "2026-02-01"), b("a", "TS", "2026-01-01")];
+    const other = [...one].reverse();
+    expect(keyClashes(one)).toEqual(keyClashes(other));
+    expect(keyHolder(one, "ts")?.id).toBe("a");
+    expect(settledKeys(one)).toEqual(new Map([["b", "TS2"]]));
+    expect(settledKeys(other)).toEqual(new Map([["b", "TS2"]]));
+    // A board in the trash never takes the key from one in use…
+    expect(keyHolder([b("a", "TS", "2026-01-01", "2026-03-01"), b("b", "TS", "2026-02-01")], "TS")?.id).toBe("b");
+    // …and keeps its own while nobody else uses it: it is not given a key, nor given away.
+    expect(settledKeys([b("a", "TS", "2026-01-01", "2026-03-01"), b("b", "TS", "2026-02-01")])).toEqual(new Map());
+    expect(settledKeys([b("a", "TS", "2026-01-01", "2026-03-01"), b("b", undefined, "2026-02-01")])).toEqual(new Map([["b", "TS2"]]));
+  });
+
+  it("gives a key to a board without one (made by hand, or imported), never one already taken", () => {
+    expect(settledKeys([b("a", "TS", "2026-01-01"), b("b", undefined, "2026-02-01"), b("c", "", "2026-03-01")])).toEqual(
+      new Map([["b", "TS2"], ["c", "TS3"]]),
+    );
+    expect(settledKeys([b("a", undefined, "2026-01-01", "2026-03-01")])).toEqual(new Map());
   });
 });
 

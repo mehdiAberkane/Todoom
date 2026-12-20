@@ -7,7 +7,7 @@ import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
-import { archivedNumber, deriveKey, numbering } from "./lib/shortid";
+import { archivedNumber, numbering, settledKeys } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
 import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
@@ -370,14 +370,14 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   // computer, so two of them doing it at once write the same thing.
   useEffect(() => {
     if (incomplete) return;
-    const taken = new Set(data.boards.map((b) => b.key).filter((k): k is string => !!k));
+    // A key of its own for each board (TOD-274): the oldest keeps a key two boards carry.
+    const keys = settledKeys(data.boards);
     const boards: { board: Board; atOnce: boolean }[] = [];
     const cards: { card: Card; number: number }[] = [];
     for (const b of data.boards) {
       if (b.archivedAt) continue;
       const list = data.cards[b.id] ?? [];
-      const key = b.key || deriveKey(b.name, taken);
-      taken.add(key);
+      const key = keys.get(b.id) ?? b.key;
       // The highest number gone to the archive, kept on the board: never given again (TOD-124).
       const kept = b.archivedNumber ?? 0;
       const archived = archivedNumber(b, list);
@@ -485,7 +485,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         boards={activeBoards}
         trashed={trashedBoards}
         cardsByBoard={data.cards}
-        onRestore={actions.restoreBoard}
+        onRestore={(b) => actions.restoreBoard(b, data.boards)}
         onPurge={actions.purgeBoard}
         currentId={page ? undefined : board?.id}
         counts={counts}

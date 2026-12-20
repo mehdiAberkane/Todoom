@@ -31,7 +31,7 @@ import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
-import { archivedNumber, cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
+import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
 import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
@@ -827,7 +827,8 @@ export class Store {
   card(wanted: string, boards?: Board[]): { card: Card; board: Board } {
     const ref = parseRef(wanted);
     if (ref) {
-      const board = (boards ?? this.boards(true)).find((b) => b.key?.toUpperCase() === ref.key);
+      // Two boards with one key (two computers at once): the one keeping it, as the app decides (TOD-274).
+      const board = keyHolder(boards ?? this.boards(true), ref.key);
       // Two cards with one number (two computers at once): the oldest keeps it, as the app decides.
       const [card, ...twins] = board ? this.cards(board).filter((c) => c.number === ref.number).sort(byAge) : [];
       if (twins.length) this.twins.set(card.id, twins.map((c) => c.id));
@@ -901,8 +902,10 @@ export class Store {
     } catch (e) {
       if (!(e instanceof TodoomError)) throw e;
       const ref = parseRef(wanted);
-      for (const board of boards ?? this.boards(true)) {
-        if (ref && board.key?.toUpperCase() !== ref.key) continue;
+      const all = boards ?? this.boards(true);
+      const holder = ref && keyHolder(all, ref.key);
+      for (const board of all) {
+        if (ref && board.id !== holder?.id) continue;
         const card = ref ? this.coldCards(board).find((c) => c.number === ref.number) : this.readCold(board, wanted.trim());
         if (card) return { card, board, cold: true };
       }
@@ -1386,7 +1389,11 @@ export class Store {
     if (board.archivedAt) {
       if (this.allBoards().some((b) => b.id !== board.id && normalize(b.name) === normalize(board.name)))
         throw new TodoomError(`Un autre tableau s'appelle déjà « ${board.name} » : renomme l'un des deux d'abord.`);
-      this.writeBoard(board, (raw) => ({ ...raw, archivedAt: null }));
+      // Its key taken meanwhile by another board: it comes back with a new one, as in the app (TOD-274).
+      const others = this.allBoards(true).filter((b) => b.id !== board.id);
+      const taken = !!board.key && others.some((b) => b.key?.toUpperCase() === board.key!.toUpperCase());
+      const key = taken ? deriveKey(board.name, others.map((b) => b.key).filter((k): k is string => !!k)) : undefined;
+      this.writeBoard(board, (raw) => ({ ...raw, ...(key ? { key } : {}), archivedAt: null }));
     }
     return this.boardDetail(board.id);
   }
