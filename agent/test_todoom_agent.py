@@ -1083,9 +1083,12 @@ class ClaimTest(unittest.TestCase):
 
 class ContextTest(unittest.TestCase):
     def test_the_board_context_goes_before_the_ticket(self):
-        with mock.patch.object(agent, "read_json", return_value={"description": "Dépôt : solaris\nRègle : pas de push"}), \
-             mock.patch.object(agent, "BOARD_DIR", Path("board")):
-            self.assertEqual(agent.board_context(), "Contexte du tableau (à respecter) :\nDépôt : solaris\nRègle : pas de push\n\n")
+        text = "Dépôt : solaris\nRègle : pas de push"
+        # Once approved on this computer (TOD-232, see test_context.py), as data between marks.
+        with mock.patch.object(agent, "read_json", return_value={"description": text}), \
+             mock.patch.object(agent, "BOARD_DIR", Path("board")), \
+             mock.patch.object(agent, "approved_contexts", return_value={"board": agent.fingerprint(text)}):
+            self.assertTrue(agent.board_context().endswith(f"<<<\n{text}\n>>>\n\n"))
         with mock.patch.object(agent, "read_json", return_value={}), mock.patch.object(agent, "BOARD_DIR", Path("board")):
             self.assertEqual(agent.board_context(), "")
         self.assertIn("{context}Ticket", agent.PROMPT)
