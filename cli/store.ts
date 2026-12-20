@@ -15,7 +15,7 @@ import { boardProblem, cardProblem, isId, LIMITS, MAX_DATA_FILE_BYTES, settingsP
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
 import { diagnose, findingText, FOLLOWERS, type Finding, type Follower } from "../src/lib/doctor";
 import { parse } from "../src/lib/loadFolder";
-import { cardFileId, isNewerFile } from "../src/lib/conflicts";
+import { cardFileId, conflictDestination, isBoardFile, isNewerFile } from "../src/lib/conflicts";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
 import { DEFAULT_KEEP, isSnapshotData, MAX_KEEP, MIN_KEEP, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
@@ -687,11 +687,32 @@ export class Store {
   }
 
   /** Every board of the folder, whatever the restriction (keys must stay unique across all). */
+  /**
+   * A board's board.json as the app reads it (TOD-227): of board.json and its Drive
+   * conflict copies (« board (1).json »), the one updated last; board.json on a tie.
+   * A copy that can't be used is left out.
+   */
+  private boardFile(id: string): unknown {
+    const main = readJson(this.dir, join(this.boardDir(id), "board.json")) as Board;
+    let best = { name: "board.json", raw: main };
+    for (const name of readdirSync(this.boardDir(id))) {
+      if (name === "board.json" || !isBoardFile(name)) continue;
+      try {
+        const raw = readJson(this.dir, join(this.boardDir(id), name)) as Board;
+        if (boardProblem(raw) || raw.id !== id) continue;
+        if (isNewerFile({ name, updatedAt: raw.updatedAt }, { name: best.name, updatedAt: best.raw.updatedAt })) best = { name, raw };
+      } catch {
+        /* unreadable: reported by the app */
+      }
+    }
+    return best.raw;
+  }
+
   private allBoards(includeTrashed = false): Board[] {
     const boards: Board[] = [];
     for (const id of this.boardIds()) {
       try {
-        const raw = readJson(this.dir, join(this.boardDir(id), "board.json"));
+        const raw = this.boardFile(id);
         // The id is also the folder name: one that differs (« ../x ») would lead out of the data folder.
         if (boardProblem(raw) || (raw as Board).id !== id) continue;
         const b = raw as Board;
@@ -756,6 +777,18 @@ export class Store {
     // A file that can't be used is still there: never written over.
     const main = join(this.boardDir(board.id), "cards", `${id}.json`);
     return existsSync(main) ? ((readJson(this.dir, main) as Card).updatedAt ?? "") : undefined;
+  }
+
+  /** Puts a conflict copy away (conflictDestination): kept, no longer read (TOD-227). */
+  private putAwayCopy(rel: string) {
+    const away = conflictDestination(rel, Date.now());
+    if (!away) return;
+    const from = join(this.dir, ...rel.split("/"));
+    if (!existsSync(from)) return;
+    const to = join(this.dir, ...away.split("/"));
+    mkdirUnder(this.dir, dirname(to));
+    refuseLinks(this.dir, from);
+    renameSync(from, to);
   }
 
   /** Puts the conflict copies of a card away, in the board's conflicts/ folder: kept, no longer read. */
@@ -1219,7 +1252,8 @@ export class Store {
    */
   private writeBoard(board: Board, change: (raw: Board) => Board): Board {
     const path = join(this.boardDir(board.id), "board.json");
-    const raw = readJson(this.dir, path) as Board;
+    // From the copy the app shows, if Drive left a newer one: written in board.json, it wins.
+    const raw = this.boardFile(board.id) as Board;
     const next = { ...change(raw), updatedAt: nextUpdatedAt(raw.updatedAt) };
     const problem = boardProblem(next);
     if (problem) throw new TodoomError(refusal("Tableau", problem));
@@ -1574,7 +1608,7 @@ export class Store {
     if (board.key) return board;
     const key = deriveKey(board.name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k));
     const path = join(this.boardDir(board.id), "board.json");
-    const raw = readJson(this.dir, path) as Board;
+    const raw = this.boardFile(board.id) as Board;
     writeAtomic(this.dir, path, { ...raw, key, updatedAt: nextUpdatedAt(raw.updatedAt) });
     return { ...board, key };
   }
@@ -3014,8 +3048,9 @@ export class Store {
     const copies: string[] = [];
     for (const rel of dataFiles(this.dir)) {
       // The archive is read on demand, put-away copies and snapshots never.
-      if (/^boards\/[^/]+\/(archive|conflicts)\//.test(rel)) continue;
-      if (/ \(\d{1,4}\)\.json$/.test(rel) && !/^boards\/[^/]+\/cards\//.test(rel)) copies.push(rel);
+      if (/^boards\/[^/]+\/(archive|conflicts)\//.test(rel) || rel.startsWith("conflicts/")) continue;
+      // A copy merged as the app does is a « conflict »; the others (a comment's…) are only listed.
+      if (/ \(\d{1,4}\)\.json$/.test(rel) && !conflictDestination(rel, 0)) copies.push(rel);
       const path = join(this.dir, ...rel.split("/"));
       try {
         const content = readUpTo(path, MAX_DATA_FILE_BYTES);
@@ -3063,11 +3098,11 @@ export class Store {
     const snapshot = this.writeSnapshot("manual").name;
     const repaired: string[] = [];
     for (const conflict of data.conflicts) {
-      const [, boardId, , file] = conflict.main.split("/");
-      const board = data.boards.find((b) => b.id === boardId);
-      if (!board) continue;
+      const [top, boardId, kind] = conflict.main.split("/");
+      // A card of a board that isn't there: left for the user.
+      if (top === "boards" && kind === "cards" && !data.boards.some((b) => b.id === boardId)) continue;
       if (conflict.content !== null) writeAtomic(this.dir, join(this.dir, ...conflict.main.split("/")), JSON.parse(conflict.content));
-      this.putAwayCopies(board, file.slice(0, -".json".length));
+      for (const copy of conflict.copies) this.putAwayCopy(copy);
       repaired.push(conflict.main);
     }
     for (const f of findings) {

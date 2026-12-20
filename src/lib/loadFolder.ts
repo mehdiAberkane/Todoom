@@ -2,7 +2,7 @@
 // the app and `todoom doctor` judge them by (TOD-162). No React, no browser.
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, FileEntry, HistoryEvent, Presence } from "../types";
 import { now, validDue } from "./utils";
-import { cardFileId, isBoardFile, isNewerFile } from "./conflicts";
+import { cardFileId, isBoardFile, isConflictCopy, isNewerFile, mainFileOf } from "./conflicts";
 import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { t } from "./i18n";
 import type { BoardInfo } from "./boardInfo";
@@ -34,7 +34,7 @@ export interface Data {
 }
 
 export interface CardConflict {
-  /** « boards/<b>/cards/<id>.json », which must hold the newest version. */
+  /** « boards/<b>/cards/<id>.json » (or board.json, info.json, settings.json: TOD-227), which must hold the newest version. */
   main: string;
   /** That version, when a copy holds it; null when `main` already does. */
   content: string | null;
@@ -147,6 +147,19 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
   const attachments = new Map<string, Attachment>();
   const info: Data["info"] = Object.create(null);
 
+  // board.json, info.json and settings.json with their Drive conflict copies (TOD-227): the
+  // one updated last wins, by the cards' rule; the app then writes it in the main file and
+  // puts the copies away, as for a card.
+  type WholeFile = { path: string; content: string; updatedAt?: string; name: string };
+  const wholeFiles = new Map<string, WholeFile[]>();
+  const wins = (file: { path: string; content: string }, updatedAt: unknown) => {
+    const main = mainFileOf(file.path);
+    const found: WholeFile = { path: file.path, content: file.content, updatedAt: typeof updatedAt === "string" ? updatedAt : undefined, name: file.path.split("/").pop()! };
+    const list = wholeFiles.get(main) ?? wholeFiles.set(main, []).get(main)!;
+    const best = list.reduce<WholeFile | null>((a, b) => (!a || isNewerFile(b, a) ? b : a), null);
+    list.push(found);
+    return !best || isNewerFile(found, best);
+  };
   for (const file of files) {
     const parts = file.path.split("/");
     const kind = kindOf(parts);
@@ -196,10 +209,9 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       continue;
     }
     if (kind === "info") {
-      // A Drive conflict copy of the sheet: the one written last wins.
+      // A Drive conflict copy of the sheet: the one written last wins, and is settled (TOD-227).
       const sheet = raw as BoardInfo;
-      const prev = info[sheet.boardId];
-      if (!prev || (sheet.updatedAt ?? "") > (prev.updatedAt ?? "")) info[sheet.boardId] = sheet;
+      if (wins(file, sheet.updatedAt)) info[sheet.boardId] = sheet;
       continue;
     }
     if (kind === "agent") {
@@ -220,8 +232,9 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       continue;
     }
     if (kind === "settings") {
+      if (file.path !== "settings.json" && !isConflictCopy(file.path)) continue;
       const s = { ...DEFAULT_SETTINGS, ...raw } as AppSettings;
-      if (s.updatedAt > settings.updatedAt) settings = s;
+      if (wins(file, raw.updatedAt)) settings = s;
     } else if (kind === "board") {
       // Only board.json and its conflict copies, in the folder of that very board.
       if (!isBoardFile(parts[2]) || raw.id !== parts[1]) {
@@ -230,8 +243,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       }
       const board = (same as Board | undefined) ?? normalizeBoard(raw);
       lastRead.set(file.path, { content: file.content, value: board });
-      const prev = boards.get(board.id);
-      if (!prev || board.updatedAt > prev.updatedAt) boards.set(board.id, board);
+      if (wins(file, board.updatedAt)) boards.set(board.id, board);
     } else {
       // A card is a file named after it, in its own board's folder (TOD-151).
       const wrong = cardFileId(parts[3]) !== raw.id ? "id" : typeof raw.boardId === "string" && raw.boardId !== parts[1] ? "boardId" : null;
@@ -257,6 +269,12 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     const winner = list.reduce((a, b) => (isNewerFile(b, a) ? b : a));
     const copies = list.filter((f) => f.path !== main).map((f) => f.path);
     if (copies.length) conflicts.push({ main, content: winner.path === main ? null : winner.content, copies });
+  }
+  for (const [main, list] of wholeFiles) {
+    const copies = list.filter((f) => f.path !== main && isConflictCopy(f.path)).map((f) => f.path);
+    if (!copies.length) continue;
+    const winner = list.reduce((a, b) => (isNewerFile(b, a) ? b : a));
+    conflicts.push({ main, content: winner.path === main ? null : winner.content, copies });
   }
 
   const byBoard: Record<string, Card[]> = {};

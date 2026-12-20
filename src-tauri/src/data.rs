@@ -440,8 +440,16 @@ fn conflict_stem(name: &str) -> Option<&str> {
         .then_some(stem)
 }
 
-/// Moves a card's conflict copy into its board's conflicts/ folder, never over a
-/// file there (TOD-151). Nothing else can be moved.
+/// A conflict copy's stem (« board (1) »), when its name before « (n) » is one of `stems` (any id when empty).
+fn copy_stem<'a>(name: &'a str, stems: &[&str]) -> Option<&'a str> {
+    conflict_stem(name).filter(|stem| {
+        let id = stem.split_once(" (").map_or("", |(id, _)| id);
+        stems.is_empty() || stems.contains(&id)
+    })
+}
+
+/// Moves a conflict copy (a card's, board.json's, info.json's, settings.json's) into its
+/// conflicts/ folder, never over a file there (TOD-151, TOD-227). Nothing else can be moved.
 pub(crate) fn put_away(root: &Path, rel: &str) -> Result<(), String> {
     let refused = || {
         tr(
@@ -450,12 +458,20 @@ pub(crate) fn put_away(root: &Path, rel: &str) -> Result<(), String> {
         )
     };
     let p: Vec<&str> = rel.split('/').collect();
-    let ["boards", board, "cards", name] = p.as_slice() else {
-        return Err(refused());
+    // conflictDestination of src/lib/conflicts.ts (TOD-227): a card's copy, the board's,
+    // its sheet's, into the board's conflicts/; the shared settings' into conflicts/.
+    let (folder, stem) = match p.as_slice() {
+        [name] => ("conflicts".to_string(), copy_stem(name, &["settings"])),
+        ["boards", board, "cards", name] if is_id(board) => {
+            (format!("boards/{board}/conflicts"), copy_stem(name, &[]))
+        }
+        ["boards", board, name] if is_id(board) => (
+            format!("boards/{board}/conflicts"),
+            copy_stem(name, &["board", "info"]),
+        ),
+        _ => return Err(refused()),
     };
-    let stem = conflict_stem(name)
-        .filter(|_| is_id(board))
-        .ok_or_else(refused)?;
+    let stem = stem.ok_or_else(refused)?;
     let source = resolve(root, rel)?;
     if !source.is_file() {
         return Ok(()); // already gone
@@ -463,10 +479,7 @@ pub(crate) fn put_away(root: &Path, rel: &str) -> Result<(), String> {
     let millis = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    let target = resolve(
-        root,
-        &format!("boards/{board}/conflicts/{stem} {millis}.json"),
-    )?;
+    let target = resolve(root, &format!("{folder}/{stem} {millis}.json"))?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -990,13 +1003,54 @@ mod tests {
         assert_eq!(listed.len(), 1);
         for no in [
             "boards/b1/cards/c1.json",
-            "boards/b1/board (1).json",
+            "boards/b1/other (1).json",
+            "settings.json",
+            "notes (1).json",
             "boards/../cards/c1 (1).json",
             "boards/b1/cards/c1 (x).json",
         ] {
             assert!(put_away(&root, no).is_err(), "{no}");
         }
         assert!(root.join("boards/b1/cards/c1.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn conflict_copies_of_the_board_its_sheet_and_the_settings_are_put_away_too() {
+        let root =
+            std::env::temp_dir().join(format!("todoom-conflicts-227-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1")).unwrap();
+        for copy in [
+            "boards/b1/board (1).json",
+            "boards/b1/info (2).json",
+            "settings (1).json",
+        ] {
+            fs::write(root.join(copy), "{}").unwrap();
+            put_away(&root, copy).unwrap();
+            assert!(!root.join(copy).exists(), "{copy}");
+        }
+        let names = |dir: &str| {
+            let mut n: Vec<String> = fs::read_dir(root.join(dir))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            n.sort();
+            n
+        };
+        let board = names("boards/b1/conflicts");
+        assert_eq!(board.len(), 2);
+        assert!(board[0].starts_with("board (1) ") && board[1].starts_with("info (2) "));
+        assert!(names("conflicts")[0].starts_with("settings (1) "));
+        // Never read again: conflicts/ at the root is no data folder.
+        let mut listed = Vec::new();
+        list(&root, &root, &mut listed);
+        assert!(
+            listed.is_empty(),
+            "{:?}",
+            listed.iter().map(|l| &l.rel).collect::<Vec<_>>()
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

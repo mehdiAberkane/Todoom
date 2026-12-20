@@ -184,6 +184,9 @@ Todoom/
   `<id>.json` et `<id> (n).json` du dossier de son tableau sont la même carte, la plus
   récente gagne ; l'application et l'agent fusionnent et rangent les copies dans
   `boards/<idTableau>/conflicts/` (jamais lu). Un autre nom ou un autre tableau : ignoré.
+  Même règle pour `board.json`, `info.json` et `settings.json` et leurs copies `board (n).json`…
+  (copies de `settings.json` rangées dans `conflicts/` à la racine) ; la commande lit aussi le
+  `board.json` le plus récent.
 - **Ordre** : `order` est décimal, déplacer une carte ne réécrit qu'elle. Chaque colonne a
   un tri (`sort` dans `board.json`) :
   - `manual` : l'ordre `order` ;
