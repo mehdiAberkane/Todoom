@@ -132,6 +132,7 @@ const BOARD: Check[] = [
   ["colorByPriority", optional((v) => typeof v === "boolean")],
   ["order", optional(isNumber)],
   ["category", optional(isId)],
+  ["workingOn", optional(isString)],
   ["archivedAt", nullable(isString)],
   ["createdAt", optional(isStamp)],
   ["updatedAt", optional(isStamp)],
@@ -150,6 +151,7 @@ const BOARD_LIMITS: Limit[] = [
   ["key", LIMITS.name, len],
   ["branchFormat", LIMITS.branch, len],
   ["repo", LIMITS.url, len],
+  ["workingOn", LIMITS.name, len],
 ];
 
 /** A card template of the user's (TOD-192): a card made from it must fit too. */

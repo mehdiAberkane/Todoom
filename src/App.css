@@ -404,6 +404,11 @@ textarea { resize: vertical; }
 .board-head { position: relative; z-index: 3; padding: 16px 22px 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); }
 .board-title-row { display: flex; align-items: baseline; gap: 14px; }
 .board-title { font-size: 22px; font-weight: 800; font-family: var(--font-heading); }
+/* Who works on the board (TOD-208), at the right of the title; empty, only while the mouse is on the header. */
+.working-on { margin-left: auto; align-self: center; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.working-on.empty { font-weight: 400; color: var(--muted); background: none; border-style: dashed; opacity: 0; }
+.board-head:hover .working-on.empty, .working-on.empty:focus-visible { opacity: 1; }
+.working-on-input { margin-left: auto; align-self: center; width: min(320px, 40%); font-size: 13px; }
 .board-stats { color: var(--muted); font-size: 13px; }
 .stat-overdue { color: var(--accent); font-weight: 600; }
 .board-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

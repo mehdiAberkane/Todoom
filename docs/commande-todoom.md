@@ -70,6 +70,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom category <nom> [--name <nouveau nom>] [--before <catégorie> \| --after <catégorie>]` | renomme une catégorie, ou la place avant ou après une autre |
 | `todoom category delete <nom>` | supprime une catégorie : ses tableaux restent, sans catégorie |
 | `todoom board <tableau> --category <catégorie>` / `--no-category` | range un tableau dans une catégorie, ou dans aucune |
+| `todoom board <tableau> --working <texte>` / `--no-working` | qui travaille sur le tableau (ordinateurs, agents), écrit à droite de son titre dans l'application ; `todoom board` et `todoom boards` le donnent (`workingOn`) |
 | `todoom templates` | modèles de carte : les tiens, communs à tous les tableaux, puis `bug`, `feature` et `audit`. `todoom create … --template <nom>` part de l’un d’eux |
 | `todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>] [--item <texte>]... [--label <nom>]... [--priority <nom> \| --no-priority]` | crée ou modifie un modèle ; `--from` reprend une carte, `--item` remplace la checklist |
 | `todoom templates delete <nom>` | supprime un de ses modèles ; les cartes déjà créées ne changent pas |

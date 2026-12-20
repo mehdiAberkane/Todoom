@@ -61,6 +61,8 @@ export interface Board {
   order?: number;
   /** The id of its category in the sidebar (TOD-203); absent, or a category that no longer exists: none. */
   category?: string;
+  /** Who works on the board, written by the user (TOD-208): « PC-Main + Claude ». Free text, one line. */
+  workingOn?: string;
   /** Set when the board is in the trash: hidden, restorable, deleted for good after a while. */
   archivedAt?: string | null;
   createdAt: string;
