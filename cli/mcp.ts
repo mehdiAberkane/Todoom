@@ -13,6 +13,7 @@ import { INFO_SECTIONS } from "../src/lib/boardInfo";
 import { PALETTES } from "../src/lib/appearance";
 import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 import { attachable, attachRoots } from "./attachSource";
+import { AGENT_DELETE_DELAY_MS } from "./agentRun";
 
 declare const __TODOOM_VERSION__: string;
 const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
@@ -174,7 +175,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   if (opts.board) store.restrictTo(opts.board);
   const roots = attachRoots(opts.attachFrom);
   // A trapped card must not chain « trash then delete » in one go (TOD-150).
-  const minAgeMs = opts.immediateDelete ? 0 : 24 * 3_600_000;
+  const minAgeMs = opts.immediateDelete ? 0 : AGENT_DELETE_DELAY_MS;
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
