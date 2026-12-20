@@ -10,6 +10,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Instantanés toujours restaurables.** Un seul fichier au nom inattendu dans le dossier (une copie Drive « board (1).json »…) n'entre plus dans les instantanés, et ne rend plus tout un instantané impossible à restaurer : un instantané ancien qui en contient se restaure, et Todoom dit quels fichiers il a laissés de côté.
 - **Réglages partagés jamais écrasés.** Une catégorie ou un modèle de carte créé sur un ordinateur n'est plus effacé par un réglage changé sur l'autre avant que Drive ait apporté le premier : les deux sont gardés. Et si `settings.json` est ignoré (⚠) ou pas encore téléchargé, Todoom refuse de l'écrire et le dit, au lieu de le remplacer par les réglages par défaut.
 - **Ctrl+Z n'efface plus le travail d'un agent.** Après un glisser, si un agent ou un autre ordinateur a changé la carte, puis que Todoom y a écrit de lui-même (PR fusionnée, numéro…), annuler remettait la carte comme avant le glisser et effaçait la colonne, la branche et la PR de l'agent. L'annulation est maintenant refusée (« changée depuis »).
+- **Une description bizarre ne fige plus l'application.** Une ligne « ```` » ou « ``` texte » faisait tourner l'affichage d'une carte sans fin, et de longs crochets « [[[[ » le ralentissaient beaucoup (même chose pour la copie de lecture du téléphone). Les titres « # C# » gardent aussi leur « # » final.
 
 ## v0.32.0
 
