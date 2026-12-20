@@ -129,6 +129,7 @@ describe("this computer's history file of a card, not read yet (TOD-225)", () =>
     return {
       state,
       write: async (_path: string, next: string, expected?: string) => {
+        if (state.content === null && expected) return "";
         if (state.content !== null && expected !== undefined && (JSON.parse(state.content).updatedAt ?? "") !== expected) return state.content;
         state.content = next;
         state.writes++;
@@ -165,5 +166,26 @@ describe("this computer's history file of a card, not read yet (TOD-225)", () =>
 
   it("puts the events in time order", () => {
     expect(unionEvents([event(3)], [event(1), event(3)]).map((e) => e.at)).toEqual([event(1).at, event(3).at]);
+  });
+});
+
+describe("a file gone since the change was made (TOD-224)", () => {
+  it("isn't written back: the change is dropped and the folder read again", async () => {
+    let content: string | null = null;
+    const backend = {
+      write: async (_path: string, next: string, expected?: string) => {
+        if (content === null && expected) return "";
+        content = next;
+        return null;
+      },
+    };
+    let gone = 0;
+    const card = { id: "c1", title: "Carte", updatedAt: "2026-12-01T00:00:00.000Z" };
+    expect(await writeOver(backend, "boards/a/cards/c1.json", JSON.stringify({ ...card, title: "Annulé" }), JSON.stringify(card), undefined, undefined, () => gone++)).toBe(true);
+    expect(content).toBeNull();
+    expect(gone).toBe(1);
+    // Without a base (a new card), it is written.
+    expect(await writeOver(backend, "boards/a/cards/c2.json", JSON.stringify({ ...card, id: "c2" }))).toBe(false);
+    expect(content).not.toBeNull();
   });
 });

@@ -102,13 +102,15 @@ const isJson = (text: string) => {
   }
 };
 
-/** Writes a data file; with `expected`, only over the version of that updatedAt, else gives back the one there. */
+/** Writes a data file; with `expected`, only over the version of that updatedAt, else gives back the one there ("" when it is gone). */
 export function writeData(root: string, rel: string, content: string, expected?: string): string | null {
   if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} dépasserait 5 Mo : pas écrit.`);
   if (!allowed(rel, "write")) throw new Refused(`Écriture refusée : ${rel} n'est pas un fichier de données Todoom.`);
   const target = resolve(root, rel);
   mkdirSync(dirname(target), { recursive: true });
   const size = sizeOf(target);
+  // A file with a date was expected and is gone: writing would bring it back (TOD-224).
+  if (size === null && expected) return "";
   if (size !== null) {
     if (size > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} est trop gros (plus de 5 Mo) : il n'est ni lu ni écrasé. Vérifie-le à la main.`);
     const current = readFileSync(target, "utf8");
