@@ -3,3 +3,6 @@ config.json
 
 # Created when the tests or the agent run
 __pycache__/
+
+# Board contexts approved on this computer (TOD-232)
+approved-contexts.json
