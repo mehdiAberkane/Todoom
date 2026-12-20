@@ -920,8 +920,13 @@ export class Store {
     if (this.scope) throw new TodoomError("Limité à un tableau (--board) : pas de nouveau tableau.");
     const boards = this.boards(true);
     if (boards.some((b) => !b.archivedAt && normalize(b.name) === normalize(title))) throw new TodoomError(`Un tableau « ${title} » existe déjà`);
-    const wanted = (opts.template ?? "dev").trim();
-    const template = wanted === "dev" || wanted === "simple" ? wanted : `copy:${this.board(wanted).id}`;
+    // None given: the one chosen in the settings, as in the app (TOD-204).
+    const wanted = opts.template?.trim();
+    const template = !wanted
+      ? defaultTemplate(this.chosenBoardTemplate(), boards.filter((b) => !b.archivedAt))
+      : wanted === "dev" || wanted === "simple"
+        ? wanted
+        : `copy:${this.board(wanted).id}`;
     let repo: string | undefined;
     if (opts.repo?.trim()) {
       if (!parseRepo(opts.repo)) throw new TodoomError(`Adresse de dépôt non reconnue : ${opts.repo} (https://github.com/propriétaire/dépôt ou https://gitlab.com/groupe/projet)`);
@@ -1090,6 +1095,15 @@ export class Store {
     if (split.base) this.writeSharedSettings({ ...split.base } as unknown as Record<string, unknown>);
     if (!problem && (Object.keys(split.patch.set).length || split.patch.remove.length || tops.length)) this.writeLocal(after);
     return this.settings();
+  }
+
+  /** The template a new board starts from in the settings (this computer's, else the shared one); none if they can't be read. */
+  private chosenBoardTemplate(): string | undefined {
+    try {
+      return mergeSettings(this.rawSettings() as unknown as AppSettings, this.rawLocal().local).boardTemplate;
+    } catch {
+      return undefined;
+    }
   }
 
   /** The interface language set in Todoom (this computer's, else the shared one), French when none. */
