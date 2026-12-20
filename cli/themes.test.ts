@@ -61,6 +61,34 @@ describe("the chart tooltips (TOD-202)", () => {
   });
 });
 
+describe("the floating menus of the Verre palette (TOD-206)", () => {
+  const rgb = (c: string) => {
+    if (c.startsWith("#")) return { hex: c, alpha: 1 };
+    const m = c.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+    expect(m, c).not.toBeNull();
+    return { hex: `#${m!.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`, alpha: Number(m![4]) };
+  };
+  const modes = [
+    ["dark", '[data-palette="verre"]'],
+    ["light", '[data-palette="verre"][data-theme="light"]'],
+  ] as const;
+
+  for (const [mode, selector] of modes) {
+    it(`are solid and read at WCAG AA (4.5:1), ${mode}`, () => {
+      const page = block(selector);
+      const menu = block(`:root${selector} :is(.sort-options, .link-results)`);
+      for (const surface of ["card", "card-hover"]) {
+        expect(rgb(menu[surface]).alpha, surface).toBe(1);
+        for (const text of ["text", "muted", "accent-2"]) {
+          expect(contrast(page[text], menu[surface]), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      // The selection bar and the undo toast float on the panel colour: nearly solid.
+      expect(rgb(page.panel).alpha).toBeGreaterThanOrEqual(0.95);
+    });
+  }
+});
+
 describe("the high contrast palette (TOD-141)", () => {
   const modes = {
     dark: block('[data-palette="contraste"]'),

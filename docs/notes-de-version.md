@@ -9,6 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Catégories de tableaux.** Regroupe tes tableaux dans la liste de gauche : « + Nouvelle catégorie », puis glisse un tableau sous elle. Une catégorie se replie, montre le total des cartes restantes de ses tableaux, ou ✓ quand tout est terminé. Un clic sur son nom ouvre sa page : où en est chaque tableau, les cartes à regarder, ses métriques. La supprimer garde ses tableaux. La commande `todoom` et le serveur MCP les gèrent aussi.
 - **Nouveau tableau créé par un agent.** Sans modèle précisé, la commande `todoom` et le serveur MCP suivent maintenant le modèle choisi dans les réglages (par exemple la copie d'un de tes tableaux), comme l'application, au lieu de prendre toujours « dev ».
+- **Thème Verre : menus lisibles.** Le menu de tri d'une colonne, Exporter, la limite de cartes, les cartes en attente et la recherche d'une carte à lier ont maintenant un fond plein : le texte de la colonne ne se voit plus à travers.
 
 ## v0.31.3
 
