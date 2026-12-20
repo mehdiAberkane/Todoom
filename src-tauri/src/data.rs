@@ -1471,9 +1471,11 @@ mod tests {
             fs::write(cards.join(format!("c{i}.json")), "card").unwrap();
         }
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        let deadline = Duration::from_millis(300);
+        // No slow file yet: a long deadline, so that a slow CI runner (a cold
+        // Windows one took more than 300 ms for these six) still reads them all.
+        // The load answers as soon as they are read.
         assert_eq!(
-            load_files(&root, &cache, &reading, deadline, slow_read)
+            load_files(&root, &cache, &reading, Duration::from_secs(10), slow_read)
                 .files
                 .len(),
             6
@@ -1489,6 +1491,7 @@ mod tests {
             })
         };
         // More pending (7) than there were to read (1): answers without panicking.
+        let deadline = Duration::from_millis(300);
         let loaded = load_files(&root, &cache, &reading, deadline, slow_read);
         emptier.join().unwrap();
         assert_eq!(loaded.pending.len(), 7);
