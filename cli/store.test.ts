@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, dirname } from "node:path";
+import { basename, join, dirname, relative, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
@@ -488,6 +488,37 @@ describe("two writers on the same computer", () => {
     // Just written by a process gone at once: not judged abandoned yet (Windows may still show a lock just given back).
     writeFileSync(abandoned, JSON.stringify({ pid: 999999, at: new Date().toISOString() }));
     expect(() => acquireLock(dir, { dir: lockDir, waitMs: 50 })).toThrow(LockBusy);
+    rmSync(lockDir, { recursive: true, force: true });
+  });
+
+  it("names one lock per folder, however its path is written (TOD-230)", () => {
+    const lockDir = mkdtempSync(join(tmpdir(), "todoom-lock-"));
+    const spellings = [dir, `${dir}/`, `${dir}${sep}`, dir.replaceAll(sep, "/"), join(dir, "boards", ".."), relative(process.cwd(), dir), dir.toUpperCase()];
+    expect(new Set(spellings.map((d) => lockPath(d, lockDir))).size).toBe(1);
+    rmSync(lockDir, { recursive: true, force: true });
+  });
+
+  it("puts the project sheet, the card templates and the categories under the lock too (TOD-230)", () => {
+    const lockDir = mkdtempSync(join(tmpdir(), "todoom-lock-"));
+    const waiting = new Store(dir, undefined, { dir: lockDir, waitMs: 50 });
+    waiting.saveCardTemplate("Modèle");
+    waiting.createCategory("En cours");
+    // Held under another spelling of the same folder: every write waits, then gives up.
+    const release = acquireLock(`${dir}${sep}`, { dir: lockDir });
+    try {
+      expect(() => waiting.updateBoardInfo("todoom", "tech", { languages: ["TypeScript"] })).toThrow(LockBusy);
+      expect(() => waiting.saveCardTemplate("Autre")).toThrow(LockBusy);
+      expect(() => waiting.deleteCardTemplate("Modèle")).toThrow(LockBusy);
+      expect(() => waiting.createCategory("En pause")).toThrow(LockBusy);
+      expect(() => waiting.updateCategory("En cours", { name: "Actif" })).toThrow(LockBusy);
+      expect(() => waiting.deleteCategory("En cours")).toThrow(LockBusy);
+    } finally {
+      release();
+    }
+    // Two writers of the same sheet, one after the other: both sections are kept.
+    new Store(dir, undefined, { dir: lockDir }).updateBoardInfo("todoom", "tech", { languages: ["TypeScript"] });
+    const sheet = new Store(dir, undefined, { dir: lockDir }).updateBoardInfo("todoom", "ci", { provider: "GitHub Actions" });
+    expect(sheet.filled).toEqual(expect.arrayContaining(["tech", "ci"]));
     rmSync(lockDir, { recursive: true, force: true });
   });
 
