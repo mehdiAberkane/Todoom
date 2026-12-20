@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "../lib/reviews";
-import { BranchCiLine, ReleaseLine, ReviewItem } from "./ReviewsPanel";
+import { BranchCiLine, ReleaseLine, ReviewItem, ReviewSections } from "./ReviewsPanel";
 import { MyWork } from "./MyWork";
 import { DEFAULT_SETTINGS } from "../lib/store";
 
@@ -30,6 +30,7 @@ const OPEN: Review[] = [
   review(28, "Bump vite from 7.1.0 to 7.2.0", { ci: "success", author: "dependabot" }),
   review(27, "Brouillon : schémas MCP stricts", { ci: "failure", draft: true }),
   review(26, "Sans CI", { ci: "none" }),
+  review(25, "Bump symphonia from 0.5.5 to 0.6.1", { ci: "failure", author: "dependabot", bot: true }),
 ];
 const MERGED: Review[] = [review(24, "Fold the Done column of a new simple board", { ci: "success", mergedAt: at })];
 const RELEASES: Release[] = (["running", "success", "failure"] as const).map((state) => ({
@@ -83,6 +84,9 @@ export function ReviewsDemo() {
         </button>
       </div>
       <aside className="reviews-panel" aria-label="PR/MR">
+        <ReviewSections open={OPEN} merged={MERGED} release={RELEASES[1]} main={MAIN[2]} repo={repo} board={board} cards={cards} onOpenCard={none} />
+      </aside>
+      <aside className="reviews-panel" aria-label="PR/MR, chaque ligne">
         {RELEASES.map((r) => (
           <ReleaseLine key={r.state} release={r} />
         ))}

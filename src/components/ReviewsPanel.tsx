@@ -5,8 +5,8 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
-import { cardOfReview, parseRepo, reviewLineState, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
-import { formatDateTime } from "../lib/utils";
+import { cardOfReview, openSections, parseRepo, reviewLineState, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { formatDateTime, localGet, localSet } from "../lib/utils";
 
 const REFRESH_MS = 60_000;
 
@@ -118,30 +118,85 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
           ) : (
             error && <ReviewErrorText error={error} />
           )}
-          {!error && <ReleaseLine release={shownRelease(release)} />}
-          {!error && <BranchCiLine ci={main} />}
-          {reviews && reviews.length === 0 && !error && <p className="muted reviews-empty">{t("reviews.none")}</p>}
-          {reviews && reviews.length > 0 && (
-            <ul className="reviews-list">
-              {reviews.map((r) => (
-                <ReviewItem key={r.url || r.number} review={r} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
-              ))}
-            </ul>
-          )}
-          {merged.length > 0 && (
-            <>
-              <h4 className="reviews-sub">{t("reviews.merged")}</h4>
-              <ul className="reviews-list merged">
-                {merged.map((r) => (
-                  <ReviewItem key={r.url || r.number} review={r} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
-                ))}
-              </ul>
-            </>
+          {!error && reviews && (
+            <ReviewSections open={reviews} merged={merged} release={shownRelease(release)} main={main} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
           )}
           {checkedAt && <p className="hint reviews-checked">{t("reviews.checkedAt", { date: formatDateTime(checkedAt) })}</p>}
         </>
       )}
     </aside>
+  );
+}
+
+const ROBOTS_FOLDED = "todoom-reviews-robots-folded";
+
+/**
+ * The panel's sections, top to bottom (TOD-207): the open ones of people and agents, by
+ * what they ask for first; those of robots (Dependabot…), foldable; the state of the
+ * repository (latest release, CI of the main branch); those merged in the last 24 hours.
+ */
+export function ReviewSections({
+  open,
+  merged,
+  release,
+  main,
+  repo,
+  board,
+  cards,
+  onOpenCard,
+}: {
+  open: Review[];
+  merged: Review[];
+  release: Release | null;
+  main: BranchCi | null;
+  repo: Repo;
+  board: Board;
+  cards: Card[];
+  onOpenCard: (id: string) => void;
+}) {
+  const [robotsFolded, setRobotsFolded] = useState(() => localGet(ROBOTS_FOLDED) === "1");
+  const { people, robots } = openSections(open);
+  const list = (items: Review[], className = "reviews-list") => (
+    <ul className={className}>
+      {items.map((r) => (
+        <ReviewItem key={r.url || r.number} review={r} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
+      ))}
+    </ul>
+  );
+  const foldRobots = () => {
+    localSet(ROBOTS_FOLDED, robotsFolded ? "0" : "1");
+    setRobotsFolded(!robotsFolded);
+  };
+  return (
+    <>
+      <section className="reviews-section">
+        <h4 className="reviews-sub">{t("reviews.section.open", { n: people.length })}</h4>
+        {people.length ? list(people) : <p className="muted reviews-empty">{t(robots.length ? "reviews.noneButRobots" : "reviews.none")}</p>}
+      </section>
+      {robots.length > 0 && (
+        <section className="reviews-section">
+          <h4 className="reviews-sub">
+            <button className="reviews-fold link-btn" onClick={foldRobots} aria-expanded={!robotsFolded} title={t("reviews.section.robotsTitle")}>
+              {robotsFolded ? "▸" : "▾"} {t("reviews.section.robots", { n: robots.length })}
+            </button>
+          </h4>
+          {!robotsFolded && list(robots)}
+        </section>
+      )}
+      {(release || main) && (
+        <section className="reviews-section">
+          <h4 className="reviews-sub">{t("reviews.section.state")}</h4>
+          <ReleaseLine release={release} />
+          <BranchCiLine ci={main} />
+        </section>
+      )}
+      {merged.length > 0 && (
+        <section className="reviews-section">
+          <h4 className="reviews-sub">{t("reviews.merged")}</h4>
+          {list(merged, "reviews-list merged")}
+        </section>
+      )}
+    </>
   );
 }
 

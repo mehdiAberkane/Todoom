@@ -4,7 +4,7 @@
 
 import { settled, type Settling } from "./settling";
 import type { AppSettings, Board, Card, Column } from "../types";
-import { cardOfReview, hostAllowed, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
+import { cardOfReview, hostAllowed, isBot, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
 import { isClosedColumn, isReviewColumn } from "./links";
 import { refOf } from "./shortid";
 import { claimLabel } from "./claim";
@@ -82,8 +82,7 @@ export function reviewNotifySettings(settings: AppSettings): ReviewNotifySetting
   };
 }
 
-/** Dependabot, Renovate, GitHub Apps, GitLab bot users. */
-export const isBot = (review: Review) => review.bot === true || /bot\]?$|^(dependabot|renovate)|_bot_/i.test(review.author);
+export { isBot };
 
 /**
  * The events between what was seen and what is there now. The first look
