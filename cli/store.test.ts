@@ -376,6 +376,22 @@ describe("files written by someone else in the synced folder", () => {
   });
 });
 
+describe("who works on a board (TOD-208)", () => {
+  it("is the user's line, kept on the board, cleared by null or an empty text", () => {
+    expect(store.boardDetail("Todoom").workingOn).toBeNull();
+    store.updateBoard("Todoom", { workingOn: "  PC-Main   +\n Claude " });
+    const file = () => JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
+    expect(file().workingOn).toBe("PC-Main + Claude");
+    expect(store.boardDetail("Todoom").workingOn).toBe("PC-Main + Claude");
+    expect(() => store.updateBoard("Todoom", { workingOn: "x".repeat(201) })).toThrow(/200 caractères/);
+    store.updateBoard("Todoom", { workingOn: " " });
+    expect(file().workingOn).toBeUndefined();
+    store.updateBoard("Todoom", { workingOn: "PC-Portable" });
+    store.updateBoard("Todoom", { workingOn: null });
+    expect("workingOn" in file()).toBe(false);
+  });
+});
+
 describe("a new board", () => {
   it("is made like in the app: template, key, last in the sidebar, context and repository", () => {
     const made = store.createBoard("Ongaku", { repo: "https://github.com/me/ongaku", description: "## Dépôt\nongaku" });

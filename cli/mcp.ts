@@ -213,6 +213,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
             key: b.key ?? null,
             trashed: !!b.archivedAt,
             category: store.categoryName(b),
+            workingOn: b.workingOn ?? null,
             columns: b.columns.map((c) => c.name),
             labels: b.labels.map((l) => l.name),
             priorities: prioritiesOf(b).map((p) => p.name),
@@ -295,7 +296,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         "Changes the settings given and keeps the others; only when the user asks. description replaces the board's context page: what was there is lost. " +
         "name must be free among the boards not in the trash; key is the short prefix of its cards (TOD), unique; repo (GitHub or GitLab address) shows its open PR/MR in the app; " +
         "onMerge says what happens to a card whose PR is merged (none, propose a move, or move), to mergeColumn (« A verifier » by default); " +
-        "before / after put it in the sidebar next to another board; category puts it in one of the sidebar's categories (list_categories), null in none.",
+        "before / after put it in the sidebar next to another board; category puts it in one of the sidebar's categories (list_categories), null in none; workingOn is who works on it (computers, agents), the user's own line.",
       inputSchema: {
         board: z.string().describe("Board name"),
         description: z.string().optional().describe("New context page (Markdown); replaces the old one"),
@@ -307,6 +308,11 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         mergeColumn: z.string().optional().describe("Column merged cards go to; \"\" for the board's « A verifier »"),
         dependencyDoneAt: z.enum(["done", "review"]).optional().describe("review: a dependency counts as done once in « A verifier »"),
         category: z.string().nullable().optional().describe("Its category in the sidebar, by name; null takes it out of any"),
+        workingOn: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Who works on the board (computers, agents), shown at the right of its title; written by the user: change it only when the user asks. null clears it"),
         colorByPriority: z.boolean().optional().describe("A card without a color of its own takes its priority's color"),
         before: z.string().optional().describe("Put it just before this board in the sidebar"),
         after: z.string().optional().describe("Put it just after this board in the sidebar"),

@@ -181,6 +181,11 @@
       "pattern": "^[A-Za-z0-9_-]{1,128}$",
       "description": "The id of its category in the sidebar (boardCategories of settings.json). Absent, or a category that no longer exists: none."
     },
+    "workingOn": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Who works on the board (computers, agents), written by the user; shown at the right of the board's title. Absent: nobody said."
+    },
     "archivedAt": {
       "type": [
         "string",

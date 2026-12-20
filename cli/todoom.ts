@@ -39,6 +39,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom info --guide                         comment un agent remplit la fiche depuis le dépôt
                                               (ce qu'il lit, comment il écrit)
   todoom board <tableau> --category <catégorie> | --no-category
+  todoom board <tableau> --working <texte> | --no-working
+                                              qui travaille dessus (ordinateurs, agents), à droite du titre
                                               range le tableau dans une catégorie de la liste, ou dans aucune
   todoom categories                           catégories de tableaux, dans l'ordre de la liste, avec leurs
                                               tableaux et ce qui reste à faire dessus
@@ -284,6 +286,8 @@ export async function main(argv: string[]): Promise<number> {
       "dependency-done-at": { type: "string" },
       category: { type: "string" },
       "no-category": { type: "boolean" },
+      working: { type: "string" },
+      "no-working": { type: "boolean" },
       name: { type: "string" },
       waiting: { type: "boolean" },
       before: { type: "string" },
@@ -365,6 +369,7 @@ export async function main(argv: string[]): Promise<number> {
             key: b.key ?? null,
             trashed: !!b.archivedAt,
             category: s.categoryName(b),
+            workingOn: b.workingOn ?? null,
             columns: b.columns.map((c) => c.name),
             labels: b.labels.map((l) => l.name),
             priorities: prioritiesOf(b).map((p) => p.name),
@@ -437,6 +442,7 @@ export async function main(argv: string[]): Promise<number> {
         mergeColumn: o["merge-column"],
         dependencyDoneAt: o["dependency-done-at"],
         category: o["no-category"] ? null : o.category,
+        workingOn: o["no-working"] ? null : o.working,
       };
       if (Object.values(changes).some((v) => v !== undefined)) s.updateBoard(id, changes);
       if (flag !== undefined) s.setColorByPriority(id, flag === "on");

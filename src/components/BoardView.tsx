@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { LIMITS } from "../lib/validate";
 import {
   closestCenter,
   closestCorners,
@@ -595,6 +596,11 @@ export function BoardView({
   const activeCard = activeId?.startsWith(CARD) ? cardById.get(activeId.slice(CARD.length)) : undefined;
   // How many cards the drag carries: more than one when the dragged card is in the selection.
   const dragGroup = activeCard && selection.has(activeCard.id) ? selection.size : 0;
+  // Who works on the board (TOD-208): an empty text takes the field away.
+  const saveWorkingOn = (text: string) => {
+    const { workingOn: _old, ...rest } = board;
+    actions.saveBoard(text ? { ...rest, workingOn: text } : rest);
+  };
   const activeColumn = activeId?.startsWith(COL) ? board.columns.find((c) => c.id === activeId.slice(COL.length)) : undefined;
   const filtering = query.trim() !== "" || labelFilter.length > 0 || priorityFilter.length > 0 || dueFilter !== "";
 
@@ -623,6 +629,7 @@ export function BoardView({
           </span>
           {waiting.length > 0 && <WaitingMenu cards={waiting} column={board.columns[0]?.name ?? ""} onOpen={setOpenCardId} />}
           <AgentStatusChips agents={agents} cardById={cardById} refOf={(c) => refOf(board, c)} />
+          <WorkingOn value={board.workingOn ?? ""} onSave={(text) => saveWorkingOn(text)} />
         </div>
         <button className={`board-context-line ${board.description ? "" : "empty"}`} onClick={() => setShowContext(true)} title={t("board.contextTitle")}>
           {contextSummary(board.description) ?? t("board.contextEmpty")}
@@ -958,5 +965,44 @@ function WaitingMenu({ cards, column, onOpen }: { cards: Card[]; column: string;
         </div>
       )}
     </span>
+  );
+}
+
+/**
+ * Who works on the board, at the right of its title (TOD-208): a line the user writes
+ * (« PC-Main + Claude »), seen on every computer. Empty, it only shows while the mouse
+ * is on the header. Enter or leaving the field saves it; Escape doesn't.
+ */
+function WorkingOn({ value, onSave }: { value: string; onSave: (text: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (draft === null) {
+    return (
+      <button className={`working-on ${value ? "" : "empty"}`} onClick={() => setDraft(value)} title={t("board.workingOnTitle")}>
+        {value ? `👥 ${value}` : t("board.workingOnEmpty")}
+      </button>
+    );
+  }
+  const commit = () => {
+    setDraft(null);
+    const text = draft.replace(/\s+/g, " ").trim();
+    if (text !== value) onSave(text);
+  };
+  return (
+    <input
+      className="working-on-input"
+      autoFocus
+      maxLength={LIMITS.name}
+      value={draft}
+      placeholder={t("board.workingOnPlaceholder")}
+      aria-label={t("board.workingOnTitle")}
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setDraft(null);
+      }}
+    />
   );
 }

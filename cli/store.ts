@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Attachment, Board, Card, Column, FileEntry, Label } from "../src/types";
-import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
+import { boardProblem, cardProblem, isId, LIMITS, MAX_DATA_FILE_BYTES, settingsProblem, type IssueReason } from "../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../src/lib/myWorkView";
 import { diagnose, findingText, FOLLOWERS, type Finding, type Follower } from "../src/lib/doctor";
 import { parse } from "../src/lib/loadFolder";
@@ -496,6 +496,8 @@ export interface BoardChanges {
   mergeColumn?: string;
   /** Its category in the sidebar (TOD-203), by name; null or "" takes it out of any. */
   category?: string | null;
+  /** Who works on it (TOD-208), free text; null or "" clears it. */
+  workingOn?: string | null;
   /** done (the default) or review: a dependency counts as done in « A verifier ». */
   dependencyDoneAt?: string;
 }
@@ -904,6 +906,7 @@ export class Store {
       onMerge: { action: b.onMerge?.action ?? "propose", column: b.columns.find((c) => c.id === b.onMerge?.columnId)?.name ?? null },
       dependencyDoneAt: b.dependencyDoneAt ?? "done",
       category: this.categoryName(b),
+      workingOn: b.workingOn ?? null,
       ...(b.archivedAt ? { trashedAt: b.archivedAt, purgeOn: toISODate(purgeDate(b)) } : {}),
       columns: b.columns.map((c) => c.name),
       labels: b.labels.map((l) => l.name),
@@ -1280,6 +1283,12 @@ export class Store {
     if (changes.category !== undefined) {
       if (!changes.category) drop.push("category");
       else patch.category = this.category(changes.category).id;
+    }
+    if (changes.workingOn !== undefined) {
+      const text = (changes.workingOn ?? "").replace(/\s+/g, " ").trim();
+      if (!text) drop.push("workingOn");
+      else if (text.length > LIMITS.name) throw new TodoomError(`Qui travaille dessus : ${LIMITS.name} caractères au plus`);
+      else patch.workingOn = text;
     }
     if (!Object.keys(patch).length && !drop.length) throw new TodoomError("Rien à modifier");
     this.writeBoard(board, (raw) => {
