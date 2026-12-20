@@ -3,3 +3,6 @@ config.json
 
 # Created when the tests or the agent run
 __pycache__/
+
+# Fingerprint of .git at the end of the last sandboxed ticket (TOD-235)
+git-setup-seen.json

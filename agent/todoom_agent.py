@@ -20,6 +20,7 @@ Settings live in config.json next to this file (see config.example.json).
 Usage: python todoom_agent.py [--once | --dry-run]
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -72,6 +73,13 @@ NETWORK_COMMANDS = {"fetch", "push", "ls-remote"}
 # Optional command that runs Claude elsewhere (container, other account), e.g.
 # ["docker", "run", "--rm", "-v", "{repo}:/work", "-w", "/work", "todoom-agent"].
 SANDBOX = []
+# Stops the sandbox of a call cut short (TOD-235): killing docker.exe leaves its container
+# running, the repository mounted. « sandbox_stop » in config.json, {name} in it and in
+# « sandbox » being the name given to each call; for docker or podman with {name}, rm --force.
+SANDBOX_STOP = []
+SANDBOX_NAME = None
+# What git's setup was at the end of the last sandboxed ticket, per repository, out of Drive (TOD-235).
+SETUP_SEEN_PATH = Path(__file__).with_name("git-setup-seen.json")
 # Claude runs without the user's own settings (their allow rules would widen what a ticket
 # may do) and without any MCP server, unless « claude_user_settings » is true in config.json.
 USER_SETTINGS = False
@@ -835,10 +843,17 @@ def run_with_prompt(prompt, *args, timeout):
     A sandbox command may not pass the input on (docker run without -i): there the
     prompt stays an argument while it fits.
     """
+    global SANDBOX_NAME
     as_argument = bool(SANDBOX) and len(prompt) <= MAX_ARGUMENT
+    SANDBOX_NAME = f"todoom-agent-{os.urandom(6).hex()}" if SANDBOX else None
     cmd = claude_cmd("-p", *([prompt] if as_argument else []), *args, *isolation())
     try:
         return run(cmd, timeout, env=claude_env(), input=None if as_argument else prompt)
+    except BaseException:
+        # Cut short (time out, stopped): the sandbox itself is stopped before .git is looked at.
+        if SANDBOX:
+            stop_sandbox(SANDBOX_NAME)
+        raise
     finally:
         # Here, so that no call to Claude, failed ones included, is followed by git without it (TOD-183).
         if SETUP is not None and git_setup_changed(SETUP):
@@ -956,8 +971,86 @@ def claude_path():
 def claude_cmd(*args):
     """The claude command line, inside SANDBOX when one is configured."""
     if SANDBOX:
-        return [part.replace("{repo}", str(REPO)) for part in SANDBOX] + ["claude", *args]
+        return [part.replace("{repo}", str(REPO)).replace("{name}", SANDBOX_NAME or "") for part in SANDBOX] + ["claude", *args]
     return [claude_path(), *args]
+
+
+class SandboxNotStopped(Exception):
+    """A sandbox cut short could not be stopped: it may still write the repository, the agent stops."""
+
+
+# What a stop command says when there was nothing left to stop.
+ALREADY_GONE = re.compile(r"no such container|no container with name|not found|is not running", re.IGNORECASE)
+
+
+def sandbox_stop_cmd(name):
+    if SANDBOX_STOP:
+        return [part.replace("{name}", name) for part in SANDBOX_STOP]
+    if any("{name}" in part for part in SANDBOX) and Path(SANDBOX[0]).stem.lower() in ("docker", "podman"):
+        return [SANDBOX[0], "rm", "--force", name]
+    return None
+
+
+def stop_sandbox(name):
+    """Stops the sandbox of a call cut short, or raises SandboxNotStopped."""
+    cmd = sandbox_stop_cmd(name)
+    if cmd is None:
+        raise SandboxNotStopped("aucun moyen de l'arrêter : mettez --name {name} dans « sandbox », ou réglez « sandbox_stop »")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise SandboxNotStopped(f"{' '.join(cmd)} : {e}") from e
+    if proc.returncode != 0 and not ALREADY_GONE.search(f"{proc.stderr}\n{proc.stdout}"):
+        raise SandboxNotStopped(f"{' '.join(cmd)} : {(proc.stderr or proc.stdout).strip()[-500:]}")
+    log.info("bac à sable %s arrêté", name)
+
+
+def stop_on_unstopped_sandbox(card_path, card, cols, error):
+    """The sandbox of a ticket cut short is maybe still running: no git command may run, the agent stops."""
+    add_comment(card, "--- Agent (ARRÊT) ---\nLe ticket a été interrompu, mais son bac à sable n'a pas pu être arrêté "
+                      f"({error}). Il peut encore écrire dans le dépôt : rien n'a été poussé. Arrêtez-le (docker ps), "
+                      "vérifiez .git/config et .git/hooks, puis relancez l'agent.")
+    move(card_path, read_json(card_path), COL_FAILED, cols)
+    write_status("stopped", None, force=True)
+    sys.exit(f"bac à sable non arrêté après un ticket interrompu : agent arrêté ({error})")
+
+
+def setup_digest(entries):
+    return hashlib.sha256(repr(sorted(entries.items())).encode("utf-8")).hexdigest()
+
+
+def remember_setup():
+    """At the end of a sandboxed ticket, after the agent's last git command: what git's setup is now."""
+    if SETUP is None:
+        return
+    try:
+        seen = load_json(SETUP_SEEN_PATH)
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        seen = {}
+    seen[str(REPO)] = {"dir": str(SETUP["dir"]), "included": [str(p) for p in SETUP["included"]],
+                       "digest": setup_digest(read_setup(SETUP["dir"], SETUP["included"]))}
+    tmp = SETUP_SEEN_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(seen, indent=2), encoding="utf-8")
+    os.replace(tmp, SETUP_SEEN_PATH)
+
+
+def check_setup_since_last_ticket():
+    """Stops the agent if git's setup changed since the end of the last sandboxed ticket, before any git command.
+
+    A sandbox still running after its ticket, or anything else, may have planted a
+    hook or a commondir there; the next git command would run it here.
+    """
+    try:
+        entry = load_json(SETUP_SEEN_PATH).get(str(REPO))
+        digest = setup_digest(read_setup(Path(entry["dir"]), [Path(p) for p in entry["included"]]))
+    except (OSError, json.JSONDecodeError, AttributeError, KeyError, TypeError):
+        return  # no ticket done here yet
+    if digest != entry["digest"]:
+        write_status("stopped", None, force=True)
+        sys.exit(f"La configuration git de {REPO} (.git/config, hooks, info, commondir) a changé depuis la fin du "
+                 "dernier ticket : agent arrêté avant toute commande git. Vérifiez-la ; si le changement vient de "
+                 f"vous, supprimez {SETUP_SEEN_PATH} pour repartir.")
 
 
 class SetupChanged(Exception):
@@ -1129,6 +1222,8 @@ def process(card_path, card, cols):
         return False
     card = fresh
     title = card["title"]
+    if SANDBOX:
+        check_setup_since_last_ticket()
     protect_git()
     if uncommitted(check=True):
         log.warning("dépôt modifié, ticket « %s » laissé en attente", title)
@@ -1149,6 +1244,11 @@ def process(card_path, card, cols):
     except Exception as e:
         log.exception("erreur imprévue sur « %s »", title)
         give_back(card_path, cols, f"Erreur imprévue de l'agent : {type(e).__name__}: {e}")
+    if SANDBOX:
+        try:
+            remember_setup()
+        except OSError:
+            log.exception("empreinte de .git non gardée")
     write_status("idle")
     log.info("En attente du prochain ticket...")
     return True
@@ -1250,6 +1350,8 @@ def work(card_path, card, cols, claim_events):
         ok, summary = run_claude(card, branch)
     except SetupChanged:
         stop_on_changed_setup(card_path, card, cols)
+    except SandboxNotStopped as e:
+        stop_on_unstopped_sandbox(card_path, card, cols, e)
     except subprocess.TimeoutExpired:
         ok, summary = False, f"Arrêté après {TICKET_TIMEOUT // 60} minutes."
     except subprocess.CalledProcessError as e:
@@ -1462,6 +1564,9 @@ def use(t):
     BOARD_DIR, REPO, PROJECT = t["board_dir"], t["repo"], t["project"]
     PROTECTED, CI_ON_PUSH = t["protected_paths"], t["ci_on_push"]
     CHECKS, BASE_BRANCH, REMOTE, TOOLS = t["checks"], t["base_branch"], t["remote"], t["tools"]
+    # At start and at each turn, before the agent's first git command here (TOD-235).
+    if SANDBOX:
+        check_setup_since_last_ticket()
     if t["forge"] == "auto":
         # Guessed once from the remote's address.
         url = git("remote", "get-url", REMOTE, check=False) if REPO.is_dir() else ""
@@ -1471,7 +1576,7 @@ def use(t):
 
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, ENV_KEEP, USER_SETTINGS, TARGETS, MAX_ATTEMPTS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, SANDBOX_STOP, ENV_KEEP, USER_SETTINGS, TARGETS, MAX_ATTEMPTS
     try:
         cfg = load_json(CONFIG_PATH)
     except FileNotFoundError:
@@ -1484,6 +1589,9 @@ def load_config():
     SANDBOX = cfg.get("sandbox", [])
     if not strings(SANDBOX):
         sys.exit("« sandbox » doit être une liste de chaînes, par exemple [\"docker\", \"run\", …].")
+    SANDBOX_STOP = cfg.get("sandbox_stop", [])
+    if not strings(SANDBOX_STOP):
+        sys.exit("« sandbox_stop » doit être une liste de chaînes, par exemple [\"docker\", \"rm\", \"--force\", \"{name}\"].")
     ENV_KEEP = cfg.get("env_keep", [])
     if not strings(ENV_KEEP):
         sys.exit("« env_keep » doit être une liste de noms de variables, par exemple [\"HTTPS_PROXY\"].")
@@ -1526,6 +1634,9 @@ def main():
     for t in TARGETS:
         use(t)
         log.info("agent démarré, surveille « %s » de %s (%s, %s)", COL_TRIGGER, BOARD_DIR, REPO, FORGE)
+    if SANDBOX and sandbox_stop_cmd("x") is None:
+        log.warning("ATTENTION : le bac à sable n'a pas de nom ({name}) ni de « sandbox_stop » : un ticket qui "
+                    "dépasse son délai arrêtera l'agent, faute de pouvoir arrêter son conteneur. Voir agent/README.md.")
     if not SANDBOX:
         log.warning("ATTENTION : Claude s'exécute avec tes droits (fichiers, clés SSH). Un ticket piégé peut "
                     "faire exécuter du code. Voir la section Sécurité de agent/README.md.")

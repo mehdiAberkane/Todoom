@@ -55,17 +55,19 @@ Du plus simple au plus solide :
    Le pire possible devient « des branches poussées sur ce projet », au lieu de « tout ce que ta clé SSH ouvre ».
 3. **Faire tourner Claude ailleurs que sous ton compte**, avec le réglage `sandbox` : une commande placée devant `claude`, où `{repo}` est remplacé par le chemin du dépôt. Par exemple un conteneur qui ne voit que le clone :
    ```json
-   "sandbox": ["docker", "run", "--rm", "-v", "{repo}:/work",
+   "sandbox": ["docker", "run", "--rm", "--name", "{name}", "-v", "{repo}:/work",
                "-v", "{repo}/.git/config:/work/.git/config:ro",
                "-v", "{repo}/.git/hooks:/work/.git/hooks:ro",
                "-v", "{repo}/.git/info:/work/.git/info:ro",
                "-w", "/work", "-e", "ANTHROPIC_API_KEY", "todoom-agent"]
    ```
-   où `todoom-agent` est une image contenant Go et Claude Code. Cet exemple est à adapter, il n'a pas été testé tel quel. Un compte Windows dédié est l'autre option, mais il ne voit pas ton Google Drive : seul l'appel à Claude doit y tourner, pas l'agent qui lit le tableau.
+   où `todoom-agent` est une image contenant Go et Claude Code, et `{name}` un nom que l'agent donne à chaque appel. Cet exemple est à adapter, il n'a pas été testé tel quel. Un compte Windows dédié est l'autre option, mais il ne voit pas ton Google Drive : seul l'appel à Claude doit y tourner, pas l'agent qui lit le tableau.
 
    Le conteneur voit aussi `.git` : un hook ou une ligne de `.git/config` (`core.fsmonitor`, `core.sshCommand`…) écrits depuis le bac à sable s'exécuteraient sur ton ordinateur au git suivant de l'agent. D'où les trois montages en lecture seule de l'exemple : `config`, `hooks` et `info`, ce qui fait tourner des commandes. Le reste de `.git` reste inscriptible, car Claude committe depuis le bac à sable (monter tout `.git` en lecture seule l'en empêcherait). Un dépôt avec des sous-modules ajoute de même `.git/modules`.
 
    En plus, avec `sandbox`, l'agent relit ces fichiers sans lancer git : avant le premier appel à Claude (qui choisit déjà le nom de la branche), puis juste après chaque appel, même raté, avant toute commande git. Il compare leur contenu, leur mode (un hook rendu exécutable), les liens, les fichiers qui envoient git lire une autre configuration (`commondir`, `config.worktree`, un fichier du dépôt nommé par `include.path`), ceux des sous-modules (`.git/modules`) et l'entrée `.git` du dépôt (remplacée par un fichier `gitdir: …`, elle enverrait git ailleurs). Si quelque chose a changé, il ne lance plus git, ne pousse rien, l'écrit sur la carte et s'arrête, le temps que tu vérifies. Les branches et commits écrits dans `.git` ne sont pas surveillés : ils ne font rien tourner, et l'agent ne pousse que la branche du ticket.
+
+   **Au délai d'un ticket** (TOD-235), arrêter `docker.exe` ne suffit pas : son conteneur continuerait, le dépôt monté en écriture, après le contrôle de `.git`. L'agent arrête donc le bac à sable lui-même, avant ce contrôle. Avec `docker` ou `podman` et `{name}` dans `sandbox`, il le fait avec `docker rm --force <nom>`. Sinon, il passe par la commande `sandbox_stop` (par exemple `["wsl", "docker", "rm", "--force", "{name}"]`). S'il ne peut pas l'arrêter (pas de `{name}` ni de `sandbox_stop`, ou une commande qui échoue), il écrit sur la carte et s'arrête. Il garde aussi l'empreinte de ces fichiers à la fin de chaque ticket, dans `git-setup-seen.json` à côté de `config.json` : au démarrage et avant chaque ticket, il la compare avant sa première commande git, et s'arrête si elle a changé entre-temps. Si le changement vient de toi (un `git config` dans le clone), supprime ce fichier pour repartir.
 
    Enfin, avec `sandbox`, les commandes git de l'agent laissent de côté ce que le ticket peut écrire dans les fichiers du dépôt :
    - les dépôts imbriqués et les sous-modules, dont git lirait la configuration en y cherchant des changements. Une modification non commitée dans un sous-module n'est donc pas signalée ;
@@ -113,14 +115,15 @@ Copier `config.example.json` en `config.json` et le remplir :
 | `remote` | dépôt distant où pousser (`origin` par défaut) |
 | `poll_seconds`, `ticket_timeout_minutes` | rythme de surveillance et durée maximale d'un ticket |
 | `max_attempts` | échecs de suite sur une carte avant que l'agent la laisse dans « Echec » avec un commentaire (3 par défaut, 0 : sans limite) ; un commentaire écrit à la main relance le compte |
-| `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) |
+| `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) ; `{repo}` y devient le chemin du dépôt, `{name}` le nom de l'appel |
+| `sandbox_stop` | commande qui arrête le bac à sable d'un ticket interrompu, `{name}` y devenant son nom. Vide par défaut : `docker rm --force {name}` (ou podman) si `sandbox` a `{name}` |
 | `protected_paths` | fichiers qu'une branche de ticket ne peut pas changer pour être poussée : `dossier/` (tout ce qu'il contient, depuis la racine), un nom sans `/` (ce fichier partout), sinon un chemin depuis la racine avec `*` et `?`. Remplace la liste par défaut (voir [Ce qui n'est pas poussé](#ce-qui-nest-pas-poussé-tod-236)) ; `[]` la retire |
 | `ci_on_push` | GitLab : `true` lance le pipeline au push (par défaut, `false` : poussé avec `ci.skip`) |
 | `env_keep` | variables d'environnement à passer en plus à Claude, par leur nom (vide par défaut). Par exemple `["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]` derrière un proxy, ou `["DOCKER_HOST"]` pour `sandbox` |
 
 Traiter une carte précise, une seule fois : `python agent/todoom_agent.py --card TOD-12`. Elle suit les mêmes règles que les autres : dans « En cours », libre et non archivée.
 
-Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tableau prend ses propres clés, sinon celles du haut du fichier, sinon les valeurs par défaut. `poll_seconds`, `ticket_timeout_minutes`, `sandbox` et `env_keep` valent pour tous. L'ancien format, un seul tableau en haut du fichier, marche toujours.
+Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tableau prend ses propres clés, sinon celles du haut du fichier, sinon les valeurs par défaut. `poll_seconds`, `ticket_timeout_minutes`, `sandbox`, `sandbox_stop` et `env_keep` valent pour tous. L'ancien format, un seul tableau en haut du fichier, marche toujours.
 
 ```json
 {
