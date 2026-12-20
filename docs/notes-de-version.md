@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Catégories de tableaux.** Regroupe tes tableaux dans la liste de gauche : « + Nouvelle catégorie », puis glisse un tableau sous elle. Une catégorie se replie, montre le total des cartes restantes de ses tableaux, ou ✓ quand tout est terminé. Un clic sur son nom ouvre sa page : où en est chaque tableau, les cartes à regarder, ses métriques. La supprimer garde ses tableaux. La commande `todoom` et le serveur MCP les gèrent aussi.
+
 ## v0.31.3
 
 - **Nom de colonne trop long.** Quand un nom de colonne est coupé, la souris dessus le montre en entier, par-dessus. Un clic le renomme toujours. Pareil pour le nom du tableau.

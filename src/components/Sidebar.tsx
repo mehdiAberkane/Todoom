@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { importFile, ImportError, type ImportedBoard } from "../lib/importer";
 import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { useDragSensors } from "../lib/dnd";
-import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Board, Card, Presence } from "../types";
+import type { Board, BoardCategory, Card, Presence } from "../types";
+import { dropBoard, groupBoards, headerItem, loadFolded, nameProblem, saveFolded, sidebarItems, workLeftOf, type BoardGroup } from "../lib/categories";
 import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
 import { Modal } from "./ui";
 import { Markdown } from "./Markdown";
@@ -37,7 +38,14 @@ interface Props {
   onImport: (board: ImportedBoard) => PreparedImport["skipped"];
   /** The template chosen in the settings, preselected for a new board. */
   defaultTemplate: string;
-  onMove: (movedId: string, ids: string[]) => void;
+  /** A board dragged in the list: its neighbours' ids in their new order, and its category (null: none) when it changes group. */
+  onMove: (movedId: string, ids: string[], category: string | null) => void;
+  /** The categories of boards (TOD-203), in their order. */
+  categories: BoardCategory[];
+  /** The category whose page is open, if any. */
+  openCategoryId?: string;
+  onOpenCategory: (id: string) => void;
+  onCreateCategory: (name: string) => void;
   settingsOpen: boolean;
   myWorkOpen: boolean;
   metricsOpen: boolean;
@@ -123,11 +131,22 @@ export function Sidebar(props: Props) {
   // The distance threshold keeps a plain click selecting the board.
   const sensors = useDragSensors();
 
+  // Categories (TOD-203): those folded here hide their boards; a board dropped among another category's goes into it.
+  const groups = useMemo(() => groupBoards(boards, props.categories), [boards, props.categories]);
+  const [folded, setFolded] = useState(loadFolded);
+  const toggleFold = (id: string) =>
+    setFolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      saveFolded(next);
+      return next;
+    });
+  const items = sidebarItems(groups, folded);
+
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return;
-    const ids = boards.map((b) => b.id);
-    const moved = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
-    onMove(String(active.id), moved);
+    if (!over) return;
+    const drop = dropBoard(groups, folded, String(active.id), String(over.id));
+    if (drop) onMove(String(active.id), drop.ids, drop.category);
   };
 
   // null: the default template from the settings, until another one is picked for this board.
@@ -183,8 +202,8 @@ export function Sidebar(props: Props) {
         )}
         <div className="section-title">{t("sidebar.boards")}</div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={boards.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-            {boards.map((b) => (
+          <SortableContext items={items} strategy={verticalListSortingStrategy}>
+            {groups.loose.map((b) => (
               <BoardLink
                 key={b.id}
                 board={b}
@@ -192,6 +211,30 @@ export function Sidebar(props: Props) {
                 count={counts[b.id] ?? 0}
                 onSelect={() => onSelect(b.id)}
               />
+            ))}
+            {groups.groups.map((g) => (
+              <Fragment key={g.category.id}>
+                <CategoryHead
+                  group={g}
+                  count={workLeftOf(g, counts)}
+                  folded={folded.has(g.category.id)}
+                  active={g.category.id === props.openCategoryId}
+                  holdsCurrent={g.boards.some((b) => b.id === currentId)}
+                  onToggle={() => toggleFold(g.category.id)}
+                  onOpen={() => props.onOpenCategory(g.category.id)}
+                />
+                {!folded.has(g.category.id) &&
+                  g.boards.map((b) => (
+                    <BoardLink
+                      key={b.id}
+                      board={b}
+                      active={b.id === currentId}
+                      count={counts[b.id] ?? 0}
+                      onSelect={() => onSelect(b.id)}
+                      inCategory
+                    />
+                  ))}
+              </Fragment>
             ))}
           </SortableContext>
         </DndContext>
@@ -219,6 +262,7 @@ export function Sidebar(props: Props) {
             </button>
           </div>
         )}
+        <NewCategory categories={props.categories} onCreate={props.onCreateCategory} />
         <ImportLink onImport={props.onImport} />
         <button
           className={`board-link sweep-link ${props.sweeping ? "active" : ""}`}
@@ -430,15 +474,95 @@ function UpdateBanner({ state, onInstall }: { state: UpdateState; onInstall: () 
   }
 }
 
+/**
+ * A category's line in the list (TOD-203): its arrow folds it, its name opens its page. The work left
+ * on its boards, added up; the ✓ when all of it is done; nothing on a category without boards.
+ * A drop target for the boards, never dragged itself.
+ */
+function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, onOpen }: {
+  group: BoardGroup;
+  count: number;
+  folded: boolean;
+  active: boolean;
+  /** The board shown is in it: said on the line while it is folded. */
+  holdsCurrent: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  const { setNodeRef, transform, transition, isOver } = useSortable({ id: headerItem(group.category.id), disabled: { draggable: true, droppable: false } });
+  const done = group.boards.length > 0 && count === 0;
+  const name = group.category.name;
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={`category-head ${done ? "done" : ""} ${active ? "active" : ""} ${folded && holdsCurrent ? "holds-current" : ""} ${isOver ? "drop-over" : ""}`}
+    >
+      <button className="category-fold" onClick={onToggle} aria-expanded={!folded} title={t(folded ? "category.unfold" : "category.fold", { name })}>
+        {folded ? "▸" : "▾"}
+      </button>
+      <button
+        className="category-link"
+        onClick={onOpen}
+        title={group.boards.length ? (count ? tn("category.workLeft", count, { boards: group.boards.length }) : t("category.allDone")) : t("category.emptyTitle")}
+      >
+        <span className="board-link-name">{name}</span>
+        {group.boards.length > 0 && (count > 0 ? <span className="count">{count}</span> : <span className="done-mark" aria-hidden="true">✓</span>)}
+      </button>
+    </div>
+  );
+}
+
+/** « + Nouvelle catégorie »: a field in its place until a name is given or Escape. */
+function NewCategory({ categories, onCreate }: { categories: BoardCategory[]; onCreate: (name: string) => void }) {
+  const [name, setName] = useState<string | null>(null);
+  if (name === null)
+    return (
+      <div className="import-board">
+        <button className="link" onClick={() => setName("")} title={t("category.newTitle")}>
+          {t("category.new")}
+        </button>
+      </div>
+    );
+  const problem = name.trim() ? nameProblem(categories, name) : null;
+  const create = () => {
+    if (!name.trim() || problem) return;
+    onCreate(name.trim());
+    setName(null);
+  };
+  return (
+    <div className="new-category">
+      <input
+        className="new-board"
+        autoFocus
+        placeholder={t("category.namePlaceholder")}
+        maxLength={LIMITS.name}
+        value={name}
+        aria-invalid={!!problem}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") create();
+          else if (e.key === "Escape") {
+            e.preventDefault();
+            setName(null);
+          }
+        }}
+        onBlur={() => !name.trim() && setName(null)}
+      />
+      {problem && <p className="check-failed">{t("category.taken")}</p>}
+    </div>
+  );
+}
+
 /** A board of the list, with the work left on it; dimmed when everything is done (TOD-174). */
-function BoardLink({ board, active, count, onSelect }: { board: Board; active: boolean; count: number; onSelect: () => void }) {
+function BoardLink({ board, active, count, onSelect, inCategory = false }: { board: Board; active: boolean; count: number; onSelect: () => void; inCategory?: boolean }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: board.id });
 
   return (
     <button
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`board-link ${count ? "" : "done"} ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
+      className={`board-link ${count ? "" : "done"} ${active ? "active" : ""} ${isDragging ? "dragging" : ""} ${inCategory ? "in-category" : ""}`}
       {...attributes}
       {...listeners}
       title={count ? tn("sidebar.workLeft", count) : t("sidebar.allDone")}

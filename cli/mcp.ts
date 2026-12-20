@@ -144,7 +144,7 @@ export interface McpOptions {
 }
 
 /** The tools --no-destructive takes away (TOD-163). */
-const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template"];
+const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template", "create_category", "update_category", "delete_category"];
 
 /** The parameters it takes away from the others: forcing, and what holds for every computer or prunes snapshots. */
 const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
@@ -212,11 +212,66 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
             name: b.name,
             key: b.key ?? null,
             trashed: !!b.archivedAt,
+            category: store.categoryName(b),
             columns: b.columns.map((c) => c.name),
             labels: b.labels.map((l) => l.name),
             priorities: prioritiesOf(b).map((p) => p.name),
           })),
       ),
+  );
+
+  server.registerTool(
+    "list_categories",
+    {
+      title: "List the categories of boards",
+      description:
+        "The categories grouping the boards in the app's sidebar, in their order, each with its boards and the cards not finished on them (allDone: everything is done), then the boards in no category.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.categories()),
+  );
+
+  server.registerTool(
+    "create_category",
+    {
+      title: "Create a category of boards",
+      description:
+        "A new category, last in the sidebar, for every computer; only when the user asks. boards go into it (a board is in one category at most). To put a board in it later: update_board with category.",
+      inputSchema: {
+        name: z.string().min(1).describe("Unique among the categories, case and accents ignored"),
+        boards: z.array(z.string()).optional().describe("Board names to put in it"),
+      },
+      annotations: writes,
+    },
+    ({ name, boards }) => run(() => store.createCategory(name, { boards })),
+  );
+
+  server.registerTool(
+    "update_category",
+    {
+      title: "Rename or move a category of boards",
+      description: "Renames a category, or puts it just before / after another one in the sidebar; only when the user asks.",
+      inputSchema: {
+        category: z.string().describe("Category name"),
+        name: z.string().min(1).optional().describe("Its new name"),
+        before: z.string().optional().describe("Put it just before this category"),
+        after: z.string().optional().describe("Put it just after this category"),
+      },
+      annotations: writes,
+    },
+    ({ category, ...changes }) => run(() => store.updateCategory(category, changes)),
+  );
+
+  server.registerTool(
+    "delete_category",
+    {
+      title: "Delete a category of boards",
+      description: "Deletes a category; only when the user asks. Its boards stay, in no category: no board or card is lost.",
+      inputSchema: { category: z.string().describe("Category name") },
+      annotations: replaces,
+    },
+    ({ category }) => run(() => store.deleteCategory(category)),
   );
 
   server.registerTool(
@@ -240,7 +295,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         "Changes the settings given and keeps the others; only when the user asks. description replaces the board's context page: what was there is lost. " +
         "name must be free among the boards not in the trash; key is the short prefix of its cards (TOD), unique; repo (GitHub or GitLab address) shows its open PR/MR in the app; " +
         "onMerge says what happens to a card whose PR is merged (none, propose a move, or move), to mergeColumn (« A verifier » by default); " +
-        "before / after put it in the sidebar next to another board.",
+        "before / after put it in the sidebar next to another board; category puts it in one of the sidebar's categories (list_categories), null in none.",
       inputSchema: {
         board: z.string().describe("Board name"),
         description: z.string().optional().describe("New context page (Markdown); replaces the old one"),
@@ -251,6 +306,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         onMerge: z.enum(["none", "propose", "move"]).optional(),
         mergeColumn: z.string().optional().describe("Column merged cards go to; \"\" for the board's « A verifier »"),
         dependencyDoneAt: z.enum(["done", "review"]).optional().describe("review: a dependency counts as done once in « A verifier »"),
+        category: z.string().nullable().optional().describe("Its category in the sidebar, by name; null takes it out of any"),
         colorByPriority: z.boolean().optional().describe("A card without a color of its own takes its priority's color"),
         before: z.string().optional().describe("Put it just before this board in the sidebar"),
         after: z.string().optional().describe("Put it just after this board in the sidebar"),

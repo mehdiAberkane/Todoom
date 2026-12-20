@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Board, Card, HistoryEvent } from "../types";
+import type { Board, BoardCategory, Card, HistoryEvent } from "../types";
 import { mergedHistory } from "../lib/activity";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../lib/metrics";
 import { formatDuration } from "../lib/timeline";
@@ -12,17 +12,20 @@ interface Props {
   boards: Board[];
   cards: Record<string, Card[]>;
   history: Record<string, Record<string, HistoryEvent[]>>;
-  /** "all", or the id of one board. */
+  /** "all", the id of one board, or "category:<id>" for the boards of a category (TOD-203). */
   scope: string;
+  categories?: BoardCategory[];
   onScope: (scope: string) => void;
   onOpenCard: (boardId: string, cardId: string) => void;
 }
 
 /** Figures for one board, or for every board: what is open, what got done, how long it takes. */
-export function MetricsPage({ boards, cards, history, scope, onScope, onOpenCard }: Props) {
+export function MetricsPage({ boards, cards, history, scope, categories = [], onScope, onOpenCard }: Props) {
+  const category = categories.find((c) => scope === `category:${c.id}`);
+  const shown = useMemo(() => (category ? boards.filter((b) => b.category === category.id) : boards), [boards, category]);
   const all = useMemo(
-    () => boards.map((b) => boardMetrics(b, cards[b.id] ?? [], (id) => mergedHistory(history[id]))),
-    [boards, cards, history],
+    () => shown.map((b) => boardMetrics(b, cards[b.id] ?? [], (id) => mergedHistory(history[id]))),
+    [shown, cards, history],
   );
   const one = all.find((m) => m.board.id === scope);
   const sum = useMemo(() => combined(one ? [one] : all), [one, all]);
@@ -35,13 +38,24 @@ export function MetricsPage({ boards, cards, history, scope, onScope, onOpenCard
     <div className="metrics">
       <header className="metrics-head">
         <h1>{t("metrics.title")}</h1>
-        <select className="settings-select" value={one ? scope : "all"} onChange={(e) => onScope(e.target.value)}>
+        <select className="settings-select" value={one || category ? scope : "all"} onChange={(e) => onScope(e.target.value)}>
           <option value="all">{t("metrics.allBoards")}</option>
-          {boards.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
+          {categories.length > 0 && (
+            <optgroup label={t("metrics.categories")}>
+              {categories.map((c) => (
+                <option key={c.id} value={`category:${c.id}`}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label={t("metrics.boards")}>
+            {boards.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </header>
 

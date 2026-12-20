@@ -22,7 +22,9 @@ import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer
 import { ImportRefused, prepareImport, type PreparedImport } from "../src/lib/importBoard";
 import { captureBoard } from "../src/lib/capture";
 import { applyPatch, isSharedOnly, mergeSettings, parseLocal, settingOrigin, splitSave, type LocalSettings, type SettingOrigin } from "../src/lib/localSettings";
-import type { AppSettings, CustomTemplate } from "../src/types";
+import type { AppSettings, BoardCategory, CustomTemplate } from "../src/types";
+import { addCategory, MAX_CATEGORIES, nameProblem, removeCategory, renameCategory } from "../src/lib/categories";
+import { workLeft } from "../src/lib/workLeft";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
@@ -486,6 +488,8 @@ export interface BoardChanges {
   onMerge?: string;
   /** The column merged cards go to, by name; "" for the board's « A verifier ». */
   mergeColumn?: string;
+  /** Its category in the sidebar (TOD-203), by name; null or "" takes it out of any. */
+  category?: string | null;
   /** done (the default) or review: a dependency counts as done in « A verifier ». */
   dependencyDoneAt?: string;
 }
@@ -893,6 +897,7 @@ export class Store {
       branchFormat: b.branchFormat ?? DEFAULT_BRANCH_FORMAT,
       onMerge: { action: b.onMerge?.action ?? "propose", column: b.columns.find((c) => c.id === b.onMerge?.columnId)?.name ?? null },
       dependencyDoneAt: b.dependencyDoneAt ?? "done",
+      category: this.categoryName(b),
       ...(b.archivedAt ? { trashedAt: b.archivedAt, purgeOn: toISODate(purgeDate(b)) } : {}),
       columns: b.columns.map((c) => c.name),
       labels: b.labels.map((l) => l.name),
@@ -1251,6 +1256,10 @@ export class Store {
       if (changes.dependencyDoneAt === "review") patch.dependencyDoneAt = "review";
       else if (changes.dependencyDoneAt === "done") drop.push("dependencyDoneAt");
       else throw new TodoomError(`Dépendance faite : ${changes.dependencyDoneAt} inconnu. Choix : done, review`);
+    }
+    if (changes.category !== undefined) {
+      if (!changes.category) drop.push("category");
+      else patch.category = this.category(changes.category).id;
     }
     if (!Object.keys(patch).length && !drop.length) throw new TodoomError("Rien à modifier");
     this.writeBoard(board, (raw) => {
@@ -1807,6 +1816,115 @@ export class Store {
 
   private refuseScopedTemplates() {
     if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les modèles de carte valent pour tous les tableaux.");
+  }
+
+  /** The categories of boards (TOD-203), in their sidebar order, from the shared settings. */
+  private boardCategories(): BoardCategory[] {
+    return (this.rawSettings() as unknown as AppSettings).boardCategories ?? [];
+  }
+
+  private category(wanted: string): BoardCategory {
+    return byName(this.boardCategories(), wanted, "Catégorie");
+  }
+
+  /** The name of a board's category; null for none, or for one that no longer exists. */
+  categoryName(board: Board): string | null {
+    if (!board.category) return null;
+    try {
+      return this.boardCategories().find((c) => c.id === board.category)?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The categories of boards (TOD-203), in the sidebar's order, each with its boards and the
+   * work left on them (the number the app shows; allDone: its ✓), then the boards of none.
+   */
+  categories() {
+    const list = this.boardCategories();
+    const boards = this.boards();
+    const today = toISODate(new Date());
+    const shown = (b: Board) => ({ name: b.name, key: b.key ?? null, workLeft: workLeft(b, this.cards(b), today) });
+    const known = new Set(list.map((c) => c.id));
+    return {
+      categories: list.map((c) => {
+        const mine = boards.filter((b) => b.category === c.id).map(shown);
+        const left = mine.reduce((n, b) => n + b.workLeft, 0);
+        return { name: c.name, boards: mine, workLeft: left, allDone: mine.length > 0 && left === 0 };
+      }),
+      withoutCategory: boards.filter((b) => !b.category || !known.has(b.category)).map(shown),
+    };
+  }
+
+  private categoryView(id: string) {
+    return this.categories().categories[this.boardCategories().findIndex((c) => c.id === id)];
+  }
+
+  private refuseScopedCategories() {
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les catégories valent pour tous les tableaux.");
+  }
+
+  private checkCategoryName(list: BoardCategory[], name: string, exceptId?: string) {
+    const problem = nameProblem(list, name, exceptId);
+    if (problem === "empty") throw new TodoomError("Catégorie : nom vide");
+    if (problem) throw new TodoomError(`Une catégorie « ${name.trim()} » existe déjà`);
+  }
+
+  /** A new category, last in the sidebar; the boards given go into it. */
+  createCategory(name: string, opts: { boards?: string[] } = {}) {
+    this.refuseScopedCategories();
+    const list = this.boardCategories();
+    this.checkCategoryName(list, name);
+    if (list.length >= MAX_CATEGORIES) throw new TodoomError(`${MAX_CATEGORIES} catégories au plus`);
+    // Every board found before anything is written.
+    const boards = (opts.boards ?? []).map((n) => this.board(n));
+    const id = uid();
+    this.writeCategories(addCategory(list, name, id));
+    for (const b of boards) this.writeBoard(b, (raw) => ({ ...raw, category: id }));
+    return this.categoryView(id);
+  }
+
+  /** Renames a category, or moves it just before or after another one in the sidebar. */
+  updateCategory(wanted: string, changes: { name?: string; before?: string; after?: string }) {
+    this.refuseScopedCategories();
+    const found = this.category(wanted);
+    if (changes.before && changes.after) throw new TodoomError("before ou after, pas les deux");
+    if (changes.name === undefined && !changes.before && !changes.after) throw new TodoomError("Rien à modifier");
+    let list = this.boardCategories();
+    if (changes.name !== undefined) {
+      this.checkCategoryName(list, changes.name, found.id);
+      list = renameCategory(list, found.id, changes.name);
+    }
+    const other = changes.before ?? changes.after;
+    if (other) {
+      const target = byName(list, other, "Catégorie");
+      if (target.id === found.id) throw new TodoomError("Une catégorie ne peut pas être placée par rapport à elle-même");
+      const moved = list.find((c) => c.id === found.id)!;
+      const rest = list.filter((c) => c.id !== found.id);
+      rest.splice(rest.indexOf(target) + (changes.after ? 1 : 0), 0, moved);
+      list = rest;
+    }
+    this.writeCategories(list);
+    return this.categoryView(found.id);
+  }
+
+  /** Deletes a category: its boards, trashed ones too, go back to those of none; nothing else is lost. */
+  deleteCategory(wanted: string) {
+    this.refuseScopedCategories();
+    const found = this.category(wanted);
+    const boards = this.allBoards(true).filter((b) => b.category === found.id);
+    for (const b of boards)
+      this.writeBoard(b, (raw) => {
+        const { category: _gone, ...rest } = raw;
+        return rest as Board;
+      });
+    this.writeCategories(removeCategory(this.boardCategories(), found.id));
+    return { deleted: found.name, boards: boards.map((b) => b.name) };
+  }
+
+  private writeCategories(boardCategories: BoardCategory[]) {
+    this.writeSharedSettings({ background: null, backgroundDim: 0.45, language: null, ...this.rawSettings(), boardCategories });
   }
 
   private writeTemplates(cardTemplates: CustomTemplate[]) {

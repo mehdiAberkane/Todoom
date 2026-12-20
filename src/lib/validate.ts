@@ -131,6 +131,7 @@ const BOARD: Check[] = [
   ["priorities", distinct(listOf(shaped([["id", isString], ["name", isString], ["color", isColor]])))],
   ["colorByPriority", optional((v) => typeof v === "boolean")],
   ["order", optional(isNumber)],
+  ["category", optional(isId)],
   ["archivedAt", nullable(isString)],
   ["createdAt", optional(isStamp)],
   ["updatedAt", optional(isStamp)],
@@ -179,6 +180,7 @@ const SETTINGS: Check[] = [
   ["weeklySummary", optional(isBoolean)],
   ["inbox", optional(isBoolean)],
   ["cardTemplates", (v) => listOf(isTemplate)(v) && len(v) <= LIMITS.items],
+  ["boardCategories", (v) => distinct(listOf(shaped([["id", isId], ["name", textUpTo(LIMITS.name, 1)]])))(v) && len(v) <= LIMITS.columns],
   ["updatedAt", optional(isStamp)],
 ];
 
@@ -314,7 +316,7 @@ export const settingsProblem = (raw: unknown) => problem(raw, SETTINGS, false);
  * Settings that hold for the whole data folder (TOD-121): only the shared settings.json has them.
  * Turned back on by one computer, two of them would turn the same phone idea into two cards.
  */
-export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox", "cardTemplates"];
+export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox", "cardTemplates", "boardCategories"];
 /** The settings a computer may hold for itself, over the shared ones; null there means the default value. */
 export const LOCAL_SETTINGS = SETTINGS.filter(([f]) => f !== "updatedAt" && !SHARED_ONLY_SETTINGS.includes(f)).map(
   ([f, ok]): Check => [f, (v) => v === null || ok(v)],

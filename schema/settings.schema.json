@@ -147,6 +147,19 @@
         }
       }
     },
+    "boardCategories": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Categories grouping the boards in the sidebar, in their order. Each board names its own (category in board.json). Shared by every computer; whether one is folded is each computer's own.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Unique among the categories, case and accents ignored." }
+        }
+      }
+    },
     "updatedAt": {
       "type": "string"
     }

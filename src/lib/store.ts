@@ -730,10 +730,22 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         writeJson(SETTINGS_PATH, saved);
       },
 
-      /** `ids` is the full sidebar order after the drop; only the moved board is rewritten when possible. */
-      moveBoard(boards: Board[], movedId: string, ids: string[]) {
+      /**
+       * `ids` is the sidebar order after the drop, of the boards around the moved one; only the
+       * moved board is rewritten when possible. With `category`, it also goes into that category
+       * (TOD-203), `ids` being then that category's boards; null takes it out of any.
+       */
+      moveBoard(boards: Board[], movedId: string, ids: string[], category?: string | null) {
         const byId = new Map(boards.map((b) => [b.id, b]));
-        for (const [id, order] of reorder(ids, movedId, (id) => byId.get(id)?.order)) {
+        const orders = new Map(reorder(ids, movedId, (id) => byId.get(id)?.order));
+        const moved = byId.get(movedId);
+        if (moved && category !== undefined && (moved.category ?? null) !== category) {
+          const { category: _was, ...rest } = moved;
+          const order = orders.get(movedId) ?? moved.order;
+          saveBoard({ ...rest, ...(category ? { category } : {}), ...(order !== undefined ? { order } : {}) });
+          orders.delete(movedId);
+        }
+        for (const [id, order] of orders) {
           const b = byId.get(id);
           if (b) saveBoard({ ...b, order });
         }

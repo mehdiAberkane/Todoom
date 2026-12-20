@@ -27,6 +27,7 @@ croisent :
 | Notion | Ce que c'est |
 |---|---|
 | **Tableau** | Un projet. A un nom, une **clé** (`TOD`), des colonnes, des étiquettes, des niveaux de priorité (P1, P2, P3 par défaut). |
+| **Catégorie** | Regroupe des tableaux dans la liste de gauche (« En cours », « En pause », une même application…). Un nom, une place ; la liste est dans `settings.json` (`boardCategories`), la catégorie d'un tableau dans son `board.json` (`category`). Elle affiche la somme des cartes restantes de ses tableaux, et a sa page. La replier ne vaut que pour l'ordinateur. Supprimée : ses tableaux restent, sans catégorie. |
 | **Fiche projet** | Tout ce qu'il faut savoir de l'application du tableau, par sections : identité et liens, technique, CI/CD, sécurité (SAST, SCA, secrets… trouvés ou non), qualité, releases, points d'attention, décisions, projets liés. Dans `info.json` du tableau ; pas de fichier, fiche vide. Lue avec `get_board_info`, écrite section par section avec `update_board_info` : signée et datée, un contrôle n'est « yes » que si son outil a été trouvé, avec le fichier en preuve, jamais de secret dedans. |
 | **Contexte du tableau** | Sa page « 📖 Contexte » (`description` de `board.json`) : dépôt, règles de travail, vocabulaire, sens des colonnes. **Un agent la lit avant de prendre un ticket et la suit** (`get_board`). |
 | **Dépôt du tableau** | `repo` de `board.json` : adresse GitHub ou GitLab. Ses PR/MR ouvertes s'affichent dans le panneau « ⑂ PR/MR », dans « Mon travail », et déclenchent des popups (lues avec `gh`/`glab`). Un hôte autre que github.com ou gitlab.com n’est interrogé qu’une fois autorisé sur l’ordinateur (question dans le panneau), et sans les jetons des variables d’environnement. Quand la PR/MR d'une carte est fusionnée, l'application attend que la carte reste inchangée quelques minutes (Drive peut être en retard), puis passe son état à `merged` et, selon `onMerge` de `board.json`, propose de déplacer la carte ou la déplace vers « A verifier » (jamais vers « Terminé », jamais une carte prise par un autre). Une carte prise sur un autre ordinateur n'est pas écrite du tout. Fermée sans fusion : `closed`. |
@@ -60,7 +61,8 @@ outil refusé pour cette raison ne se contourne pas par la commande : le dire à
 
 **Outils MCP** :
 - `get_board_info`, `update_board_info` : la fiche projet d'un tableau, une section à la fois ; `project_sheet_guide` : comment la remplir depuis le dépôt (voir « Remplir la fiche projet ») ;
-- `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste) ;
+- `list_boards`, `get_board`, `create_board` (seulement si l’utilisateur demande un nouveau tableau), `update_board` (contexte, nom, clé, dépôt, format de branche, `onMerge`, `colorByPriority`, place dans la liste, catégorie) ;
+- `list_categories`, `create_category`, `update_category`, `delete_category` : catégories de tableaux, communes à tous les ordinateurs ; les créer, changer ou supprimer : seulement si l'utilisateur le demande ;
 - `trash_board`, `restore_board`, `purge_board` (suppression définitive d'un tableau de la corbeille) ;
 - `list_columns`, `create_column`, `update_column` (aussi `collapsed` : replier ou ouvrir), `delete_column` (ses cartes sont archivées, pas effacées) ;
 - `list_labels`, `create_label`, `update_label`, `delete_label` : étiquettes, et niveaux de priorité avec `kind: "priority"` ; `createLabels: true` dans `create_card` / `update_card` crée une étiquette qui manque ;
@@ -160,7 +162,7 @@ En bref :
 
 ```
 Todoom/
-  settings.json                                     paramètres partagés (la base ; chaque ordinateur garde les siens hors de Drive)
+  settings.json                                     paramètres partagés (la base ; chaque ordinateur garde les siens hors de Drive), dont les catégories de tableaux
   .presence/<ordinateur>.json                       « aussi ouvert sur… »
   boards/<idTableau>/board.json                     nom, clé, colonnes, étiquettes, contexte, dépôt
   boards/<idTableau>/info.json                      fiche projet (absente : fiche vide)

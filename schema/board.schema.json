@@ -165,6 +165,11 @@
       "type": "number",
       "description": "Position in the sidebar, lowest first."
     },
+    "category": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "The id of its category in the sidebar (boardCategories of settings.json). Absent, or a category that no longer exists: none."
+    },
     "archivedAt": {
       "type": [
         "string",
