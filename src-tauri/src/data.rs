@@ -205,7 +205,7 @@ pub(crate) struct Listed {
     pub(crate) path: PathBuf,
     pub(crate) rel: String,
     modified: SystemTime,
-    len: u64,
+    pub(crate) len: u64,
 }
 
 impl Listed {
@@ -363,7 +363,7 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
 }
 
 /// As list, stopped once over `max` files.
-fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
+pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };

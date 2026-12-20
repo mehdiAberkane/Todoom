@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, type PendingOp, waits } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, pendingRetryDelay, settingsWritable, type PendingOp, waits } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -280,5 +280,16 @@ describe("a file that isn't UTF-8 text (TOD-219)", () => {
 
   it("a file still pending is read again less and less often, up to once a minute", () => {
     expect([1, 2, 3, 4, 5, 6, 50].map(pendingRetryDelay)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000]);
+  });
+});
+
+describe("the shared settings (TOD-217)", () => {
+  it("are never written while settings.json is left out or not downloaded yet", () => {
+    // Valid JSON the check refuses: the app shows the defaults, and must not write them.
+    const loaded = parse(files({ "settings.json": JSON.stringify({ updatedAt: "1", boardCategories: "pas une liste" }) }), [], []);
+    expect(loaded.issues.map((i) => i.path)).toContain("settings.json");
+    expect(settingsWritable(loaded.issues, [])).toBe(false);
+    expect(settingsWritable([], ["settings.json"])).toBe(false);
+    expect(settingsWritable([{ path: "settings (1).json" }], ["boards/b1/board.json"])).toBe(true);
   });
 });
