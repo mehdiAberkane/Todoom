@@ -163,6 +163,19 @@
 :root[data-palette="verre"] .sidebar,
 :root[data-palette="verre"] .column { backdrop-filter: blur(16px) saturate(140%); }
 
+/* The menus that float over a column (sort, export, card limit, waiting cards, card links)
+   take the cards' colour: see-through in this palette, the column's text showed through
+   them (TOD-206). They get a solid one of their own. */
+:root[data-palette="verre"] :is(.sort-options, .link-results) {
+  --card: #181c2c;
+  --card-hover: #262b40;
+}
+
+:root[data-palette="verre"][data-theme="light"] :is(.sort-options, .link-results) {
+  --card: #ffffff;
+  --card-hover: #e8ecf6;
+}
+
 /* The system draws the backdrop: the page lets it through. */
 :root[data-glass="native"],
 :root[data-glass="native"] body { background: transparent; }
