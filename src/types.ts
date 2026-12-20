@@ -23,6 +23,12 @@ export interface Column {
    * in this order.
    */
   sort?: string;
+  /**
+   * What the column means (TOD-205): "todo", "doing", "review", "done" or
+   * "abandoned". Absent (or unknown): read from its name, « Terminé » done,
+   * « Abandonné » / « Give Up » abandoned… (see columnRole in links.ts).
+   */
+  role?: string;
 }
 
 export interface Board {

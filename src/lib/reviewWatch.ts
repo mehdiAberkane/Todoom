@@ -5,8 +5,7 @@
 import { settled, type Settling } from "./settling";
 import type { AppSettings, Board, Card, Column } from "../types";
 import { cardOfReview, hostAllowed, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
-import { isDoneName } from "./links";
-import { isReviewName } from "./sorting";
+import { isClosedColumn, isReviewColumn } from "./links";
 import { refOf } from "./shortid";
 import { claimLabel } from "./claim";
 
@@ -243,15 +242,15 @@ export type MergeAction = "none" | "propose" | "move";
 export function mergeSetting(board: Board): { action: MergeAction; column: Column | null } {
   const action = board.onMerge?.action ?? "propose";
   // A done column chosen (the file is shared, anyone may write it) counts as none chosen.
-  const chosen = board.onMerge?.columnId ? board.columns.find((c) => c.id === board.onMerge!.columnId && !isDoneName(c.name)) : undefined;
-  return { action, column: chosen ?? board.columns.find((c) => isReviewName(c.name)) ?? null };
+  const chosen = board.onMerge?.columnId ? board.columns.find((c) => c.id === board.onMerge!.columnId && !isClosedColumn(c)) : undefined;
+  return { action, column: chosen ?? board.columns.find(isReviewColumn) ?? null };
 }
 
 /** Whether a card can still go to that column: not there yet, not finished, not archived. */
 export function mayMoveOnMerge(card: Card, board: Board, column: Column | null): column is Column {
   if (!column || card.archivedAt || card.columnId === column.id) return false;
   const current = board.columns.find((c) => c.id === card.columnId);
-  return !current || !isDoneName(current.name);
+  return !current || !isClosedColumn(current);
 }
 
 const takenElsewhere = (card: Card, here: string) => !!card.claimedBy && card.claimedBy.host !== here;

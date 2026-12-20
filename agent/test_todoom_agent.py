@@ -958,6 +958,20 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(agent.column_sort({"name": "En cours", "sort": "magic"}), "manual")
         self.assertEqual(agent.column_sort({"name": "Terminé"}), "updated")
 
+    def test_a_column_role_is_chosen_or_read_from_its_name(self):
+        # TOD-205: the same roles as the app's columnRole.
+        names = ["À faire", "En cours", "A verifier", "Terminé", "Give Up", "Abandonné", "Parking"]
+        self.assertEqual([agent.column_role({"name": n}) for n in names],
+                         ["todo", "doing", "review", "done", "abandoned", "abandoned", "todo"])
+        self.assertEqual(agent.column_role({"name": "Parking", "role": "abandoned"}), "abandoned")
+        self.assertEqual(agent.column_role({"name": "Terminé", "role": "magic"}), "done")
+        self.assertEqual(agent.column_sort({"name": "Archivé", "role": "done"}), "updated")
+
+    def test_cards_given_up_wait_on_nothing_in_their_column(self):
+        cards = [{"id": "a", "order": 0, "links": [{"type": "dependsOn", "cardId": "b"}]}, {"id": "b", "order": 1, "links": []}]
+        self.assertEqual([c["id"] for c in agent.below_waited_on(cards, {"name": "Give Up"}, {})], ["a", "b"])
+        self.assertEqual([c["id"] for c in agent.below_waited_on(cards, {"name": "À faire"}, {})], ["b", "a"])
+
 
 class ClaimTest(unittest.TestCase):
     """A card taken by someone else is left alone; the agent takes and releases the ones it works on."""

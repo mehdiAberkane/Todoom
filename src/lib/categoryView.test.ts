@@ -23,7 +23,11 @@ const today = "2026-12-20";
 
 describe("the page of a category (TOD-203)", () => {
   it("reads what a column's name says of its cards", () => {
-    expect(["À faire", "Backlog", "En cours", "A vérifier", "Echec", "Done"].map(columnKind)).toEqual(["todo", "todo", "doing", "review", "failed", "done"]);
+    const kinds = ["À faire", "Backlog", "En cours", "A vérifier", "Echec", "Done", "Give Up"].map((name) => columnKind({ name }));
+    expect(kinds).toEqual(["todo", "todo", "doing", "review", "failed", "done", "abandoned"]);
+    // A role chosen goes before the name (TOD-205).
+    expect(columnKind({ name: "Echec", role: "abandoned" })).toBe("abandoned");
+    expect(columnKind({ name: "Done", role: "todo" })).toBe("todo");
   });
 
   it("gives each board its cards column by column, the work left and its latest change", () => {

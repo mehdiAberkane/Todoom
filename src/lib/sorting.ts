@@ -1,7 +1,7 @@
 // Sorting a column, filtering by due date, and the filter each board remembers.
 
 import type { Board, Card, Column } from "../types";
-import { isDoneName, isReviewName, reviewUnblocks } from "./links";
+import { isClosedColumn, isDoneColumn, isReviewColumn, isReviewName, reviewUnblocks } from "./links";
 import { prioritiesOf } from "./priority";
 import { parseRef } from "./shortid";
 import { addDays, localGet, localSet, toISODate } from "./utils";
@@ -21,9 +21,9 @@ export { isReviewName };
  * where the user put them, and agents take the top one first; priorities only
  * group and colour them. « Terminé » alone keeps the latest change first.
  */
-export function columnSort(column: Pick<Column, "name" | "sort">): ColumnSort {
+export function columnSort(column: Pick<Column, "name" | "sort" | "role">): ColumnSort {
   if (column.sort && (COLUMN_SORTS as string[]).includes(column.sort)) return column.sort as ColumnSort;
-  if (isDoneName(column.name)) return "updated";
+  if (isDoneColumn(column)) return "updated";
   return "manual";
 }
 
@@ -50,7 +50,7 @@ export function columnCompare(column: Pick<Column, "name" | "sort">, board: Pick
   };
   const byDue = (a: Sortable, b: Sortable) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
   const late = (c: Sortable) => (c.due && c.due < today ? 0 : 1);
-  const lateFirst = isDoneName(column.name) ? () => 0 : (a: Sortable, b: Sortable) => late(a) - late(b);
+  const lateFirst = isClosedColumn(column) ? () => 0 : (a: Sortable, b: Sortable) => late(a) - late(b);
   const key: Record<SortKey, (a: Sortable, b: Sortable) => number> = {
     priority: (a, b) => rank(a) - rank(b) || byDue(a, b),
     due: (a, b) => byDue(a, b) || rank(a) - rank(b),
@@ -71,9 +71,9 @@ function bySort<T extends Sortable>(cards: T[], column: Pick<Column, "name" | "s
  * none in a column where cards no longer block (« Terminé », or « A verifier » on
  * a board set so). Links going round in a circle are ignored.
  */
-function waitsInColumn(cards: Waiting[], column: Pick<Column, "name">, board: Pick<Board, "dependencyDoneAt">, today = toISODate(new Date())): Map<string, string[]> {
+function waitsInColumn(cards: Waiting[], column: Pick<Column, "name" | "role">, board: Pick<Board, "dependencyDoneAt">, today = toISODate(new Date())): Map<string, string[]> {
   const deps = new Map<string, string[]>();
-  if (isDoneName(column.name) || (reviewUnblocks(board as Board) && isReviewName(column.name))) return deps;
+  if (isClosedColumn(column) || (reviewUnblocks(board as Board) && isReviewColumn(column))) return deps;
   // An archived card blocks nothing; a routine's next card is not on the board yet.
   const here = cards.filter((c) => !c.archivedAt && !(c.wakeOn && c.wakeOn > today));
   const ids = new Set(here.map((c) => c.id));

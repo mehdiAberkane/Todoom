@@ -27,7 +27,7 @@ import { addCategory, MAX_CATEGORIES, nameProblem, removeCategory, renameCategor
 import { workLeft } from "../src/lib/workLeft";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
-import { blocksNoMore, inverseOf, isDoneName, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
+import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
 import { archivedNumber, cleanKey, deriveKey, nextNumber, parseRef, refOf } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
@@ -438,6 +438,8 @@ export interface ColumnSettings {
   archiveAfter?: number | null;
   /** Folded to a narrow strip (true), or open (false), as the app's ⋯ › Replier does (TOD-112). */
   collapsed?: boolean;
+  /** What it means (TOD-205): todo, doing, review, done, abandoned; null: read from its name again. */
+  role?: string | null;
   /** Its place: just before or after this other column. */
   before?: string;
   after?: string;
@@ -466,6 +468,10 @@ function columnPatch(settings: ColumnSettings): Partial<Column> {
     patch[key] = n;
   }
   if (settings.collapsed === true) patch.collapsed = true;
+  if (settings.role !== undefined && settings.role !== null) {
+    if (!(COLUMN_ROLES as readonly string[]).includes(settings.role)) throw new TodoomError(`Rôle inconnu : ${settings.role}. Choix : ${COLUMN_ROLES.join(", ")} (ou auto : d'après le nom)`);
+    patch.role = settings.role;
+  }
   return patch;
 }
 
@@ -1259,7 +1265,7 @@ export class Store {
       let columnId = changes.mergeColumn === undefined ? board.onMerge?.columnId : undefined;
       if (changes.mergeColumn) {
         const column = this.column(board, changes.mergeColumn);
-        if (isDoneName(column.name)) throw new TodoomError(`« ${column.name} » est une colonne de fin : une carte fusionnée n'y va jamais d'elle-même`);
+        if (isClosedColumn(column)) throw new TodoomError(`« ${column.name} » est une colonne de fin : une carte fusionnée n'y va jamais d'elle-même`);
         columnId = column.id;
       }
       // The default (offer, to « A verifier ») is not written, as in the app.
@@ -1357,6 +1363,8 @@ export class Store {
         limit: c.limit ?? null,
         archiveAfter: c.archiveAfter ?? null,
         collapsed: !!c.collapsed,
+        role: columnRole(c),
+        roleChosen: !!c.role && columnRole(c) === c.role,
         cards: cards.filter((card) => card.columnId === c.id).length,
       })),
     };
@@ -1383,7 +1391,7 @@ export class Store {
     const board = this.board(wanted);
     const column = this.column(board, columnName);
     const { name, ...rest } = settings;
-    if (name === undefined && Object.values(rest).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : nom, place, tri, limite, archivage, repliée ou ouverte");
+    if (name === undefined && Object.values(rest).every((v) => v === undefined)) throw new TodoomError("Rien à modifier : nom, place, tri, limite, archivage, repliée ou ouverte, rôle");
     const patch = columnPatch(rest);
     if (patch.sort === "manual" && columnSort(column) !== "manual") {
       const cards = this.cards(board).filter((c) => c.columnId === column.id && !c.archivedAt);
@@ -1397,7 +1405,7 @@ export class Store {
       if (!current) throw new TodoomError(`La colonne « ${column.name} » n'existe plus`);
       const others = columns.filter((c) => c.id !== column.id);
       const next: Column = { ...current, ...patch, ...(name !== undefined ? { name: freeColumnName(others, name) } : {}) };
-      for (const k of ["limit", "archiveAfter"] as const) if (rest[k] === null) delete next[k];
+      for (const k of ["limit", "archiveAfter", "role"] as const) if (rest[k] === null) delete next[k];
       if (rest.collapsed === false) delete next.collapsed;
       const moved = rest.before !== undefined || rest.after !== undefined;
       return { ...raw, columns: moved ? placed(others, next, rest, (n) => this.column({ ...raw, columns: others }, n)) : columns.map((c) => (c.id === column.id ? next : c)) };

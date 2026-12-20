@@ -10,6 +10,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Catégories de tableaux.** Regroupe tes tableaux dans la liste de gauche : « + Nouvelle catégorie », puis glisse un tableau sous elle. Une catégorie se replie, montre le total des cartes restantes de ses tableaux, ou ✓ quand tout est terminé. Un clic sur son nom ouvre sa page : où en est chaque tableau, les cartes à regarder, ses métriques. La supprimer garde ses tableaux. La commande `todoom` et le serveur MCP les gèrent aussi.
 - **Nouveau tableau créé par un agent.** Sans modèle précisé, la commande `todoom` et le serveur MCP suivent maintenant le modèle choisi dans les réglages (par exemple la copie d'un de tes tableaux), comme l'application, au lieu de prendre toujours « dev ».
 - **Thème Verre : menus lisibles.** Le menu de tri d'une colonne, Exporter, la limite de cartes, les cartes en attente et la recherche d'une carte à lier ont maintenant un fond plein : le texte de la colonne ne se voit plus à travers.
+- **Colonnes « Abandonné ».** Les cartes rangées dans « Abandonné » ou « Give Up » ne comptent plus dans le travail restant : un tableau dont tout est terminé ou abandonné affiche enfin ✓. Elles ne bloquent plus les cartes qui dépendent d'elles, et ne comptent pas comme faites dans les métriques. Une colonne au nom inhabituel reçoit son rôle (à faire, en cours, à vérifier, terminé, abandonné) dans son menu ⋯ › Rôle ; la commande `todoom` et le serveur MCP le lisent et le changent aussi.
 
 ## v0.31.3
 

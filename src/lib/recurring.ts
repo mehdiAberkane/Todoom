@@ -6,7 +6,7 @@
 // once write the same file instead of two cards.
 import type { Board, Card } from "../types";
 import { uid } from "./ids";
-import { isDoneName } from "./links";
+import { isDoneColumn } from "./links";
 import { toISODate } from "./utils";
 import { cardProblem } from "./validate";
 
@@ -57,7 +57,7 @@ export const isAsleep = (card: Pick<Card, "wakeOn">, today: string) => !!card.wa
 export function pendingRepeats(boards: Board[], cards: Record<string, Card[]>): { card: Card; board: Board }[] {
   const out: { card: Card; board: Board }[] = [];
   for (const board of boards) {
-    const done = new Set(board.columns.filter((c) => isDoneName(c.name)).map((c) => c.id));
+    const done = new Set(board.columns.filter(isDoneColumn).map((c) => c.id));
     for (const card of cards[board.id] ?? []) if (card.repeat && !card.archivedAt && done.has(card.columnId)) out.push({ card, board });
   }
   return out;

@@ -3,8 +3,7 @@
 // from the cards' history (the app, the CLI and the agents record every move), so it
 // tells what happened, where the board files only tell how things are now.
 import type { Board, Card, HistoryEvent } from "../types";
-import { isDoneName } from "./links";
-import { isReviewName } from "./sorting";
+import { columnRole, isClosed, roleByName, type ColumnRole } from "./links";
 import { refOf } from "./shortid";
 import { staysOf } from "./timeline";
 import { formatDue, toISODate } from "./utils";
@@ -15,9 +14,6 @@ export const WEEKS_KEPT = 12;
 /** In progress longer than this, a card is said to linger. */
 export const LINGER_DAYS = 7;
 
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-const DOING_NAMES = ["en cours", "in progress", "doing"];
-const isDoingName = (name: string) => DOING_NAMES.includes(plain(name));
 /** "Board / Column" in a move between boards: the column is after the last " / ". */
 const columnOf = (value: string | null | undefined) => (value ?? "").split(" / ").pop()!.trim();
 const DAY = 86_400_000;
@@ -64,7 +60,11 @@ export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: str
   const from = start.toISOString();
   const to = end.toISOString();
   const within = (at: string | undefined) => !!at && at >= from && at < to;
-  const columnName = (card: Card) => board.columns.find((c) => c.id === card.columnId)?.name ?? "";
+  const roleNow = (card: Card): ColumnRole | null => {
+    const column = board.columns.find((c) => c.id === card.columnId);
+    return column ? columnRole(column) : null;
+  };
+  const into = (role: ColumnRole) => (name: string) => roleByName(board, name) === role;
   const out: WeekOfBoard = { board, finished: [], toReview: [], created: [], overdue: [], lingering: [], merged: [] };
   for (const card of cards) {
     const history = historyOf(card.id);
@@ -72,12 +72,13 @@ export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: str
     const movedInto = (test: (name: string) => boolean) => moves.some((e) => within(e.at) && test(columnOf(e.to)));
     const created = history.find((e) => e.field === "created")?.at ?? card.createdAt;
     if (within(created)) out.created.push(card);
-    if (movedInto(isDoneName)) out.finished.push(card);
-    if (!card.archivedAt && isReviewName(columnName(card)) && movedInto(isReviewName)) out.toReview.push(card);
+    if (movedInto(into("done"))) out.finished.push(card);
+    if (!card.archivedAt && roleNow(card) === "review" && movedInto(into("review"))) out.toReview.push(card);
     if (history.some((e) => e.field === "mergeRequest" && within(e.at) && (e.to ?? "").startsWith("merged ") && !(e.from ?? "").startsWith("merged "))) out.merged.push(card);
-    if (card.archivedAt || isDoneName(columnName(card))) continue;
+    // Nothing left to do on a finished or abandoned card (TOD-205).
+    if (isClosed(card, board)) continue;
     if (card.due && card.due < toISODate(end)) out.overdue.push(card);
-    if (isDoingName(columnName(card))) {
+    if (roleNow(card) === "doing") {
       const stay = staysOf(card, board, history).pop();
       const days = stay && !stay.guessed ? Math.floor((end.getTime() - Date.parse(stay.from)) / DAY) : 0;
       if (days > LINGER_DAYS) out.lingering.push({ card, days });

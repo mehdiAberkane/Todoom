@@ -2,7 +2,7 @@
 // the agent all record each column change with its time, so nothing more is
 // stored on the card, and cards moved before this existed get their dates too.
 import type { Board, Card, HistoryEvent } from "../types";
-import { isDoneName } from "./links";
+import { roleByName } from "./links";
 import { t } from "./i18n";
 import { toISODate } from "./utils";
 
@@ -59,7 +59,7 @@ export function datesOf(card: Card, board: Board, stays: Stay[]): CardDates {
   const start = stays.find((s) => !waiting(s.column));
   const started = start && !start.guessed ? start.from : null;
   const last = stays[stays.length - 1];
-  const finished = last && !last.guessed && isDoneName(last.column) ? last.from : null;
+  const finished = last && !last.guessed && roleByName(board, last.column) === "done" ? last.from : null;
   return { created: stays[0]?.from ?? card.createdAt, started, finished };
 }
 

@@ -650,6 +650,10 @@ def move(card_path, card, column, cols):
 # src/lib/sorting.ts): the agent takes them in that order.
 DONE_NAMES = {"termine", "terminee", "fini", "fait", "done", "finished", "closed", "clos", "cloture"}
 REVIEW_NAMES = {"a verifier", "a valider", "to review", "review", "in review"}
+ABANDONED_NAMES = {"abandonne", "abandonnee", "abandonnes", "abandon", "give up", "given up", "abandoned", "cancelled",
+                   "canceled", "annule", "annulee", "won't do", "wont do", "won't fix", "wontfix"}
+DOING_NAMES = {"en cours", "in progress", "doing"}
+ROLES = ("todo", "doing", "review", "done", "abandoned")
 SORTS = ("manual", "priority", "due", "created", "updated")
 DEFAULT_PRIORITIES = ["p1", "p2", "p3"]
 
@@ -658,11 +662,25 @@ def plain_name(text):
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().strip()
 
 
+def column_role(column):
+    """What a column means (TOD-205): its chosen role, else the one its name gives, as columnRole in links.ts."""
+    if column.get("role") in ROLES:
+        return column["role"]
+    name = plain_name(str(column.get("name", "")))
+    if name in DONE_NAMES:
+        return "done"
+    if name in ABANDONED_NAMES:
+        return "abandoned"
+    if name in REVIEW_NAMES:
+        return "review"
+    return "doing" if name in DOING_NAMES else "todo"
+
+
 def column_sort(column):
     """The column's own sort, else by hand but « Terminé » (latest first), as in the app."""
     if column.get("sort") in SORTS:
         return column["sort"]
-    if plain_name(str(column.get("name", ""))) in DONE_NAMES:
+    if column_role(column) == "done":
         return "updated"
     return "manual"
 
@@ -688,8 +706,8 @@ def valid_due(card):
 
 def below_waited_on(cards, column, board, today=None):
     """Each card moved just below the cards of its column it depends on (TOD-172), as the app shows it."""
-    name = plain_name(str(column.get("name", "")))
-    if name in DONE_NAMES or (board.get("dependencyDoneAt") == "review" and name in REVIEW_NAMES):
+    role = column_role(column)
+    if role in ("done", "abandoned") or (board.get("dependencyDoneAt") == "review" and role == "review"):
         return cards
     today = today or datetime.now().strftime("%Y-%m-%d")
     here = {c.get("id") for c in cards
@@ -762,7 +780,7 @@ def sorted_cards(cards, column, board, today=None):
     def due(card):
         return valid_due(card) or "9999"
 
-    done = plain_name(str(column.get("name", ""))) in DONE_NAMES
+    done = column_role(column) in ("done", "abandoned")
 
     def late(card):
         return 0 if not done and valid_due(card) and valid_due(card) < today else 1

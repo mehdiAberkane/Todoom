@@ -1,7 +1,7 @@
 // Links between cards, possibly on different boards. A link is stored on both
 // cards, each with its own direction: "A depends on B" on A is "B blocks A" on B.
 
-import type { Board, Card, CardLink, LinkType } from "../types";
+import type { Board, Card, CardLink, Column, LinkType } from "../types";
 
 export const LINK_TYPES: LinkType[] = ["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"];
 
@@ -31,26 +31,75 @@ export function withoutLink(card: Card, targetId: string): Card {
 }
 
 const DONE_NAMES = ["termine", "terminee", "fini", "fait", "done", "finished", "closed", "clos", "cloture"];
+const ABANDONED_NAMES = ["abandonne", "abandonnee", "abandonnes", "abandon", "give up", "given up", "abandoned", "cancelled", "canceled", "annule", "annulee", "won't do", "wont do", "won't fix", "wontfix"];
+const DOING_NAMES = ["en cours", "in progress", "doing"];
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
 /**
- * A card stops blocking once it is finished: archived, or in a column named
- * like « Terminé » or « Done ». Boards have no "done" flag on columns, so the
- * name is the signal.
+ * What a column means (TOD-205). « done »: finished, out of the work left, counted
+ * as done; « abandoned »: given up, out of the work left and blocking nothing, but
+ * not counted as done; « review »: waiting for the user's look; « doing », « todo ».
+ */
+export const COLUMN_ROLES = ["todo", "doing", "review", "done", "abandoned"] as const;
+export type ColumnRole = (typeof COLUMN_ROLES)[number];
+
+/** The role a column's name gives it (case and accents ignored); any other name is work to do. */
+export function roleOfName(name: string): ColumnRole {
+  const p = plain(name);
+  if (DONE_NAMES.includes(p)) return "done";
+  if (ABANDONED_NAMES.includes(p)) return "abandoned";
+  if (REVIEW_NAMES.includes(p)) return "review";
+  return DOING_NAMES.includes(p) ? "doing" : "todo";
+}
+
+/** The role chosen for a column, else the one its name gives. A role the app doesn't know is ignored. */
+export function columnRole(column: Pick<Column, "name" | "role">): ColumnRole {
+  return column.role && (COLUMN_ROLES as readonly string[]).includes(column.role) ? (column.role as ColumnRole) : roleOfName(column.name);
+}
+
+/** The role of a column known by its name only (history keeps names): the board's column of that name, else the name. */
+export function roleByName(board: Pick<Board, "columns"> | undefined, name: string): ColumnRole {
+  const column = board?.columns.find((c) => plain(c.name) === plain(name));
+  return column ? columnRole(column) : roleOfName(name);
+}
+
+export const isDoneColumn = (column: Pick<Column, "name" | "role">) => columnRole(column) === "done";
+export const isReviewColumn = (column: Pick<Column, "name" | "role">) => columnRole(column) === "review";
+/** Done or abandoned: no work left in it. */
+export const isClosedColumn = (column: Pick<Column, "name" | "role">) => {
+  const role = columnRole(column);
+  return role === "done" || role === "abandoned";
+};
+
+const columnOfCard = (card: Card, board: Board | undefined) => board?.columns.find((c) => c.id === card.columnId);
+
+/**
+ * A card really done: archived, or in a « done » column (« Terminé », « Done »,
+ * or chosen so). What metrics, the week's summary and routines count.
  */
 export function isFinished(card: Card, board: Board | undefined): boolean {
   if (card.archivedAt) return true;
-  const column = board?.columns.find((c) => c.id === card.columnId);
-  return !!column && isDoneName(column.name);
+  const column = columnOfCard(card, board);
+  return !!column && isDoneColumn(column);
+}
+
+/**
+ * No work left on a card: finished, or given up (an « abandoned » column, TOD-205).
+ * What the work left, the ✓, the calendar and reminders go by.
+ */
+export function isClosed(card: Card, board: Board | undefined): boolean {
+  if (isFinished(card, board)) return true;
+  const column = columnOfCard(card, board);
+  return !!column && columnRole(column) === "abandoned";
 }
 
 /** A column name meaning finished: « Terminé », « Done »… (case and accents ignored). */
-export const isDoneName = (name: string) => DONE_NAMES.includes(plain(name));
+export const isDoneName = (name: string) => roleOfName(name) === "done";
 
 /** Columns where cards wait for the user's review: taken in the order they arrived. */
 const REVIEW_NAMES = ["a verifier", "a valider", "to review", "review", "in review"];
 /** « A verifier » and its other names: work done, waiting for the user's review. */
-export const isReviewName = (name: string) => REVIEW_NAMES.includes(plain(name));
+export const isReviewName = (name: string) => roleOfName(name) === "review";
 
 /** The board lets its cards stop blocking once they wait for review (TOD-102); off unless chosen. */
 export const reviewUnblocks = (board: Board | undefined) => board?.dependencyDoneAt === "review";
@@ -62,10 +111,11 @@ export const reviewUnblocks = (board: Board | undefined) => board?.dependencyDon
  * the week's summary, archiving) stays isFinished.
  */
 export function blocksNoMore(card: Card, board: Board | undefined): boolean {
-  if (isFinished(card, board)) return true;
+  // A card given up will never be done: nothing waits for it any more (TOD-205).
+  if (isClosed(card, board)) return true;
   if (!reviewUnblocks(board)) return false;
-  const column = board?.columns.find((c) => c.id === card.columnId);
-  return !!column && isReviewName(column.name);
+  const column = columnOfCard(card, board);
+  return !!column && isReviewColumn(column);
 }
 
 export interface Located {

@@ -7,6 +7,7 @@ import { DangerButton, InlineEdit } from "./ui";
 import { emptyColumnLine } from "../lib/utils";
 import { refOf } from "../lib/shortid";
 import { COLUMN_SORTS, columnSort, type ColumnSort } from "../lib/sorting";
+import { COLUMN_ROLES, columnRole, roleOfName } from "../lib/links";
 import { locale, t, tn } from "../lib/i18n";
 
 interface Props {
@@ -216,7 +217,7 @@ function SortChoices({ current, onSort }: { current: ColumnSort; onSort: (sort: 
   );
 }
 
-/** ⋯ on a column: its sort, collapse it, set its card limit and its automatic archiving. */
+/** ⋯ on a column: its sort, collapse it, its role, set its card limit and its automatic archiving. */
 function ColumnMenu({
   column,
   onSort,
@@ -267,6 +268,20 @@ function ColumnMenu({
           >
             {t("column.collapse")}
           </button>
+          <label className="menu-limit" title={t("column.roleTitle")}>
+            {t("column.role")}
+            <select
+              value={column.role && column.role === columnRole(column) ? column.role : ""}
+              onChange={(e) => onUpdate({ role: e.target.value || undefined })}
+            >
+              <option value="">{t("column.roleAuto", { role: t(`column.role.${roleOfName(column.name)}`) })}</option>
+              {COLUMN_ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {t(`column.role.${role}`)}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="menu-limit">
             {t("column.limit")}
             <input

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { blocksNoMore, checklistDone, indexCards, inverseOf, isFinished, isLinkType, knownLinks, openBlockers, withLink, withoutLink } from "./links";
+import { blocksNoMore, checklistDone, columnRole, indexCards, inverseOf, isClosed, isFinished, isLinkType, knownLinks, openBlockers, roleByName, roleOfName, withLink, withoutLink } from "./links";
 import { cardProblem } from "./validate";
 
 const board = (id: string, columns: string[]): Board => ({
@@ -116,6 +116,36 @@ describe("a dependency done from « A verifier » (TOD-102)", () => {
     const waiting = card("waiting", "p", "p-c0", { links: [{ type: "dependsOn", cardId: "onQuick" }, { type: "dependsOn", cardId: "onPlain" }] });
     const index = indexCards([plainBoard, quick], { p: [onPlain, waiting], q: [onQuick] });
     expect(openBlockers(waiting, index).map((l) => l.card.id)).toEqual(["onPlain"]);
+  });
+});
+
+describe("the role of a column (TOD-205)", () => {
+  it("is read from its name, case and accents ignored", () => {
+    const names = ["À faire", "Backlog", "EN COURS", "A vérifier", "Terminé", "Done", "Give Up", "Abandonné", "Won't do", "Parking", "Echec"];
+    expect(names.map(roleOfName)).toEqual(["todo", "todo", "doing", "review", "done", "done", "abandoned", "abandoned", "abandoned", "todo", "todo"]);
+  });
+
+  it("is the one chosen, a role this version doesn't know being ignored", () => {
+    expect(columnRole({ name: "Parking", role: "abandoned" })).toBe("abandoned");
+    expect(columnRole({ name: "Terminé", role: "todo" })).toBe("todo");
+    expect(columnRole({ name: "Terminé", role: "magic" })).toBe("done");
+    // History keeps names: the board's column of that name gives its role.
+    const b: Board = { ...board("r", ["Parking"]), columns: [{ id: "r-c0", name: "Parking", role: "done" }] };
+    expect(roleByName(b, "parking")).toBe("done");
+    expect(roleByName(b, "Give up")).toBe("abandoned");
+  });
+
+  it("closes a card given up without counting it as finished, and it blocks nothing any more", () => {
+    const b = board("g", ["À faire", "Terminé", "Give Up"]);
+    const givenUp = card("gone", "g", "g-c2");
+    expect(isFinished(givenUp, b)).toBe(false);
+    expect(isClosed(givenUp, b)).toBe(true);
+    expect(blocksNoMore(givenUp, b)).toBe(true);
+    const waiting = card("waiting", "g", "g-c0", { links: [{ type: "dependsOn", cardId: "gone" }] });
+    expect(openBlockers(waiting, indexCards([b], { g: [givenUp, waiting] }))).toEqual([]);
+    // A column chosen as done counts as finished, whatever its name.
+    const chosen: Board = { ...b, columns: b.columns.map((c) => (c.id === "g-c0" ? { ...c, role: "done" } : c)) };
+    expect(isFinished(card("x", "g", "g-c0"), chosen)).toBe(true);
   });
 });
 

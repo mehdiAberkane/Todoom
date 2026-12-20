@@ -71,6 +71,17 @@
           "sort": {
             "type": "string",
             "description": "How the column orders its cards: \"manual\" (their order), or kept sorted by \"priority\" (then due date), \"due\" (then priority), \"created\" (oldest first), \"updated\" (latest first); when kept sorted, a late card comes first (not in a done column). Absent: chosen from the name (« Terminé »: updated; « A verifier »: manual; any other: priority). An unknown value counts as absent. Agents take the cards in this order."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "doing",
+              "review",
+              "done",
+              "abandoned"
+            ],
+            "description": "What the column means: done (finished, counted as done), abandoned (given up: out of the work left, blocks nothing, not counted as done), review, doing, todo. Absent: read from its name (« Terminé » done, « Abandonné » / « Give Up » abandoned, « A verifier » review, « En cours » doing). A value the app doesn't know is ignored."
           }
         }
       },

@@ -22,6 +22,12 @@ describe("the work left on a board", () => {
     expect(workLeft(board("b1"), cards, today)).toBe(3);
   });
 
+  it("leaves out the cards given up, in a column named so or chosen so (TOD-205)", () => {
+    const b = { ...board("b1"), columns: [...board("b1").columns, { id: "gaveup", name: "Give Up" }, { id: "parking", name: "Parking", role: "abandoned" }] } as Board;
+    expect(workLeft(b, [card("a", "done"), card("b", "gaveup"), card("c", "parking")], today)).toBe(0);
+    expect(workLeft(b, [card("a", "todo"), card("b", "gaveup")], today)).toBe(1);
+  });
+
   it("is nothing when every card is done, or when there are none", () => {
     expect(workLeft(board("b1"), [card("a", "done")], today)).toBe(0);
     expect(workLeft(board("b1"), [], today)).toBe(0);

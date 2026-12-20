@@ -430,6 +430,11 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     limit: z.number().int().min(1).nullable().optional().describe("Most cards it should hold (the app flags it past that); null: no limit"),
     archiveAfter: z.number().int().min(1).nullable().optional().describe("Cards that stayed this many days in it are archived; null: never"),
     collapsed: z.boolean().optional().describe("Folded to a narrow strip on the board (true), or open (false)"),
+    role: z
+      .enum(["todo", "doing", "review", "done", "abandoned"])
+      .nullable()
+      .optional()
+      .describe("What the column means. done: finished, counted as done; abandoned: given up, out of the work left and blocking nothing, not counted as done; review, doing, todo. null: read from its name again (« Terminé » done, « Abandonné » / « Give Up » abandoned…). Only when the user asks"),
     before: z.string().optional().describe("Put it just before this column"),
     after: z.string().optional().describe("Put it just after this column"),
   };
@@ -438,7 +443,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "list_columns",
     {
       title: "List a board's columns",
-      description: "A board's columns in order, with how each sorts its cards, its card limit, its automatic archiving, whether it is folded (collapsed) and how many cards it holds.",
+      description: "A board's columns in order, with how each sorts its cards, its card limit, its automatic archiving, whether it is folded (collapsed), its role (todo, doing, review, done, abandoned: chosen, or read from its name) and how many cards it holds. A card in a done or abandoned column is no work left; only done counts as finished.",
       inputSchema: { board: z.string().describe("Board name") },
       annotations: readOnly,
     },
@@ -460,7 +465,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "update_column",
     {
       title: "Change a column",
-      description: `Renames a column, moves it, folds or opens it (collapsed), or changes its sort, card limit or automatic archiving. Back to « manual » from a sort, its cards keep the place they had. ${NAMES}`,
+      description: `Renames a column, moves it, folds or opens it (collapsed), or changes its sort, card limit, automatic archiving or role. Back to « manual » from a sort, its cards keep the place they had. ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().describe("Its current name"),
