@@ -1,8 +1,35 @@
 // Automatic archiving: a column can archive the cards that stayed in it a
 // number of days (« Terminé » after 14 days, say). The app does it when it
 // reads the folder; archived cards can still be restored from the Archives.
-import type { Board, Card, HistoryEvent } from "../types";
+import type { Board, Card, Column, HistoryEvent } from "../types";
+import { isDoneColumn } from "./links";
 import { staysOf } from "./timeline";
+
+/**
+ * The delay a new board's « done » column archives its cards after (TOD-246): finished
+ * cards that stay on the board are read, sent to the page and copied in every snapshot.
+ */
+export const DONE_ARCHIVE_DAYS = 30;
+
+/** A board's « done » column that keeps many cards and archives none: worth offering to archive them. */
+export interface HeavyDone {
+  board: Board;
+  column: Column;
+  count: number;
+}
+
+/** The boards whose « done » column keeps at least `min` cards and never archives them, the fullest first. */
+export function heavyDoneColumns(boards: Board[], cardsOf: (boardId: string) => readonly Card[], min = 100): HeavyDone[] {
+  return boards
+    .flatMap((board) => {
+      const cards = cardsOf(board.id);
+      return board.columns
+        .filter((column) => isDoneColumn(column) && !(column.archiveAfter && column.archiveAfter > 0))
+        .map((column) => ({ board, column, count: cards.filter((c) => c.columnId === column.id && !c.archivedAt).length }));
+    })
+    .filter((h) => h.count >= min)
+    .sort((a, b) => b.count - a.count);
+}
 
 const DAY_MS = 86_400_000;
 

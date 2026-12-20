@@ -31,10 +31,10 @@ describe("the archive kept apart (TOD-122)", () => {
     expect(followsCard("boards/b1/cards/c10.json", "b1", "c1")).toBe(false);
   });
 
-  it("puts away the cards archived over a month ago, whose number is kept on the board", () => {
+  it("puts away the cards archived over two weeks ago, whose number is kept on the board", () => {
     const cards = [
-      card("old", { archivedAt: ago(31), number: 4 }),
-      card("recent", { archivedAt: ago(29), number: 3 }),
+      card("old", { archivedAt: ago(15), number: 4 }),
+      card("recent", { archivedAt: ago(13), number: 3 }),
       card("live", { number: 2 }),
       card("unkept", { archivedAt: ago(40), number: 6 }),
       card("nonumber", { archivedAt: ago(40), number: undefined }),

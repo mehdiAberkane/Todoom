@@ -6,7 +6,9 @@
 // pages that look back (activity, the week's summary) still count it.
 import type { Attachment, Board, Card, CardComment, HistoryEvent } from "../types";
 
-export const COLD_AFTER_DAYS = 30;
+// 14 days (TOD-246), down from 30: an archived card stayed read, sent to the page and snapshotted a month
+// more, while it can still be restored from the archive apart, with everything that follows it.
+export const COLD_AFTER_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 const FOLLOWERS = ["comments", "history", "attachments"] as const;
