@@ -72,7 +72,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               (TODOOM_TOKEN obligatoire hors de ce PC,
                                               TODOOM_HOSTS pour un proxy, TODOOM_HOSTNAME)
   todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]
-                                              nouveau tableau (modèle « dev » par défaut)
+                                              nouveau tableau (sans --template : le modèle choisi
+                                              dans les réglages, « dev » si aucun)
   todoom cards <tableau> [--column <nom>] [--search <texte>] [--archived | --waiting]
                                               --waiting : les prochaines cartes des routines, pas encore arrivées
   todoom show <carte>

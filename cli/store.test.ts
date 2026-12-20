@@ -400,6 +400,18 @@ describe("a new board", () => {
     expect(store.columns("Copie").columns.every((c) => !c.collapsed)).toBe(true);
   });
 
+  it("follows the template chosen in the settings when none is given (TOD-204)", () => {
+    store.setSettings({ boardTemplate: "simple" }, { shared: true });
+    expect(store.createBoard("Courses").columns).toEqual(["À faire", "En cours", "Terminé"]);
+    // This computer's choice goes before the shared one: a copy of a board.
+    store.setSettings({ boardTemplate: "Todoom" });
+    expect(store.createBoard("Test Claude").columns).toEqual(["À faire", "En cours", "A verifier"]);
+    expect(store.createBoard("Dev", { template: "dev" }).columns).toEqual(["À faire", "En cours", "A verifier", "Terminé", "Backlog"]);
+    // The board copied is in the trash: back to « dev ».
+    store.trashBoard("Todoom");
+    expect(store.createBoard("Sans modèle").columns).toEqual(["À faire", "En cours", "A verifier", "Terminé", "Backlog"]);
+  });
+
   it("refuses an existing name, an empty one, or an address that isn't a repository", () => {
     expect(() => store.createBoard(" todoom ")).toThrow(/existe déjà/);
     expect(() => store.createBoard("  ")).toThrow(TodoomError);
