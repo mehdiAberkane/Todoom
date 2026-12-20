@@ -9,6 +9,13 @@ import { createHttpBackend, downloadExport } from "./httpBackend";
 import type { FileEntry, Loaded } from "../types";
 export type { FileEntry, Loaded };
 
+/** What a restore did; skipped: the snapshot's files with a name Todoom doesn't write, left out (TOD-216). */
+export interface Restored {
+  written: number;
+  removed: number;
+  skipped: string[];
+}
+
 export interface Backend {
   kind: "tauri" | "browser" | "http";
   getDataDir(): Promise<string | null>;
@@ -62,7 +69,7 @@ export interface Backend {
   saveSnapshot(name: string, content: string): Promise<void>;
   deleteSnapshot(name: string): Promise<void>;
   /** Puts the data files back as in the snapshot; the data files made since are removed. */
-  restoreSnapshot(name: string): Promise<{ written: number; removed: number }>;
+  restoreSnapshot(name: string): Promise<Restored>;
   /** The JSON files of the archive kept apart (see coldStorage.ts), of one board or of all. */
   readArchive(boardId?: string): Promise<FileEntry[]>;
   /** The conflict copies put away in the boards' conflicts/ folders (TOD-162). */
@@ -105,7 +112,7 @@ const tauriBackend: Backend = {
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
   saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
-  restoreSnapshot: (name) => invoke<{ written: number; removed: number }>("restore_snapshot", { name }),
+  restoreSnapshot: (name) => invoke<Restored>("restore_snapshot", { name }),
   readArchive: (boardId) => invoke<FileEntry[]>("read_archive", { board: boardId ?? null }),
   readConflicts: () => invoke<FileEntry[]>("read_conflicts"),
   archiveCardFiles: (boardId, cardId, back) => invoke("archive_card_files", { board: boardId, card: cardId, back }),
@@ -299,7 +306,7 @@ const browserBackend: Backend = {
     for (const path of plan.remove) delete files[path];
     for (const [path, content] of plan.write) files[path] = content;
     writeFs(files);
-    return { written: plan.write.length, removed: plan.remove.length };
+    return { written: plan.write.length, removed: plan.remove.length, skipped: plan.skipped };
   },
   readArchive: async (boardId) =>
     Object.entries(readFs())

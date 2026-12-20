@@ -16,7 +16,7 @@ import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./t
 import { duplicateOf, movedTo } from "./transfer";
 import { nextNumber } from "./shortid";
 import { SETTLE_MS } from "./settling";
-import { writeOver } from "./writeOver";
+import { mergeSettings, writeOver } from "./writeOver";
 import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
@@ -36,6 +36,10 @@ export type SyncStatus = "loading" | "synced" | "saving" | "error";
 
 const EMPTY: Data = { boards: [], cards: {}, presence: [], settings: DEFAULT_SETTINGS, issues: [], comments: {}, history: {}, agents: {}, attachments: {}, info: {}, conflicts: [] };
 const SETTINGS_PATH = "settings.json";
+
+/** Whether settings.json may be written: not while it is left out (⚠) or not downloaded yet (TOD-217). */
+export const settingsWritable = (issues: { path: string }[], pending: string[]) =>
+  !issues.some((i) => i.path === SETTINGS_PATH) && !pending.includes(SETTINGS_PATH);
 // Safety net only: the folder watcher reports other machines' changes as they happen.
 const POLL_MS = 120_000;
 const HEARTBEAT_MS = 60_000;
@@ -138,6 +142,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const [host, setHost] = useState("");
   // Files Google Drive hasn't downloaded yet; while there are some, the data is incomplete.
   const [pending, setPending] = useState<string[]>([]);
+  const pendingRef = useRef<string[]>([]);
+  pendingRef.current = pending;
   // The folder has been slow to answer: said instead of an endless « loading ».
   const [slow, setSlow] = useState(false);
   const pendingTimer = useRef<number | undefined>(undefined);
@@ -249,7 +255,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         try {
           writing.current = op;
           // Merged with what the disk had: read again to show it.
-          if (op.kind === "write") reloadAsked.current = (await writeOver(backend, path, op.content, op.base)) || reloadAsked.current;
+          if (op.kind === "write") reloadAsked.current = (await writeOver(backend, path, op.content, op.base, path === SETTINGS_PATH ? mergeSettings : undefined)) || reloadAsked.current;
           else if (op.kind === "remove") await backend.remove(path);
           else await backend.archiveCardFiles(op.boardId, op.cardId, op.back);
           // A newer change of the same path queued meanwhile stays for the next round.
@@ -724,10 +730,22 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         return { group: written.entries.length ? written : undone, stale };
       },
 
-      saveSettings(settings: AppSettings) {
+      /**
+       * Writes the shared settings, merged with what the disk has meanwhile (TOD-217). Never
+       * while settings.json is left out (⚠) or not yet downloaded: the app shows the defaults
+       * then, and writing them would wipe the categories, templates… of every computer.
+       */
+      saveSettings(settings: AppSettings): boolean {
+        if (!settingsWritable(dataRef.current.issues, pendingRef.current)) {
+          setRefused({ reason: { code: "settings_unread" } });
+          return false;
+        }
+        const before = dataRef.current.settings;
         const saved = { ...settings, updatedAt: nextUpdatedAt(settings.updatedAt) };
+        dataRef.current = { ...dataRef.current, settings: saved };
         setData((d) => ({ ...d, settings: saved }));
-        writeJson(SETTINGS_PATH, saved);
+        writeJson(SETTINGS_PATH, saved, before);
+        return true;
       },
 
       /**
