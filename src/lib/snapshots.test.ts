@@ -59,6 +59,20 @@ describe("snapshots", () => {
     expect(plan.remove).toEqual(["boards/b/cards/new.json"]);
   });
 
+  it("leave out a file with an unexpected name, and refuse a path that leaves the folder (TOD-216)", () => {
+    const plan = restorePlan({ files: { "boards/b/board.json": "{}", "boards/b/board (1).json": "{}", "boards/b/cards/c1 (1).json": "{}", "boards/b/archive/c1/x.json": "{}" } }, ["boards/b/cards/c1.json"]);
+    expect(plan.write.map(([p]) => p)).toEqual(["boards/b/board.json"]);
+    expect(plan.skipped).toEqual(["boards/b/archive/c1/x.json", "boards/b/board (1).json", "boards/b/cards/c1 (1).json"]);
+    expect(plan.remove).toEqual(["boards/b/cards/c1.json"]);
+    expect(() => restorePlan({ files: { "../out.json": "{}" } }, [])).toThrow(/sort du dossier/);
+  });
+
+  it("take only the files a restore puts back (TOD-216)", () => {
+    const files = ["settings.json", "boards/b/board.json", "boards/b/board (1).json", "boards/b/cards/c1 (1).json", "boards/b/archive/c1/x.json", "boards/b/agents/PC-agent.json", "boards/b/conflicts/c1 1.json", ".presence/PC.json"];
+    const snap = snapshotOf(files.map((path) => ({ path, content: "{}" })), "PC");
+    expect(Object.keys(snap.files)).toEqual(["settings.json", "boards/b/board.json"]);
+  });
+
   it("write the archive kept apart back, and never empty it (TOD-122)", () => {
     const plan = restorePlan({ files: { "boards/b/archive/c1/card.json": "{}" } }, ["boards/b/archive/c2/card.json", "boards/b/archive/c2/comments/m.json"]);
     expect(plan.write.map(([p]) => p)).toEqual(["boards/b/archive/c1/card.json"]);

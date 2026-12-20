@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, sep } from "node:path";
+import { allowed, isAttachment, isRestorable, sortSnapshotFiles } from "../src/lib/dataPaths";
 import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
@@ -37,47 +38,7 @@ function noLink(root: string, path: string) {
   }
 }
 
-export type Access = "write" | "remove";
-
-const jsonId = (f: string) => f.endsWith(".json") && isId(f.slice(0, -5));
-
-export function isAttachmentName(s: string): boolean {
-  const dash = s.indexOf("-");
-  return s.length <= 160 && dash > 0 && isId(s.slice(0, dash)) && s.length > dash + 1 && !s.startsWith(".") && !s.includes("..") && !s.toLowerCase().endsWith(".json") && /^[A-Za-z0-9_.-]+$/.test(s);
-}
-
-export function isAttachment(rel: string): boolean {
-  const p = rel.split("/");
-  return p.length === 5 && p[0] === "boards" && isId(p[1]) && p[2] === "attachments" && isId(p[3]) && isAttachmentName(p[4]);
-}
-
-/** The only paths the page may write or remove (allowed() of data.rs). */
-export function allowed(rel: string, access: Access): boolean {
-  const p = rel.split("/");
-  const write = access === "write";
-  if (p.length === 1) return write && p[0] === "settings.json";
-  if (p.length === 2) {
-    if (p[0] === ".presence") return write && jsonId(p[1]);
-    return !write && p[0] === "boards" && isId(p[1]);
-  }
-  const [top, board, kind, card, file, last] = p;
-  if (top !== "boards" || !isId(board)) return false;
-  if (p.length === 3) return write && (kind === "board.json" || kind === "info.json");
-  if (p.length === 4) {
-    if (kind === "cards") return jsonId(card);
-    if (!write && (FOLLOWERS.includes(kind) || kind === "archive")) return isId(card);
-    return false;
-  }
-  if (!isId(card)) return false;
-  if (p.length === 5) {
-    if (kind === "comments") return jsonId(file);
-    if (kind === "history") return write && jsonId(file);
-    if (kind === "attachments") return jsonId(file) || (!write && isAttachmentName(file));
-    return write && kind === "archive" && file === "card.json";
-  }
-  if (p.length === 6) return write && kind === "archive" && FOLLOWERS.includes(file) && jsonId(last);
-  return false;
-}
+export { allowed, isAttachment, isAttachmentName, type Access } from "../src/lib/dataPaths";
 
 const isLink = (path: string) => {
   try {
@@ -435,20 +396,20 @@ export function saveSnapshot(state: string, name: string, content: string) {
 
 export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
 
-export function restoreSnapshot(root: string, state: string, name: string): { written: number; removed: number } {
+export function restoreSnapshot(root: string, state: string, name: string): { written: number; removed: number; skipped: string[] } {
   const path = snapshotPath(state, name);
   const size = sizeOf(path);
   if (size === null) throw new Refused(`${name} introuvable`);
   if (size > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
   const files: unknown = (JSON.parse(readFileSync(path, "utf8")) as { files?: unknown }).files;
   if (typeof files !== "object" || files === null) throw new Refused("Instantané abîmé");
-  const entries = Object.entries(files as Record<string, unknown>);
-  const restorable = (rel: string) => allowed(rel, "write") && !rel.startsWith(".presence/");
+  // A file Todoom doesn't write (a Drive copy « board (1).json »…) is left out, not a
+  // reason to refuse the whole snapshot (TOD-216).
+  const sorted = sortSnapshotFiles(files as Record<string, unknown>);
+  if (!sorted) throw new Refused("Instantané refusé : un chemin sort du dossier Todoom.");
+  const { kept: entries, skipped } = sorted;
   // Everything is checked before anything is touched.
-  for (const [rel, content] of entries) {
-    if (!restorable(rel)) throw new Refused(`Instantané refusé : ${rel} n'est pas un fichier de données Todoom.`);
-    if (typeof content !== "string" || !isJson(content)) throw new Refused(`Instantané abîmé : ${rel}`);
-  }
+  for (const [rel, content] of entries) if (typeof content !== "string" || !isJson(content)) throw new Refused(`Instantané abîmé : ${rel}`);
   // Written first, removed after: cut short, a restore leaves what was there.
   for (const [rel, content] of entries) {
     const target = resolve(root, rel);
@@ -457,11 +418,11 @@ export function restoreSnapshot(root: string, state: string, name: string): { wr
   }
   let removed = 0;
   for (const l of list(root)) {
-    if (!restorable(l.rel) || Object.hasOwn(files, l.rel)) continue;
+    if (!isRestorable(l.rel) || Object.hasOwn(files, l.rel)) continue;
     rmSync(l.path);
     removed++;
   }
-  return { written: entries.length, removed };
+  return { written: entries.length, removed, skipped };
 }
 
 export function readLocalSettings(state: string): string | null {

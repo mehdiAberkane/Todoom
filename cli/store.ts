@@ -4,6 +4,8 @@
 // The app watches the folder and picks the changes up by itself.
 
 import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { isRestorable, sortSnapshotFiles } from "../src/lib/dataPaths";
+export { isRestorable };
 import { page } from "./page";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
@@ -3172,9 +3174,12 @@ export class Store {
     }
     const files = (raw as { files?: unknown } | null)?.files;
     if (!files || typeof files !== "object" || Array.isArray(files)) throw new TodoomError(`Instantané abîmé : ${name}`);
-    const entries = Object.entries(files as Record<string, unknown>);
+    // A file Todoom doesn't write (a Drive copy « board (1).json »…) is left out and
+    // said, not a reason to refuse the whole snapshot (TOD-216).
+    const sorted = sortSnapshotFiles(files as Record<string, unknown>);
+    if (!sorted) throw new TodoomError("Instantané refusé : un chemin sort du dossier Todoom.");
+    const { kept: entries, skipped } = sorted;
     for (const [rel, content] of entries) {
-      if (!isRestorable(rel)) throw new TodoomError(`Instantané refusé : ${rel} n'est pas un fichier de données Todoom.`);
       if (typeof content !== "string") throw new TodoomError(`Instantané abîmé : ${rel}`);
       try {
         JSON.parse(content);
@@ -3204,7 +3209,7 @@ export class Store {
       rmSync(target, { force: true });
       removed++;
     }
-    return { restored: name, written: entries.length, removed, before };
+    return { restored: name, written: entries.length, removed, skipped, before };
   }
 }
 
@@ -3223,23 +3228,6 @@ export function defaultSnapshotDir(): string {
 
 /** A snapshot's name as the app makes it (2026-11-22, 2026-11-22_09-30-00_manual): no path in it. */
 const isSnapshotName = (name: string) => name.length <= 80 && !name.startsWith(".") && /^[A-Za-z0-9_-]+$/.test(name);
-
-/**
- * The data files a restore may write or remove: those the app itself writes
- * (data.rs, allowed for writing), the presence files apart.
- */
-export function isRestorable(rel: string): boolean {
-  const jsonId = (f: string) => f.endsWith(".json") && isId(f.slice(0, -5));
-  const p = rel.split("/");
-  if (p.length === 1) return p[0] === "settings.json";
-  if (p[0] !== "boards" || !isId(p[1])) return false;
-  if (p.length === 3) return p[2] === "board.json" || p[2] === "info.json";
-  if (p.length === 4) return p[2] === "cards" && jsonId(p[3]);
-  if (p.length === 5) return (["comments", "history", "attachments"].includes(p[2]) && isId(p[3]) && jsonId(p[4])) || (p[2] === "archive" && isId(p[3]) && p[4] === "card.json");
-  // The archive kept apart (TOD-122): boards/<b>/archive/<card>/<comments|history|attachments>/<id>.json.
-  if (p.length === 6) return p[2] === "archive" && isId(p[3]) && ["comments", "history", "attachments"].includes(p[4]) && jsonId(p[5]);
-  return false;
-}
 
 /** The .json files of the data folder, as paths with « / », links neither followed nor listed. */
 function dataFiles(root: string, dir = root, out: string[] = []): string[] {

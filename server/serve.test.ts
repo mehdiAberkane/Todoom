@@ -212,6 +212,12 @@ describe("todoom serve (TOD-144)", () => {
     await b.saveSnapshot("bad", JSON.stringify({ files: { "../out.json": "{}" } }));
     await expect(b.restoreSnapshot("bad")).rejects.toThrow(/refusé/);
     await b.deleteSnapshot("bad");
+    // A file with an unexpected name is left out and said, not a refusal (TOD-216).
+    await b.saveSnapshot("odd", JSON.stringify({ files: { "boards/b3/board.json": '{"v":2}', "boards/b3/board (1).json": "{}" } }));
+    const odd = await b.restoreSnapshot("odd");
+    expect(odd.skipped).toEqual(["boards/b3/board (1).json"]);
+    expect(existsSync(join(dataDir, "boards", "b3", "board (1).json"))).toBe(false);
+    await b.deleteSnapshot("odd");
   });
 
   it("puts an archived card away and brings it back", async () => {

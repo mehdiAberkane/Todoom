@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, type PendingOp, waits } from "./store";
+import { afterLoad, expiredBoards, idOfPath, isHeartbeat, overlay, parse, settingsWritable, type PendingOp, waits } from "./store";
 
 const board = { id: "b1", name: "Tableau", columns: [{ id: "todo", name: "À faire" }], labels: [], updatedAt: "1" };
 const card = (patch: Record<string, unknown> = {}) => JSON.stringify({ id: "c1", columnId: "todo", title: "Carte", updatedAt: "1", ...patch });
@@ -269,5 +269,16 @@ describe("a move to another board (TOD-156)", () => {
     expect(waits(remove, new Map<string, PendingOp>([["boards/b/cards/c.json", { kind: "write", content: "{}" }]]))).toBe(true);
     expect(waits(remove, new Map())).toBe(false);
     expect(waits({ kind: "remove" }, new Map([["boards/b/cards/c.json", remove]]))).toBe(false);
+  });
+});
+
+describe("the shared settings (TOD-217)", () => {
+  it("are never written while settings.json is left out or not downloaded yet", () => {
+    // Valid JSON the check refuses: the app shows the defaults, and must not write them.
+    const loaded = parse(files({ "settings.json": JSON.stringify({ updatedAt: "1", boardCategories: "pas une liste" }) }), [], []);
+    expect(loaded.issues.map((i) => i.path)).toContain("settings.json");
+    expect(settingsWritable(loaded.issues, [])).toBe(false);
+    expect(settingsWritable([], ["settings.json"])).toBe(false);
+    expect(settingsWritable([{ path: "settings (1).json" }], ["boards/b1/board.json"])).toBe(true);
   });
 });
