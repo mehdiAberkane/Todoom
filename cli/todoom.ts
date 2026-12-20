@@ -2,8 +2,11 @@
 // `todoom mcp` serves the same operations to Claude as an MCP server.
 
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type NewCard } from "./store";
+import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type DeletionGuard, type NewCard } from "./store";
+import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
+import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
 import { createTodoomServer, defaultStateDir, isLoopback } from "../server/serve";
 import { fileURLToPath } from "node:url";
@@ -154,7 +157,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               supprime un de ses commentaires (--force : celui
                                               d'un autre)
   todoom attachments <carte>                  pièces jointes, avec leur chemin sur ce PC
-  todoom attach <carte> <fichier> [--name <nom>]
+  todoom attach <carte> <fichier> [--name <nom>] [--attach-from <dossier>]...
                                               joint un fichier (10 Mo au plus)
   todoom detach <carte> <nom>                 retire une pièce jointe
   todoom archive <carte>
@@ -187,7 +190,13 @@ Un texte égal à « - » est lu sur l'entrée standard.
 
 Options communes : --dir <dossier> (sinon TODOOM_DIR, sinon le dossier choisi
 dans l'application), --as <agent> (signe commentaires et historique ; sinon
-TODOOM_AGENT), --help, --version.`;
+TODOOM_AGENT), --help, --version.
+
+Lancée par un agent (sans terminal, ou avec TODOOM_AGENT ou --as), la commande a
+les garde-fous du serveur MCP : « delete » et « board purge » attendent 24 h
+après l'archivage ou la corbeille (la purge prend d'abord un instantané), et
+« attach » ne joint qu'un fichier des dossiers --attach-from (sinon le dossier
+courant). --by-hand les lève : à taper soi-même, jamais par un agent.`;
 
 /** "-" means: read the text from stdin, for long descriptions and reports. */
 const text = (v: string | undefined) => (v === "-" ? readFileSync(0, "utf8") : v);
@@ -246,6 +255,7 @@ export async function main(argv: string[]): Promise<number> {
       board: { type: "string" },
       "attach-from": { type: "string", multiple: true },
       "allow-immediate-delete": { type: "boolean" },
+      "by-hand": { type: "boolean" },
       "read-only": { type: "boolean" },
       "no-destructive": { type: "boolean" },
       conversation: { type: "string" },
@@ -325,6 +335,9 @@ export async function main(argv: string[]): Promise<number> {
     if (rest.length < n) throw new TodoomError(`Usage : todoom ${usage}`);
   };
   const store = () => new Store(findDataDir(o.dir), identity("cli", o.as));
+  // Run by an agent (no terminal, TODOOM_AGENT, --as): the MCP server's guards (TOD-231).
+  const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
+  const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
 
   switch (command) {
     case "serve": {
@@ -422,7 +435,7 @@ export async function main(argv: string[]): Promise<number> {
       const life: Record<string, (name: string) => unknown> = {
         trash: (n) => s.trashBoard(n),
         restore: (n) => s.restoreBoard(n),
-        purge: (n) => s.purgeBoard(n),
+        purge: (n) => s.purgeBoard(n, deletion),
       };
       if (rest.length >= 2 && Object.hasOwn(life, rest[0])) {
         out(life[rest[0]](rest.slice(1).join(" ")));
@@ -769,7 +782,7 @@ export async function main(argv: string[]): Promise<number> {
 
     case "delete":
       need(1, "delete <carte>");
-      out(store().deleteCard(rest[0]));
+      out(store().deleteCard(rest[0], deletion));
       return 0;
 
     case "attachments":
@@ -778,8 +791,12 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "attach":
-      need(2, "attach <carte> <fichier> [--name <nom>]");
-      out(store().attach(rest[0], rest.slice(1).join(" "), { name: o.name }));
+      need(2, "attach <carte> <fichier> [--name <nom>] [--attach-from <dossier>]");
+      {
+        // An agent attaches only from the allowed folders, as through the MCP server (TOD-149).
+        const file = rest.slice(1).join(" ");
+        out(store().attach(rest[0], byAgent ? attachable(file, attachRoots(o["attach-from"])) : file, { name: o.name ?? basename(file) }));
+      }
       return 0;
 
     case "detach":
