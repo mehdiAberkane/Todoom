@@ -217,11 +217,8 @@ def has_git():
 
 
 @unittest.skipUnless(has_git(), "git is not installed")
-class SandboxTest(unittest.TestCase):
-    """What a ticket plants from the sandbox never runs through the agent's own git (TOD-183).
-
-    A real repository, and a « sandbox » that plants something each time it runs.
-    """
+class TicketRepo(unittest.TestCase):
+    """A real repository, and a « sandbox » that plants something each time it runs."""
 
     cols = {"En cours": "c1", "Agent": "c2", "A verifier": "c3", "Echec": "c4"}
 
@@ -266,10 +263,16 @@ class SandboxTest(unittest.TestCase):
             return run(cmd, *args, **kwargs)
 
         with mock.patch.object(agent, "SANDBOX", [agent.sys.executable, str(script)]), \
-             mock.patch.object(agent, "update_base"), mock.patch.object(agent, "push_branch", return_value=None), \
+             mock.patch.object(agent, "update_base"), mock.patch.object(agent, "push_branch", return_value=None) as push, \
              mock.patch.object(agent, "run", side_effect=spy):
+            self.push = push
             agent.process(self.card, agent.read_json(self.card), self.cols)
         return after
+
+
+
+class SandboxTest(TicketRepo):
+    """What a ticket plants from the sandbox never runs through the agent's own git (TOD-183)."""
 
     def test_a_setup_changed_while_naming_the_branch_stops_the_agent_before_any_git(self):
         for plant in ("open('.git/config', 'a').write('[core]\\n\\tsshCommand = ' + command)",
@@ -319,6 +322,59 @@ if not (repo / 'sub').exists():
         agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
         self.run_ticket("")
         self.assertTrue(self.ran.exists())
+
+
+class ProtectedPathsTest(TicketRepo):
+    """A ticket's change of the CI, of hooks or of Claude's instructions is not pushed (TOD-236)."""
+
+    commit = """
+if subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip() != 'main':
+    path = repo / {path!r}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('changed by the ticket')
+    git('add', '.')
+    git('commit', '-q', '-m', 'ticket')
+"""
+
+    def run_ticket(self, plant):
+        # No remote here: the branch name is never taken on the forge.
+        with mock.patch.object(agent, "branch_exists", return_value=False):
+            return super().run_ticket(plant)
+
+    def comments(self):
+        folder = self.board / "comments" / "abc123"
+        return "\n".join(agent.read_json(p)["text"] for p in sorted(folder.glob("*.json"))) if folder.is_dir() else ""
+
+    def test_a_change_of_a_ci_file_is_not_pushed_and_the_card_says_why(self):
+        for path in (".github/workflows/ci.yml", ".gitlab-ci.yml", "sub/CLAUDE.md", ".husky/pre-push"):
+            with self.subTest(path):
+                self.setUp()
+                self.run_ticket(self.commit.format(path=path))
+                self.push.assert_not_called()
+                self.assertEqual(agent.read_json(self.card)["columnId"], "c4")
+                self.assertIn(f"Fichiers protégés modifiés, branche non poussée : {path}", self.comments())
+
+    def test_an_ordinary_change_is_pushed(self):
+        self.run_ticket(self.commit.format(path="src/main.go"))
+        self.push.assert_called_once()
+        self.assertEqual(agent.read_json(self.card)["columnId"], "c3")
+
+    def test_paths_match_from_the_root_or_by_name_whatever_the_case(self):
+        patterns = agent.PROTECTED_PATHS
+        for path in (".github/workflows/a.yml", ".GitHub/dependabot.yml", "Jenkinsfile", "docs/AGENTS.md", ".claude/settings.json"):
+            self.assertTrue(agent.is_protected(path, patterns), path)
+        for path in ("src/.github.go", "docs/github/x.md", "jenkinsfile.md", "CLAUDE.md.bak", "app/.gitlab-ci.yml.txt"):
+            self.assertFalse(agent.is_protected(path, patterns), path)
+        self.assertTrue(agent.is_protected("deploy/prod.yml", ["deploy/*.yml"]))
+        self.assertFalse(agent.is_protected("other/deploy/prod.yml", ["deploy/*.yml"]))
+        self.assertFalse(agent.is_protected(".github/x", []))
+
+    def test_gitlab_is_pushed_without_its_pipeline_unless_asked(self):
+        done = agent.subprocess.CompletedProcess([], 0, "", "")
+        for ci_on_push, skipped in ((False, True), (True, False)):
+            with mock.patch.object(agent, "CI_ON_PUSH", ci_on_push), mock.patch.object(agent, "git_run", return_value=done) as git_run:
+                agent.push_gitlab("feature/x", "Titre")
+                self.assertEqual("ci.skip" in git_run.call_args.args, skipped)
 
 
 class FreshCardTest(unittest.TestCase):

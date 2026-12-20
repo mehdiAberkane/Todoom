@@ -10,6 +10,7 @@
   "forge": "auto",
   "base_branch": "main",
   "remote": "origin",
+  "ci_on_push": false,
   "poll_seconds": 30,
   "ticket_timeout_minutes": 45,
   "max_attempts": 3,
