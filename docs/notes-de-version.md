@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Petit écran : l'en-tête du tableau ne prend plus la moitié de la hauteur.** Sur un écran de 13 pouces, les étiquettes du filtre s'empilaient en une colonne étroite au milieu de la barre d'outils et repoussaient les colonnes vers le bas. Elles passent maintenant à la ligne sur toute la largeur.
+
 ## v0.32.1
 
 - **Instantanés toujours restaurables.** Un seul fichier au nom inattendu dans le dossier (une copie Drive « board (1).json »…) n'entre plus dans les instantanés, et ne rend plus tout un instantané impossible à restaurer : un instantané ancien qui en contient se restaure, et Todoom dit quels fichiers il a laissés de côté.

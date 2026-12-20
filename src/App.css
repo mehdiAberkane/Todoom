@@ -413,7 +413,9 @@ textarea { resize: vertical; }
 .stat-overdue { color: var(--accent); font-weight: 600; }
 .board-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .search { width: 220px; }
-.label-filters { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; align-items: center; }
+/* A real basis (TOD-273): with `flex: 1` (basis 0) the chips never moved to their own line on a small screen,
+   they were squeezed to one chip wide and stacked into a tall column that pushed the board down. */
+.label-filters { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 360px; min-width: 0; align-items: center; }
 .filter-chip {
   --chip: #888;
   border: 1px solid var(--chip);
