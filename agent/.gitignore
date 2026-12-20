@@ -6,3 +6,6 @@ __pycache__/
 
 # Board contexts approved on this computer (TOD-232)
 approved-contexts.json
+
+# Fingerprint of .git at the end of the last sandboxed ticket (TOD-235)
+git-setup-seen.json
