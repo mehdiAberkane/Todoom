@@ -126,19 +126,40 @@ pub(crate) struct SnapshotFile {
 pub(crate) struct Restored {
     written: usize,
     removed: usize,
+    /// The snapshot's files with a name Todoom doesn't write, left out (TOD-216).
+    skipped: Vec<String>,
 }
 
 /// Puts the data files back as in the snapshot: each one written (even over a
 /// file that became unreadable), then the data files made since removed (TOD-150). Only
-/// paths the UI may write are touched; the presence files are left alone.
+/// paths the UI may write are touched; the presence files are left alone. A file of the
+/// snapshot with another name (a Drive copy « board (1).json ») is left out and said,
+/// not a reason to refuse the whole snapshot (TOD-216).
 pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Restored, String> {
-    for (rel, content) in &snapshot.files {
-        if !allowed(rel, Access::Write) || rel.starts_with(".presence/") {
-            return Err(tr(
-                format!("Instantané refusé : {rel} n'est pas un fichier de données Todoom."),
-                format!("Snapshot refused: {rel} is not a Todoom data file."),
-            ));
-        }
+    let restorable = |rel: &str| allowed(rel, Access::Write) && !rel.starts_with(".presence/");
+    let stays_inside = |rel: &str| {
+        rel.split('/')
+            .all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains(['\\', ':']))
+    };
+    if let Some(rel) = snapshot.files.keys().find(|rel| !stays_inside(rel)) {
+        return Err(tr(
+            format!("Instantané refusé : {rel} sort du dossier Todoom."),
+            format!("Snapshot refused: {rel} leaves the Todoom folder."),
+        ));
+    }
+    let mut skipped: Vec<String> = snapshot
+        .files
+        .keys()
+        .filter(|rel| !restorable(rel))
+        .cloned()
+        .collect();
+    skipped.sort();
+    let files: Vec<(&String, &String)> = snapshot
+        .files
+        .iter()
+        .filter(|(rel, _)| restorable(rel))
+        .collect();
+    for (rel, content) in &files {
         serde_json::from_str::<serde_json::Value>(content).map_err(|_| {
             tr(
                 format!("Instantané abîmé : {rel}"),
@@ -147,7 +168,7 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
         })?;
     }
     // Written first, removed after: cut short, a restore leaves what was there.
-    for (rel, content) in &snapshot.files {
+    for (rel, content) in &files {
         let target = resolve(root, rel)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -168,8 +189,9 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
         removed += 1;
     }
     Ok(Restored {
-        written: snapshot.files.len(),
+        written: files.len(),
         removed,
+        skipped,
     })
 }
 
@@ -250,7 +272,8 @@ mod tests {
             restore_into(&root, &snapshot).unwrap(),
             Restored {
                 written: 2,
-                removed: 1
+                removed: 1,
+                skipped: vec![]
             }
         );
         assert_eq!(
@@ -283,6 +306,43 @@ mod tests {
         assert!(restore_into(&root, &cut).is_err());
         assert!(root.join("boards/b1/cards/old.json").exists());
         assert!(root.join("boards/b1/board.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_with_an_unexpected_name_is_left_out_not_a_refusal() {
+        let root = std::env::temp_dir().join(format!("todoom-restore-odd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("boards/b1/cards")).unwrap();
+        let snapshot = SnapshotFile {
+            files: HashMap::from([
+                (
+                    "boards/b1/board.json".to_string(),
+                    r#"{"id":"b1"}"#.to_string(),
+                ),
+                ("boards/b1/board (1).json".to_string(), "{}".to_string()),
+                ("boards/b1/cards/c1 (1).json".to_string(), "{}".to_string()),
+                ("boards/b1/archive/c1/x.json".to_string(), "{}".to_string()),
+                (
+                    "boards/b1/cards/c1.json".to_string(),
+                    r#"{"id":"c1"}"#.to_string(),
+                ),
+            ]),
+        };
+        assert_eq!(
+            restore_into(&root, &snapshot).unwrap(),
+            Restored {
+                written: 2,
+                removed: 0,
+                skipped: vec![
+                    "boards/b1/archive/c1/x.json".to_string(),
+                    "boards/b1/board (1).json".to_string(),
+                    "boards/b1/cards/c1 (1).json".to_string(),
+                ]
+            }
+        );
+        assert!(root.join("boards/b1/cards/c1.json").exists());
+        assert!(!root.join("boards/b1/board (1).json").exists());
         let _ = fs::remove_dir_all(&root);
     }
 }
