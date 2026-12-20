@@ -53,6 +53,8 @@ export interface Board {
   colorByPriority?: boolean;
   /** Fractional position in the sidebar; absent on boards created before reordering existed. */
   order?: number;
+  /** The id of its category in the sidebar (TOD-203); absent, or a category that no longer exists: none. */
+  category?: string;
   /** Set when the board is in the trash: hidden, restorable, deleted for good after a while. */
   archivedAt?: string | null;
   createdAt: string;
@@ -240,7 +242,15 @@ export interface AppSettings {
   inbox?: boolean;
   /** The user's card templates (TOD-192), for every board and computer; the three built-in ones aren't in it. */
   cardTemplates?: CustomTemplate[];
+  /** Categories grouping the boards in the sidebar (TOD-203), in their order; each board says its own. */
+  boardCategories?: BoardCategory[];
   updatedAt: string;
+}
+
+/** A category of boards in the sidebar (TOD-203). */
+export interface BoardCategory {
+  id: string;
+  name: string;
 }
 
 /** A card template of the user's. Labels and priority by name: a board without them does without. */

@@ -38,6 +38,15 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               le JSON sur l'entrée standard
   todoom info --guide                         comment un agent remplit la fiche depuis le dépôt
                                               (ce qu'il lit, comment il écrit)
+  todoom board <tableau> --category <catégorie> | --no-category
+                                              range le tableau dans une catégorie de la liste, ou dans aucune
+  todoom categories                           catégories de tableaux, dans l'ordre de la liste, avec leurs
+                                              tableaux et ce qui reste à faire dessus
+  todoom category create <nom> [--add <tableau>]...
+                                              nouvelle catégorie, en dernier, commune à tous les ordinateurs
+  todoom category <nom> [--name <nouveau nom>] [--before <catégorie> | --after <catégorie>]
+                                              la renomme ou la déplace
+  todoom category delete <nom>                ses tableaux restent, sans catégorie
   todoom board trash|restore <tableau>        corbeille (30 jours, puis supprimé par l'app)
   todoom board purge <tableau>                supprime pour de bon un tableau de la corbeille
   todoom columns <tableau>                    colonnes : tri, limite, archivage automatique, cartes
@@ -268,6 +277,8 @@ export async function main(argv: string[]): Promise<number> {
       "on-merge": { type: "string" },
       "merge-column": { type: "string" },
       "dependency-done-at": { type: "string" },
+      category: { type: "string" },
+      "no-category": { type: "boolean" },
       name: { type: "string" },
       waiting: { type: "boolean" },
       before: { type: "string" },
@@ -338,21 +349,39 @@ export async function main(argv: string[]): Promise<number> {
       await serveMcp(findDataDir(o.dir), { board: o.board, attachFrom: o["attach-from"], immediateDelete: !!o["allow-immediate-delete"], readOnly: o["read-only"], noDestructive: o["no-destructive"] });
       return 0;
 
-    case "boards":
+    case "boards": {
+      const s = store();
       out(
-        store()
+        s
           .boards(!!o.all)
           .map((b) => ({
             id: b.id,
             name: b.name,
             key: b.key ?? null,
             trashed: !!b.archivedAt,
+            category: s.categoryName(b),
             columns: b.columns.map((c) => c.name),
             labels: b.labels.map((l) => l.name),
             priorities: prioritiesOf(b).map((p) => p.name),
           })),
       );
       return 0;
+    }
+
+    case "categories":
+      out(store().categories());
+      return 0;
+
+    case "category": {
+      const [action, ...words] = rest;
+      const name = words.join(" ");
+      const s = store();
+      if (action === "create" && name) out(s.createCategory(name, { boards: o.add }));
+      else if (action === "delete" && name) out(s.deleteCategory(name));
+      else if (action && action !== "create" && action !== "delete") out(s.updateCategory(rest.join(" "), { name: o.name, before: o.before, after: o.after }));
+      else throw new TodoomError("Usage : todoom category create <nom> [--add <tableau>]... | category <nom> [--name <nouveau nom>] [--before|--after <catégorie>] | category delete <nom>");
+      return 0;
+    }
 
     case "info": {
       if (o.guide) {
@@ -402,6 +431,7 @@ export async function main(argv: string[]): Promise<number> {
         onMerge: o["on-merge"],
         mergeColumn: o["merge-column"],
         dependencyDoneAt: o["dependency-done-at"],
+        category: o["no-category"] ? null : o.category,
       };
       if (Object.values(changes).some((v) => v !== undefined)) s.updateBoard(id, changes);
       if (flag !== undefined) s.setColorByPriority(id, flag === "on");

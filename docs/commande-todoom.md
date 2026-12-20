@@ -65,6 +65,11 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom priority add\|rename\|color\|remove <tableau> <nom> […]` | pareil pour les niveaux de priorité : un niveau ajouté est le plus bas ; un niveau supprimé laisse ses cartes sans priorité. Le premier changement écrit P1, P2, P3 dans le tableau |
 | `todoom priority move <tableau> <nom> <position>` | change l'ordre des niveaux : 1 = le plus haut |
 | `todoom new-board <nom> [--template dev|simple|<tableau>] [--description <texte>] [--repo <adresse>]` | nouveau tableau, comme dans l’application : modèle « dev » par défaut (À faire, En cours, A verifier, Terminé, Backlog et leurs étiquettes), « simple », ou la configuration d’un tableau existant ; clé des cartes donnée tout de suite ; refusé si le nom existe déjà |
+| `todoom categories` | catégories de tableaux, dans l’ordre de la liste, chacune avec ses tableaux et les cartes qui restent dessus (`allDone` : tout est terminé), puis les tableaux sans catégorie |
+| `todoom category create <nom> [--add <tableau>]...` | nouvelle catégorie, en dernier dans la liste, commune à tous les ordinateurs ; `--add` y range des tableaux |
+| `todoom category <nom> [--name <nouveau nom>] [--before <catégorie> \| --after <catégorie>]` | renomme une catégorie, ou la place avant ou après une autre |
+| `todoom category delete <nom>` | supprime une catégorie : ses tableaux restent, sans catégorie |
+| `todoom board <tableau> --category <catégorie>` / `--no-category` | range un tableau dans une catégorie, ou dans aucune |
 | `todoom templates` | modèles de carte : les tiens, communs à tous les tableaux, puis `bug`, `feature` et `audit`. `todoom create … --template <nom>` part de l’un d’eux |
 | `todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>] [--item <texte>]... [--label <nom>]... [--priority <nom> \| --no-priority]` | crée ou modifie un modèle ; `--from` reprend une carte, `--item` remplace la checklist |
 | `todoom templates delete <nom>` | supprime un de ses modèles ; les cartes déjà créées ne changent pas |
@@ -139,7 +144,7 @@ données : voir « Todoom dans un navigateur » du README (jeton, proxy HTTPS, v
 `list_columns`, `create_column`, `update_column` (aussi `collapsed` pour replier ou ouvrir), `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
 dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `branchFormat`,
-`onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`. `get_board_info` et `update_board_info` (une
+`onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`, `category`. `get_board_info` et `update_board_info` (une
 section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sheet_guide` donne le guide pour la remplir depuis le dépôt, et le prompt `fill_project_sheet` (`/mcp__todoom__fill_project_sheet <tableau>` dans Claude Code) demande de le faire. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
 `create_cards`, `wait_for_change`, `check_folder`, `repair_folder`, `unstick_card`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
@@ -150,6 +155,11 @@ l'import, les instantanés, `update_settings` et le changement des modèles de c
 **Modèles de carte** : `list_card_templates`, `save_card_template` (créer, modifier, renommer, ou partir d'une carte avec `from`) et
 `delete_card_template` ; `template` dans `create_card` et `create_cards` part d'un modèle. Une étiquette ou une priorité absente du
 tableau est ignorée. `--no-destructive` enlève les deux outils qui les changent.
+
+**Catégories de tableaux** : `list_categories`, `create_category`, `update_category` (renommer, placer avant ou après une autre)
+et `delete_category` (ses tableaux restent, sans catégorie) ; `category` dans `update_board` y range un tableau. Elles valent
+pour tout le dossier : `--board` refuse de les changer, et `--no-destructive` enlève les trois outils qui les changent. Replier
+une catégorie est propre à chaque ordinateur et ne se fait que dans l’application.
 
 **Longues listes** : `list_cards` (100 cartes), `search_cards` (50) et `activity` (100 lignes) répondent par pages.
 Quand il en reste, la réponse le dit et donne le `cursor` de la suite ; `limit` change la taille d'une page (au plus 1000).

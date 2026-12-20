@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { Board, Card, CustomTemplate } from "./types";
+import type { Board, BoardCategory, Card, CustomTemplate } from "./types";
 
 import "./App.css";
 import "./themes.css";
@@ -23,6 +23,9 @@ import { defaultTemplate } from "./lib/templates";
 import { useAppearance } from "./lib/theme";
 import { veilOf } from "./lib/appearance";
 import { MetricsPage } from "./components/MetricsPage";
+import { CategoryPage } from "./components/CategoryPage";
+import { addCategory, moveCategory, removeCategory, renameCategory } from "./lib/categories";
+import { uid } from "./lib/ids";
 import { CalendarPage } from "./components/CalendarPage";
 import { UndoToast } from "./components/UndoToast";
 import { RefusedToast } from "./components/RefusedToast";
@@ -58,6 +61,13 @@ import type { Waiting } from "./lib/folderSwitch";
 
 /** One empty list, so a board is not drawn again for nothing. */
 const NO_TEMPLATES: CustomTemplate[] = [];
+const NO_CATEGORIES: BoardCategory[] = [];
+
+/** The board in that category (TOD-203), or in none for null. */
+function inCategory(board: Board, category: string | null): Board {
+  const { category: _was, ...rest } = board;
+  return category ? { ...rest, category } : rest;
+}
 
 const PRESENCE_WINDOW_MS = 3 * 60_000;
 /** A routine finished less than this long ago gets its « comes back on… » notice here. */
@@ -122,8 +132,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     };
   }, [waiting, waitingRef]);
   const [boardId, setBoardId] = useState(() => localGet("todoom-board"));
-  // The page shown in place of a board, if any; the metrics page carries its scope ("all" or a board id).
-  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string } | { view: string }>(null);
+  // The page shown in place of a board, if any; the metrics page carries its scope ("all", a board id or "category:<id>").
+  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string } | { view: string } | { category: string }>(null);
   // Saved views (TOD-166). `viewRound` redraws a board whose filter a view has just changed.
   const [views, setViews] = useState(loadViews);
   const [viewRound, setViewRound] = useState(0);
@@ -137,6 +147,10 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const showActivity = page === "activity";
   const metrics = page && typeof page === "object" && "metrics" in page ? page.metrics : null;
   const shownView = page && typeof page === "object" && "view" in page ? views.find((v) => v.id === page.view) : undefined;
+  // Categories of boards (TOD-203): their list is in the shared settings, each board says its own.
+  const categories = appSettings.boardCategories ?? NO_CATEGORIES;
+  const shownCategory = page && typeof page === "object" && "category" in page ? categories.find((c) => c.id === page.category) : undefined;
+  const saveCategories = (boardCategories: BoardCategory[]) => layers.save({ ...appSettings, boardCategories });
   const openMetrics = (scope: string) => setPage({ metrics: scope });
   const [showSearch, setShowSearch] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -420,6 +434,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     { id: "activity", label: t("palette.activity"), run: () => setPage("activity") },
     { id: "metrics", label: t("palette.metrics"), run: () => openMetrics(board && !page ? board.id : "all") },
     ...activeBoards.map((b) => ({ id: `board:${b.id}`, label: t("palette.goTo", { name: b.name }), hint: b.key, run: () => openBoard(b.id) })),
+    ...categories.map((c) => ({ id: `category:${c.id}`, label: t("palette.goToCategory", { name: c.name }), run: () => setPage({ category: c.id }) })),
     { id: "sweep", label: t(sweeping ? "palette.sweepStop" : "palette.sweepStart"), run: () => setSweeping((on) => !on) },
     { id: "settings", label: t("palette.settings"), run: () => setPage("settings") },
     { id: "help", label: t("palette.help"), hint: "?", run: () => setShowHelp(true) },
@@ -488,7 +503,15 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         }}
         onOpenSearch={() => setShowSearch(true)}
         onShowKeys={() => setShowHelp(true)}
-        onMove={(movedId, ids) => actions.moveBoard(activeBoards, movedId, ids)}
+        onMove={(movedId, ids, category) => actions.moveBoard(activeBoards, movedId, ids, category)}
+        categories={categories}
+        openCategoryId={shownCategory?.id}
+        onOpenCategory={(id) => setPage({ category: id })}
+        onCreateCategory={(name) => {
+          const id = uid();
+          saveCategories(addCategory(categories, name, id));
+          setPage({ category: id });
+        }}
         onSettings={onSettings}
         status={status}
         error={error}
@@ -515,7 +538,32 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             </button>
           </div>
         )}
-        {shownView ? (
+        {shownCategory ? (
+          <CategoryPage
+            category={shownCategory}
+            boards={activeBoards}
+            categories={categories}
+            cards={data.cards}
+            index={cardIndex}
+            reviews={openReviews}
+            releases={releases}
+            onRename={(name) => saveCategories(renameCategory(categories, shownCategory.id, name))}
+            onMove={(step) => saveCategories(moveCategory(categories, shownCategory.id, step))}
+            onDelete={() => {
+              // Its boards go back to those of no category, trashed ones too: nothing points to it any more.
+              for (const b of data.boards) if (b.category === shownCategory.id) actions.saveBoard(inCategory(b, null));
+              saveCategories(removeCategory(categories, shownCategory.id));
+              setPage(null);
+            }}
+            onPlaceBoard={(boardId, category) => {
+              const b = activeBoards.find((x) => x.id === boardId);
+              if (b) actions.saveBoard(inCategory(b, category));
+            }}
+            onOpenBoard={openBoard}
+            onOpenCard={openElsewhere}
+            onOpenMetrics={() => openMetrics(`category:${shownCategory.id}`)}
+          />
+        ) : shownView ? (
           <ViewPage
             view={shownView}
             boards={activeBoards}
@@ -541,6 +589,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             cards={data.cards}
             history={data.history}
             scope={metrics}
+            categories={categories}
             onScope={openMetrics}
             onOpenCard={openElsewhere}
           />

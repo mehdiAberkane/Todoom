@@ -1829,3 +1829,62 @@ describe("card templates from the command (TOD-192)", () => {
     expect(scoped.create("Todoom", "Y", { template: "A" }).title).toBe("Y");
   });
 });
+
+describe("categories of boards from the command (TOD-203)", () => {
+  const written = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+  const boardFile = (name: string) => JSON.parse(readFileSync(join(dir, "boards", store.board(name).id, "board.json"), "utf8"));
+
+  it("creates one with boards, counts their work left, renames, moves and deletes it, keeping the other settings", () => {
+    store.setSettings({ theme: "light" }, { shared: true });
+    store.createBoard("Solaris");
+    store.createBoard("Luna");
+    store.create("Solaris", "Reste à faire");
+    expect(store.createCategory("Même appli", { boards: ["Solaris", "Luna"] })).toEqual({
+      name: "Même appli",
+      // In the sidebar's order: here none of the boards has a place yet, so by name.
+      boards: [
+        { name: "Luna", key: expect.any(String), workLeft: 0 },
+        { name: "Solaris", key: expect.any(String), workLeft: 1 },
+      ],
+      workLeft: 1,
+      allDone: false,
+    });
+    const id = written().boardCategories[0].id;
+    expect(boardFile("Luna").category).toBe(id);
+    expect(store.boardDetail("Luna").category).toBe("Même appli");
+
+    store.createCategory("En pause");
+    store.updateBoard("Luna", { category: "en pause" });
+    expect(store.categories()).toMatchObject({
+      categories: [
+        { name: "Même appli", boards: [{ name: "Solaris" }] },
+        { name: "En pause", boards: [{ name: "Luna" }], workLeft: 0, allDone: true },
+      ],
+      withoutCategory: [{ name: "Todoom" }],
+    });
+
+    store.updateCategory("même", { name: "Solaris & co", after: "En pause" });
+    expect(written()).toMatchObject({ theme: "light", boardCategories: [{ name: "En pause" }, { name: "Solaris & co", id }] });
+
+    expect(store.deleteCategory("solaris & co")).toEqual({ deleted: "Solaris & co", boards: ["Solaris"] });
+    expect(boardFile("Solaris").category).toBeUndefined();
+    expect(store.board("Solaris").name).toBe("Solaris");
+    store.updateBoard("Luna", { category: null });
+    expect(boardFile("Luna").category).toBeUndefined();
+    expect(written().boardCategories.map((c: { name: string }) => c.name)).toEqual(["En pause"]);
+  });
+
+  it("refuses a taken or empty name, an unknown category or board, and any change limited to one board", () => {
+    store.createCategory("En cours");
+    expect(() => store.createCategory("en COURS")).toThrow(/existe déjà/);
+    expect(() => store.createCategory("  ")).toThrow(/vide/);
+    expect(() => store.createCategory("Autre", { boards: ["Rien"] })).toThrow(/introuvable/);
+    expect(written().boardCategories).toHaveLength(1);
+    expect(() => store.updateBoard("Todoom", { category: "Rien" })).toThrow(/Catégorie.*introuvable/);
+    expect(() => store.updateCategory("En cours", { before: "En cours" })).toThrow(/elle-même/);
+    const scoped = new Store(dir);
+    scoped.restrictTo("Todoom");
+    expect(() => scoped.createCategory("D")).toThrow(/--board/);
+    expect(() => scoped.deleteCategory("En cours")).toThrow(/--board/);
+  });
+});
