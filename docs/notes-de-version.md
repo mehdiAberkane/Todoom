@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.32.1
 
 - **Instantanés toujours restaurables.** Un seul fichier au nom inattendu dans le dossier (une copie Drive « board (1).json »…) n'entre plus dans les instantanés, et ne rend plus tout un instantané impossible à restaurer : un instantané ancien qui en contient se restaure, et Todoom dit quels fichiers il a laissés de côté.
 - **Réglages partagés jamais écrasés.** Une catégorie ou un modèle de carte créé sur un ordinateur n'est plus effacé par un réglage changé sur l'autre avant que Drive ait apporté le premier : les deux sont gardés. Et si `settings.json` est ignoré (⚠) ou pas encore téléchargé, Todoom refuse de l'écrire et le dit, au lieu de le remplacer par les réglages par défaut.
