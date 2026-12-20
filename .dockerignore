@@ -12,3 +12,4 @@
 !src
 !cli
 !server
+!scripts/bundledPackages.mjs

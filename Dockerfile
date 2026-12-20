@@ -17,6 +17,9 @@ RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /us
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-cli/todoom.mjs ./todoom.mjs
+# The packages bundled in todoom.mjs (dist/ has its own): no node_modules is left for a
+# scanner to see them, so the release adds these lists to the image's SBOM (TOD-209).
+COPY --from=build /app/dist-cli/todoom.cdx.json ./todoom.cdx.json
 # Inside the container the server listens to every address, so it demands
 # TODOOM_TOKEN; what the host publishes is chosen in compose.yaml.
 # The filesystem is read-only: the `todoom` command, run inside the container,

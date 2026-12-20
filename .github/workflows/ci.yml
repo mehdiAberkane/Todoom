@@ -57,6 +57,8 @@ jobs:
         run: |
           npm run build:cli
           node dist-cli/todoom.mjs --version
+          # Only the packages expected are bundled in it (TOD-209).
+          node scripts/checkBundle.mjs
 
       - name: npm dependency audit
         run: npm audit --audit-level=high
