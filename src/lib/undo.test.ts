@@ -130,7 +130,35 @@ group("redo (TOD-165)", () => {
 
   it("lets an earlier action follow what an undo or a redo wrote, so it can still be reverted", () => {
     const groups = [of([...edit.entries])];
-    follow(groups, { kind: "card", id: "a", before: null, after: card("a", { title: "New", updatedAt: "5" }) });
+    follow(groups, { kind: "card", id: "a", before: card("a", { title: "New", updatedAt: "2" }), after: card("a", { title: "New", updatedAt: "5" }) });
     expect(undoPlan(groups[0], () => card("a", { updatedAt: "5" }), () => board()).stale).toBe(0);
+  });
+});
+
+group("an action, then a change by someone else (TOD-222)", () => {
+  const dragged = () => of([{ kind: "card", id: "a", before: card("a"), after: card("a", { columnId: "todo", updatedAt: "2" }) }]);
+  const agent = card("a", { columnId: "doing", branch: "feat/x", claimedBy: { host: "PC", at: "x" }, updatedAt: "3" });
+
+  it("is not followed by a write the app makes over it: undoing is then stale, the agent's work stays", () => {
+    const groups = [dragged()];
+    // The app writes on its own over the agent's version (a PR merged, a number).
+    const auto = { ...agent, mergeRequest: { url: "u", state: "merged" }, updatedAt: "4" } as never;
+    follow(groups, { kind: "card", id: "a", before: agent, after: auto });
+    expect(groups[0].entries[0].after?.updatedAt).toBe("2");
+    expect(undoPlan(groups[0], () => auto, () => board())).toMatchObject({ save: [], stale: 1 });
+  });
+
+  it("drag, change elsewhere, drag, undo, undo: the second undo is stale", () => {
+    const first = dragged();
+    // The second drag (agent → review) is undone: the agent's version written back, from that drag's end.
+    const undone = { ...agent, updatedAt: "5" };
+    follow([first], { kind: "card", id: "a", before: { ...agent, columnId: "review", updatedAt: "4" }, after: undone });
+    expect(undoPlan(first, () => undone, () => board())).toMatchObject({ save: [], stale: 1 });
+  });
+
+  it("is still followed by the app's own write right after the action (a number given)", () => {
+    const groups = [dragged()];
+    follow(groups, { kind: "card", id: "a", before: card("a", { columnId: "todo", updatedAt: "2" }), after: card("a", { columnId: "todo", number: 7, updatedAt: "3" }) });
+    expect(undoPlan(groups[0], () => card("a", { columnId: "todo", number: 7, updatedAt: "3" }), () => board()).save).toHaveLength(1);
   });
 });
