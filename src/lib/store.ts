@@ -26,6 +26,7 @@ import { readAsBase64 } from "./fileData";
 import { follow, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
 import { DEFAULT_SETTINGS, forgetMissing, keepSame, kindOf, parse, sortBoards, type CardConflict, type Data, type FileIssue } from "./loadFolder";
+import { writeSettings } from "./background";
 import { emptyInfo, infoPath, writeSection, type BoardInfo, type InfoSection } from "./boardInfo";
 
 export { DEFAULT_SETTINGS, parse };
@@ -730,10 +731,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           return false;
         }
         const before = dataRef.current.settings;
-        const saved = { ...settings, updatedAt: nextUpdatedAt(settings.updatedAt) };
-        dataRef.current = { ...dataRef.current, settings: saved };
-        setData((d) => ({ ...d, settings: saved }));
-        writeJson(SETTINGS_PATH, saved, before);
+        const write = writeSettings(before, { ...settings, updatedAt: nextUpdatedAt(settings.updatedAt) });
+        dataRef.current = { ...dataRef.current, settings: write.shown };
+        setData((d) => ({ ...d, settings: write.shown }));
+        // The image first: settings.json never names a file that isn't there on this computer.
+        if (write.add) writeJson(write.add.path, write.add.content);
+        writeJson(SETTINGS_PATH, write.file, write.before);
+        if (write.drop) removePath(write.drop);
         return true;
       },
 
