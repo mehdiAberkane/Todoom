@@ -44,6 +44,7 @@ import { dailySnapshot, snapshotHealth, takeSnapshot } from "./lib/snapshotter";
 import type { SnapshotHealth } from "./lib/snapshots";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
+import { usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
@@ -459,6 +460,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     openBoard(id);
     setLinkedCard(cardId);
   };
+  // A click on a card's notice in the popup (TOD-212).
+  usePopup(openElsewhere);
   // The board read it when it mounted; don't open it again on a later visit.
   useEffect(() => {
     if (linkedCard) setLinkedCard(null);

@@ -456,7 +456,7 @@ textarea { resize: vertical; }
 
 .settings-sub { margin: 18px 0 4px; font-size: 14px; }
 
-/* The PR/MR popup window (bottom right of the screen): its own look, a tint per event */
+/* The popup window (bottom right of the screen), for the PR/MR and the cards: its own look, a tint per event */
 :root.prpopup-page, :root.prpopup-page body { background: var(--panel); overflow: hidden; }
 .pr-popup { display: flex; flex-direction: column; gap: 1px; background: var(--border); font-size: 13px; }
 .pr-notice {
@@ -477,6 +477,12 @@ textarea { resize: vertical; }
 .pr-releasePublished { --tint: var(--ok); }
 .pr-releaseFailed { --tint: var(--blocked-text); }
 .pr-mainFailed { --tint: var(--blocked-text); }
+.note-remind { --tint: var(--accent); }
+.note-due { --tint: var(--accent-2); }
+.note-arrived { --tint: var(--info); }
+.note-info { --tint: var(--ok); }
+.note-title { flex: 1; }
+.note-lines { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .pr-more { --tint: var(--muted); display: flex; align-items: center; gap: 8px; cursor: default; color: var(--muted); }
 .pr-more span { flex: 1; }
 .pr-notice-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
