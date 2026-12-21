@@ -64,7 +64,7 @@ const presencePath = (host: string) => `.presence/${host.replace(/[^\w-]/g, "_")
 
 /**
  * Files rewritten every minute whatever happens: the computers' presence and the
- * agents' status (is_heartbeat in data.rs). They don't count in the load's revision.
+ * agents' status (is_heartbeat in paths.rs). They don't count in the load's revision.
  */
 export function isHeartbeat(path: string): boolean {
   const kind = kindOf(path.split("/"));

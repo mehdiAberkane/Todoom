@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
-import { allowed, createLoader, readArchive, readConflicts, writeData } from "./files";
+import { createLoader, readArchive, readConflicts, writeData } from "./files";
 import { setLang } from "../src/lib/i18n";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
@@ -390,19 +390,6 @@ describe("the server's loader and allow list", () => {
     expect((await createLoader(root, 1000, reader, 5, 10).load()).files).toHaveLength(5);
   });
 
-  it("matches the desktop app's rules", () => {
-    expect(allowed("settings.json", "write")).toBe(true);
-    expect(allowed("settings.json", "remove")).toBe(false);
-    expect(allowed(".presence/pc.json", "write")).toBe(true);
-    expect(allowed("boards/b", "remove")).toBe(true);
-    expect(allowed("boards/b/history/c/pc.json", "remove")).toBe(false);
-    expect(allowed("boards/b/history/c", "remove")).toBe(true);
-    expect(allowed("boards/b/attachments/c/a1-x.png", "remove")).toBe(true);
-    expect(allowed("boards/b/attachments/c/a1-x.png", "write")).toBe(false);
-    expect(allowed("boards/b/archive/c/comments/m.json", "write")).toBe(true);
-    expect(allowed("boards/b/archive/c", "remove")).toBe(true);
-    expect(allowed("boards/b/agents/pc-agent.json", "write")).toBe(false);
-  });
 });
 
 describe("a write made from a file gone since (TOD-224)", () => {

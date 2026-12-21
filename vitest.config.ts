@@ -25,7 +25,7 @@ export default defineConfig((env) =>
           "src/lib/writeQueue.ts": { statements: 92, branches: 85, functions: 95, lines: 92 },
           // useTodoom itself needs React to run: what is left of it is tested in parts (store.test.ts).
           "src/lib/store.ts": { statements: 12, branches: 14, functions: 9, lines: 11 },
-          "cli/store.ts": { statements: 89, branches: 79, functions: 91, lines: 93 },
+          "cli/{store.ts,store/**}": { statements: 89, branches: 79, functions: 91, lines: 93 },
           "cli/mcp.ts": { statements: 58, branches: 49, functions: 36, lines: 66 },
           "server/files.ts": { statements: 83, branches: 75, functions: 90, lines: 91 },
         },

@@ -44,4 +44,6 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
     rules: { "@typescript-eslint/no-unused-vars": unused },
   },
+  // Past that, a file is split by subject (TOD-257).
+  { files: ["cli/**/*.ts", "src/components/**/*.tsx"], rules: { "max-lines": ["error", 1500] } },
 );
