@@ -1,5 +1,5 @@
 // The data folder itself: its lock, its files read and written with the app's rules, the boards and cards found in it, and a card saved with its history.
-import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -235,6 +235,19 @@ let lockedWrites = 0;
  */
 export function mustHoldLock(path: string) {
   if (!lockedWrites) throw new Error(`Écriture hors verrou : ${path}. Ajoute l'opération à la liste des opérations sous verrou (cli/store.ts).`);
+}
+
+/**
+ * A small file read whole, or null when it is bigger than `max`: opened once, so the size
+ * checked is the one of the file read, even if it is replaced meanwhile. Throws when it can't be opened.
+ */
+export function readBounded(path: string, max: number): string | null {
+  const fd = openSync(path, "r");
+  try {
+    return fstatSync(fd).size > max ? null : readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Writes through a temporary file, so the app and Drive never see half a file; never past MAX_DATA_FILE_BYTES. */
@@ -944,8 +957,8 @@ export abstract class FolderStore {
   /** The version of this computer's app when it is later than `command` (TOD-263), from its presence file; else null. */
   appAhead(command: string): string | null {
     try {
-      const path = join(this.dir, ...presencePath(hostname()).split("/"));
-      return statSync(path).size > 4096 ? null : appAhead(JSON.parse(readFileSync(path, "utf8")), command);
+      const text = readBounded(join(this.dir, ...presencePath(hostname()).split("/")), 4096);
+      return text === null ? null : appAhead(JSON.parse(text), command);
     } catch {
       return null;
     }
