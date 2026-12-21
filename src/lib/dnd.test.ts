@@ -17,6 +17,7 @@ describe("what a drag says to a screen reader (TOD-256)", () => {
   const over = { id: "col:c2" } as Over;
 
   it("names the card and the place, in the interface's language", () => {
+    setLang("fr");
     const { announcements: a, screenReaderInstructions } = dragAccessibility((id) => names[id]);
     const event = { active, over };
     expect(a.onDragStart({ active })).toBe("Pris : la carte « Payer ».");
