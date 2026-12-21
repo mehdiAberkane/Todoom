@@ -5,7 +5,9 @@
 #   TODOOM_TOKEN=<the password the browser will ask, 16 characters at least>
 services:
   todoom:
-    # The release script sets the version (scripts/release.mjs).
+    # The release script sets the version (scripts/release.mjs). Its digest only exists once
+    # the release is out: to pin it, « docker compose pull », then replace « :x.y.z » by the
+    # « @sha256:… » shown by « docker compose images --format json » or by the package's page.
     image: ghcr.io/mehdiaberkane/todoom:0.33.0
     ports:
       # This computer only. Not « 8080:8080 », which would open it to the network.
@@ -28,6 +30,12 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Passes the stop signal on, and reaps what is left behind.
+    init: true
+    # A runaway request takes the container down, not the computer. A folder of thousands
+    # of cards uses a few hundred MB while a snapshot is made.
+    mem_limit: 1g
+    pids_limit: 200
     restart: unless-stopped
 
 volumes:
