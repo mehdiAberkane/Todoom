@@ -339,7 +339,9 @@ export async function main(argv: string[]): Promise<number> {
   const need = (n: number, usage: string) => {
     if (rest.length < n) throw new TodoomError(`Usage : todoom ${usage}`);
   };
-  const store = () => new Store(findDataDir(o.dir), identity("cli", o.as));
+  // One for the whole command: warm() leaves in it what the operation then uses.
+  let opened: Store | undefined;
+  const store = () => (opened ??= new Store(findDataDir(o.dir), identity("cli", o.as)));
   // Run by an agent (no terminal, TODOOM_AGENT, --as): the MCP server's guards (TOD-231).
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
@@ -594,10 +596,12 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "search":
+      await store().warm({ comments: true });
       out(store().search(rest.join(" "), { archived: o.archived, label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
       return 0;
 
     case "doctor":
+      await store().warmFolder();
       out(o.fix ? store().repairFolder() : store().checkFolder());
       return 0;
 
@@ -645,6 +649,7 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "activity":
+      await store().warmActivity(o.period);
       out(store().activity({ period: o.period, board: o.board, who: o.who, kind: o.kind, limit: whole(o.limit, "--limit") }));
       return 0;
 
@@ -658,6 +663,7 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "metrics":
+      await store().warm({ history: true, board: rest.join(" ") });
       out(rest.length ? store().metrics(rest.join(" ")) : store().allMetrics());
       return 0;
 
@@ -871,6 +877,8 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
   process.exit(0);
 });
 
+// Files are read many at once (Store.warm): more threads than the 4 by default.
+process.env.UV_THREADPOOL_SIZE ??= "16";
 main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;

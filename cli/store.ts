@@ -3,7 +3,7 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from "node:fs";
 import { isRestorable } from "../src/lib/dataPaths";
 export { isRestorable };
 import { page } from "./page";
@@ -182,9 +182,87 @@ function keep(path: string, stat: string, text: string) {
   cache.set(path, { stat, text });
 }
 
-/** A data file, unless it is over MAX_DATA_FILE_BYTES: then not read at all (the callers skip it, as the app does). */
-function readJson(root: string, path: string): unknown {
-  const seen = refuseLinks(root, path);
+/**
+ * A file of a folder already checked by refuseLinks: its own lstat is enough (TOD-249).
+ * Checking every part of the path again for each file was a fifth of a search's time.
+ */
+function refuseLink(root: string, path: string): Stats | undefined {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) throw new TodoomError(`${shown(root, path)} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
+  return stat;
+}
+
+/** Whether a folder is there, reached without a link; one reached through a link reads as empty. */
+function plainFolder(root: string, dir: string): boolean {
+  try {
+    return !!refuseLinks(root, dir)?.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** How many files are read at once by warm(). */
+const READS_AT_ONCE = 32;
+
+/** What fails is left out: the reading that follows says why. */
+async function eachAtOnce<T>(items: T[], work: (item: T) => Promise<void>) {
+  let next = 0;
+  const line = async () => {
+    while (next < items.length) await work(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, items.length) }, line));
+}
+
+/**
+ * The text of the file `sign` was taken from (see signature), or nothing: another file, or
+ * a link's target, put in its place since is opened but never read.
+ */
+function readVery(path: string, sign: string): Promise<string | undefined> {
+  return new Promise((done) =>
+    open(path, "r", (missing, fd) => {
+      if (missing) return done(undefined);
+      const end = (text?: string) => close(fd, () => done(text));
+      fstat(fd, (lost, opened) => {
+        if (lost || signature(opened) !== sign) return end();
+        reading.onDisk?.(path);
+        readFile(fd, "utf8", (failed, text) => end(failed ? undefined : text));
+      });
+    }),
+  );
+}
+
+/** The signature of a data file as it is now, never through a link; nothing for what isn't one, or is too big. */
+function signNow(file: Listing[number]): Promise<string | undefined> {
+  return new Promise((done) =>
+    lstat(file.path, (gone, stat) => {
+      if (gone || !stat.isFile() || stat.size > MAX_DATA_FILE_BYTES) return done(undefined);
+      if (stat.mtimeMs < (file.since ?? 0)) file.old = true;
+      done(signature(stat));
+    }),
+  );
+}
+
+/**
+ * Reads files into the cache, many at once (TOD-249): opening a file is what costs on
+ * Windows, 0.7 ms each and one after the other. The reading that follows checks each
+ * file as usual, and reads again one that changed since. `since`: only those written after.
+ */
+function warmFiles(files: Listing) {
+  return eachAtOnce(files, async (file) => {
+    const sign = await signNow(file);
+    if (!sign || file.old) return;
+    const hit = cache.get(file.path);
+    file.text = hit?.stat === sign ? hit.text : await readVery(file.path, sign);
+    if (file.text !== undefined && hit?.stat !== sign) keep(file.path, sign, file.text);
+  });
+}
+
+/** The .json files of a folder, as warm() listed them; `old`: not written since the date asked, `text`: what it read. */
+type Listing = { path: string; since?: number; old?: boolean; text?: string }[];
+
+/** A data file, unless it is over MAX_DATA_FILE_BYTES: then not read at all (the callers skip it, as the app does). `inChecked`: its folder went through refuseLinks. */
+function readJson(root: string, path: string, inChecked = false): unknown {
+  const seen = inChecked ? refuseLink(root, path) : refuseLinks(root, path);
   const hit = cache.get(path);
   if (seen && hit?.stat === signature(seen)) return JSON.parse(hit.text);
   // Opened once: the size checked is the size of the file read, even if it is replaced meanwhile.
@@ -603,6 +681,56 @@ type Change = { card: Card; change: "created" | "updated" | "removed" | "comment
 /** The longest a wait for a change lasts, and how often the folder is looked at: Drive is not to be hammered. */
 export const MAX_WAIT_SECONDS = 3600;
 const WATCH_EVERY_MS = 5000;
+/** The same when the system tells what moves: only in case it missed something. */
+const SWEEP_EVERY_MS = 30_000;
+/** A write touches several files (the card, its history): read once they are all there. */
+const SETTLE_MS = 200;
+
+/**
+ * Follows a folder through the system, where it can: `moved` ends when something moved in
+ * it, after `ms`, or when `signal` stops it. Where it can't (an old Linux, some network
+ * drives), it is only the wait, and `watching` says so.
+ */
+export function watchFolder(dir: string) {
+  let wake = () => {};
+  let touched = false;
+  const state = {
+    watching: false,
+    async moved(ms: number, signal?: AbortSignal) {
+      if (signal?.aborted) return;
+      if (!touched) {
+        await new Promise<void>((done) => {
+          const stop = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", stop);
+            done();
+          };
+          const timer = setTimeout(stop, ms);
+          wake = stop;
+          signal?.addEventListener("abort", stop, { once: true });
+        });
+      }
+      if (touched && !signal?.aborted) await new Promise((done) => setTimeout(done, Math.min(SETTLE_MS, ms)));
+      touched = false;
+    },
+    close() {
+      watcher?.close();
+    },
+  };
+  let watcher: FSWatcher | undefined;
+  try {
+    watcher = watch(dir, { recursive: true }, () => {
+      touched = true;
+      wake();
+    });
+    state.watching = true;
+    // The folder gone, or the drive: back to looking every few seconds.
+    watcher.on("error", () => (state.watching = false));
+  } catch {
+    /* not here: the wait alone */
+  }
+  return state;
+}
 /** A temporary file this old is not a write under way. */
 const OLD_TMP_MS = 10 * 60_000;
 
@@ -770,12 +898,13 @@ export class Store {
   private cardFiles(board: Board, only?: string): Map<string, { name: string; raw: Card }> {
     const dir = join(this.boardDir(board.id), "cards");
     const found = new Map<string, { name: string; raw: Card }>();
-    if (!existsSync(dir)) return found;
-    for (const name of readdirSync(dir)) {
+    const listed = only === undefined ? this.listedCards.get(dir) : undefined;
+    if (!listed && !plainFolder(this.dir, dir)) return found;
+    for (const { name, text } of listed?.map((f) => ({ name: basename(f.path), text: f.text })) ?? readdirSync(dir).map((name) => ({ name, text: undefined }))) {
       const id = cardFileId(name);
       if (!id || (only !== undefined && id !== only)) continue;
       try {
-        const raw = readJson(this.dir, join(dir, name)) as Card;
+        const raw = (text === undefined ? readJson(this.dir, join(dir, name), true) : JSON.parse(text)) as Card;
         // The id is the file's, and the card is this board's.
         if (cardProblem(raw) || raw.id !== id || (typeof raw.boardId === "string" && raw.boardId !== board.id)) continue;
         const prev = found.get(id);
@@ -1757,7 +1886,11 @@ export class Store {
 
   /** Comments of a card, oldest first. */
   comments(board: Board, cardId: string, cold = false): CardComment[] {
-    return this.jsonFiles(this.followers(board, "comments", cardId, cold))
+    return this.commentsIn(this.jsonFiles(this.followers(board, "comments", cardId, cold)));
+  }
+
+  private commentsIn(files: unknown[]): CardComment[] {
+    return files
       .filter((raw) => !commentProblem(raw))
       .map((raw) => raw as CardComment)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -1765,23 +1898,138 @@ export class Store {
 
   /** History of a card from every computer and tool, oldest first. */
   history(board: Board, cardId: string, cold = false): HistoryEvent[] {
-    return this.jsonFiles(this.followers(board, "history", cardId, cold))
+    return this.eventsIn(this.jsonFiles(this.followers(board, "history", cardId, cold)));
+  }
+
+  private eventsIn(files: unknown[]): HistoryEvent[] {
+    return files
       .filter((raw) => !historyProblem(raw))
       .flatMap((raw) => (raw as { events: HistoryEvent[] }).events)
       .sort((a, b) => a.at.localeCompare(b.at));
   }
 
   private jsonFiles(dir: string): unknown[] {
-    if (!existsSync(dir)) return [];
+    return plainFolder(this.dir, dir) ? this.jsonIn(dir) : [];
+  }
+
+  /** The .json files of a folder already checked, parsed; `since`: only those written after. */
+  private jsonIn(dir: string, since = 0): unknown[] {
     return readdirSync(dir)
       .filter((f) => f.endsWith(".json"))
       .flatMap((f) => {
-        try {
-          return [readJson(this.dir, join(dir, f))];
-        } catch {
-          return [];
-        }
+        const path = join(dir, f);
+        if (since && (lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) < since) return [];
+        return this.jsonOr(path);
       });
+  }
+
+  /** A file of a folder already checked, parsed; nothing when it can't be read. */
+  private jsonOr(path: string, text?: string): unknown[] {
+    try {
+      return [text === undefined ? readJson(this.dir, path, true) : JSON.parse(text)];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * What warm() has just listed and read, for the operation that comes right after it
+   * only: the comments and history by board folder then card, the cards by folder, and
+   * every data file for checkFolder.
+   */
+  private listed = new Map<string, Map<string, Listing>>();
+  private listedCards = new Map<string, Listing>();
+  private listedFolder?: Listing;
+
+  /** The caller of warm() goes on before the event loop turns: later, everything is read again. */
+  private forgetSoon() {
+    setImmediate(() => {
+      this.listed = new Map();
+      this.listedCards = new Map();
+      this.listedFolder = undefined;
+    });
+  }
+
+  /**
+   * The comments or the history of every card of a board, by card: the folder is listed
+   * once, not looked for card by card (TOD-249). `since`: only the files written after,
+   * but all those of the cards in `whole`.
+   */
+  private followersOf(board: Board, kind: "comments" | "history", since = 0, whole?: Set<string>): Map<string, unknown[]> {
+    const root = join(this.boardDir(board.id), kind);
+    const found = new Map<string, unknown[]>();
+    const listed = this.listed.get(root);
+    if (listed) {
+      for (const [id, files] of listed) {
+        found.set(id, whole?.has(id) ? this.jsonIn(join(root, id)) : files.filter((f) => !f.old).flatMap((f) => this.jsonOr(f.path, f.text)));
+      }
+      return found;
+    }
+    if (!plainFolder(this.dir, root)) return found;
+    // A link in the list is not a folder: left out.
+    for (const e of readdirSync(root, { withFileTypes: true })) {
+      if (e.isDirectory() && isId(e.name)) found.set(e.name, this.jsonIn(join(root, e.name), whole?.has(e.name) ? 0 : since));
+    }
+    return found;
+  }
+
+  /**
+   * Reads the cards of every board, and their comments or history if asked, into the
+   * cache, many files at once (TOD-249): called before an operation that reads them all.
+   * `since`: only the comments and history written after. Without it, that operation
+   * gives the same answer, slower.
+   */
+  async warm(what: { comments?: boolean; history?: boolean; since?: number; board?: string } = {}) {
+    const files: Listing = [];
+    const folders: { path: string; into: Listing }[] = [];
+    const listed = new Map<string, Map<string, Listing>>();
+    const listedCards = new Map<string, Listing>();
+    for (const board of what.board ? [this.board(what.board)] : this.boards()) {
+      const cards = join(this.boardDir(board.id), "cards");
+      if (plainFolder(this.dir, cards)) {
+        const its = readdirSync(cards).filter((name) => name.endsWith(".json")).map((name) => ({ path: join(cards, name) }));
+        files.push(...its);
+        listedCards.set(cards, its);
+      }
+      for (const kind of ["comments", "history"] as const) {
+        const root = join(this.boardDir(board.id), kind);
+        if (!what[kind] || !plainFolder(this.dir, root)) continue;
+        const byCard = new Map<string, Listing>();
+        for (const e of readdirSync(root, { withFileTypes: true })) {
+          if (!e.isDirectory() || !isId(e.name)) continue;
+          byCard.set(e.name, []);
+          folders.push({ path: join(root, e.name), into: byCard.get(e.name)! });
+        }
+        listed.set(root, byCard);
+      }
+    }
+    await eachAtOnce(folders, ({ path, into }) => {
+      return new Promise((done) =>
+        readdir(path, (_gone, names = []) => {
+          for (const name of names) if (name.endsWith(".json")) into.push({ path: join(path, name), since: what.since });
+          files.push(...into);
+          done();
+        }),
+      );
+    });
+    await warmFiles(files);
+    this.listed = listed;
+    this.listedCards = listedCards;
+    this.forgetSoon();
+  }
+
+  /** What activity() reads for that period. */
+  async warmActivity(period = "today") {
+    if (PERIODS.includes(period as Period)) await this.warm({ comments: true, history: true, since: writtenFor(periodRange(period as Period).since) });
+  }
+
+  /** The same for checkFolder, which reads every data file. */
+  async warmFolder() {
+    if (this.scope) return;
+    const files: Listing = dataFiles(this.dir).filter(checked).map((rel) => ({ path: join(this.dir, ...rel.split("/")) }));
+    await warmFiles(files);
+    this.listedFolder = files;
+    this.forgetSoon();
   }
 
   create(boardName: string, title: string, opts: Omit<NewCard, "title"> & { createLabels?: boolean } = {}): CardView {
@@ -2448,13 +2696,17 @@ export class Store {
     if (!q && !filtered) throw new TodoomError("Recherche vide");
     const since = opts.since ? instant(opts.since) : undefined;
     const starts = (value: string | null | undefined, wanted: string) => !!value && normalize(value).startsWith(normalize(wanted));
+    const commentsOf = new Map<string, Map<string, unknown[]>>();
     const where = (card: Card, board: Board) => {
       const has = (value: string) => normalize(value).includes(q);
       if (has(card.title)) return "title";
       if (has(card.description)) return "description";
       if (card.checklist.some((i) => has(i.text))) return "checklist";
-      // Read last: one file per comment.
-      return this.comments(board, card.id, opts.archived && !card.archivedAt).some((c) => has(c.text)) ? "comment" : undefined;
+      // Read last: one file per comment. An archived card may be filed away, with its comments (TOD-122).
+      if (!commentsOf.has(board.id)) commentsOf.set(board.id, this.followersOf(board, "comments"));
+      const files = commentsOf.get(board.id)!.get(card.id);
+      const comments = files ? this.commentsIn(files) : opts.archived ? this.comments(board, card.id, true) : [];
+      return comments.some((c) => has(c.text)) ? "comment" : undefined;
     };
     return this.boards().flatMap((board) =>
       (opts.archived ? this.archivedCards(board) : this.cards(board))
@@ -2503,6 +2755,16 @@ export class Store {
   async waitForChange(boardName: string, opts: { timeoutSeconds: number; since?: string; signal?: AbortSignal; everyMs?: number }) {
     const board = this.board(boardName);
     if (!(opts.timeoutSeconds >= 1 && opts.timeoutSeconds <= MAX_WAIT_SECONDS)) throw new TodoomError(`Délai : de 1 à ${MAX_WAIT_SECONDS} secondes`);
+    // Told by the system as soon as a file moves, the folder is read again only now and then (TOD-249).
+    const folder = watchFolder(this.boardDir(board.id));
+    try {
+      return await this.changeIn(board, folder, opts);
+    } finally {
+      folder.close();
+    }
+  }
+
+  private async changeIn(board: Board, folder: ReturnType<typeof watchFolder>, opts: { timeoutSeconds: number; since?: string; signal?: AbortSignal; everyMs?: number }) {
     const since = opts.since ? instant(opts.since) : undefined;
     const end = Date.now() + opts.timeoutSeconds * 1000;
     let at = new Date().toISOString();
@@ -2524,17 +2786,7 @@ export class Store {
     }
 
     while (Date.now() < end && !opts.signal?.aborted) {
-      await new Promise<void>((done) => {
-        const stop = () => {
-          clearTimeout(timer);
-          done();
-        };
-        const timer = setTimeout(() => {
-          opts.signal?.removeEventListener("abort", stop);
-          done();
-        }, Math.min(opts.everyMs ?? WATCH_EVERY_MS, Math.max(0, end - Date.now())));
-        opts.signal?.addEventListener("abort", stop, { once: true });
-      });
+      await folder.moved(Math.min(opts.everyMs ?? (folder.watching ? SWEEP_EVERY_MS : WATCH_EVERY_MS), Math.max(0, end - Date.now())), opts.signal);
       at = new Date().toISOString();
       const next = this.fileStamps(board);
       const commented = [...next.comments].filter(([id, stamp]) => stamps.comments.get(id) !== stamp).map(([id]) => id);
@@ -2598,9 +2850,9 @@ export class Store {
   }
 
   /** A card's history, one list per writer (computer and tool), as the app reads it. */
-  private historyByWriter(board: Board, cardId: string): Record<string, HistoryEvent[]> {
+  private historyByWriter(files: unknown[]): Record<string, HistoryEvent[]> {
     const out: Record<string, HistoryEvent[]> = {};
-    for (const raw of this.jsonFiles(join(this.boardDir(board.id), "history", cardId))) {
+    for (const raw of files) {
       if (historyProblem(raw)) continue;
       const file = raw as { writer: string; events: HistoryEvent[] };
       out[file.writer] = [...(out[file.writer] ?? []), ...file.events];
@@ -2609,16 +2861,16 @@ export class Store {
   }
 
   /** Every card, history and comment of the boards given: what the app's pages read. */
-  private everything(boards: Board[]) {
+  private everything(boards: Board[], since = 0) {
     const cards: Record<string, Card[]> = {};
     const history: Record<string, Record<string, HistoryEvent[]>> = {};
     const comments: Record<string, CardComment[]> = {};
     for (const board of boards) {
       cards[board.id] = this.cards(board);
-      for (const card of cards[board.id]) {
-        history[card.id] = this.historyByWriter(board, card.id);
-        comments[card.id] = this.comments(board, card.id);
-      }
+      // A card someone holds: since when nothing was written on it needs all it has.
+      const held = new Set(cards[board.id].filter((c) => c.claimedBy).map((c) => c.id));
+      for (const [id, files] of this.followersOf(board, "history", since, held)) history[id] = this.historyByWriter(files);
+      for (const [id, files] of this.followersOf(board, "comments", since, held)) comments[id] = this.commentsIn(files);
     }
     return { cards, history, comments };
   }
@@ -2636,8 +2888,8 @@ export class Store {
     if (!Number.isInteger(limit) || limit < 1) throw new TodoomError(`Limite : un nombre entier au moins égal à 1, pas ${opts.limit}`);
     const boards = this.boards();
     const only = opts.board ? this.board(opts.board) : undefined;
-    const { cards, history, comments } = this.everything(boards);
     const { since, until } = periodRange(period);
+    const { cards, history, comments } = this.everything(boards, writtenFor(since));
     const who = opts.who ? normalize(opts.who) : "";
     const items = filterActivity(activityItems(boards, cards, history, comments, since, until), { board: only?.id, kind: opts.kind as ActivityKind | undefined }).filter(
       (i) => !who || normalize(writerLabel(i.by)).includes(who),
@@ -2749,8 +3001,8 @@ export class Store {
     const oldestOf = (open: OpenCard[]) => oldest(open).map((o) => ({ ...this.named(o.card, o.board), since: o.since }));
     const all = boards.map((board) => {
       const cards = this.cards(board);
-      const history = Object.fromEntries(cards.map((c) => [c.id, this.history(board, c.id)]));
-      return boardMetrics(board, cards, (id) => history[id] ?? []);
+      const history = new Map([...this.followersOf(board, "history")].map(([id, files]) => [id, this.eventsIn(files)]));
+      return boardMetrics(board, cards, (id) => history.get(id) ?? []);
     });
     const perBoard = all.map((m) => ({
       board: m.board.name,
@@ -3111,14 +3363,12 @@ export class Store {
     const files: FileEntry[] = [];
     const tooBig: { path: string; size: number }[] = [];
     const copies: string[] = [];
-    for (const rel of dataFiles(this.dir)) {
-      // The archive is read on demand, put-away copies and snapshots never.
-      if (/^boards\/[^/]+\/(archive|conflicts)\//.test(rel) || rel.startsWith("conflicts/")) continue;
+    for (const { rel, text } of this.listedFolder?.map((f) => ({ rel: shown(this.dir, f.path), text: f.text })) ?? dataFiles(this.dir).filter(checked).map((rel) => ({ rel, text: undefined }))) {
       // A copy merged as the app does is a « conflict »; the others (a comment's…) are only listed.
       if (/ \(\d{1,4}\)\.json$/.test(rel) && !conflictDestination(rel, 0)) copies.push(rel);
       const path = join(this.dir, ...rel.split("/"));
       try {
-        const content = readUpTo(path, MAX_DATA_FILE_BYTES);
+        const content = text ?? readUpTo(path, MAX_DATA_FILE_BYTES);
         if (content === null) tooBig.push({ path: rel, size: statSync(path).size });
         else files.push({ path: rel, content });
       } catch {
@@ -3384,6 +3634,12 @@ export function defaultSnapshotDir(): string {
 
 /** A snapshot's name as the app makes it (2026-11-22, 2026-11-22_09-30-00_manual): no path in it. */
 const isSnapshotName = (name: string) => name.length <= 80 && !name.startsWith(".") && /^[A-Za-z0-9_-]+$/.test(name);
+
+/** What checkFolder reads: the archive is read on demand, put-away copies and snapshots never. */
+const checked = (rel: string) => !/^boards\/[^/]+\/(archive|conflicts)\//.test(rel) && !rel.startsWith("conflicts/");
+
+/** The files that may hold what was done since `at`: a file is written when, or after, what it tells happened. A day of margin for clocks that differ. */
+export const writtenFor = (at: string) => Date.parse(at) - 24 * 3600 * 1000;
 
 /** The .json files of the data folder, as paths with « / », links neither followed nor listed. */
 function dataFiles(root: string, dir = root, out: string[] = []): string[] {

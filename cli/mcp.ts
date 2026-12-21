@@ -56,6 +56,12 @@ function run(op: () => unknown): Result {
   }
 }
 
+/** How long the last search is kept for its next pages. */
+const SEARCH_KEPT_MS = 5 * 60_000;
+
+/** Reads ahead, many files at once; what fails here is said by the operation itself. */
+const warmed = (read: () => Promise<void>) => read().catch(() => {});
+
 /**
  * A list in pages: the same JSON array as before, and when some are left, a second
  * block that says how many and how to get them.
@@ -189,6 +195,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   const roots = attachRoots(opts.attachFrom);
   // A trapped card must not chain « trash then delete » in one go (TOD-150).
   const minAgeMs = opts.immediateDelete ? 0 : AGENT_DELETE_DELAY_MS;
+  let lastSearch: { asked: string; found: ReturnType<Store["search"]>; at: number } | undefined;
   const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
@@ -918,7 +925,10 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       },
       annotations: readOnly,
     },
-    (opts) => run(() => store.activity({ ...opts, limit: opts.limit ?? 100 })),
+    async (opts) => {
+      await warmed(() => store.warmActivity(opts.period));
+      return run(() => store.activity({ ...opts, limit: opts.limit ?? 100 }));
+    },
   );
 
   server.registerTool(
@@ -956,7 +966,10 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       inputSchema: { board: z.string().optional().describe("Board name; every board when left out, with their total") },
       annotations: readOnly,
     },
-    ({ board }) => run(() => (board ? store.metrics(board) : store.allMetrics())),
+    async ({ board }) => {
+      await warmed(() => store.warm({ history: true, board }));
+      return run(() => (board ? store.metrics(board) : store.allMetrics()));
+    },
   );
 
   server.registerTool(
@@ -977,7 +990,18 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       },
       annotations: readOnly,
     },
-    ({ text, limit, cursor, ...filters }) => runPage(() => store.search(text ?? "", filters), limit ?? 50, cursor),
+    async ({ text, limit, cursor, ...filters }) => {
+      // The next pages come from the same search: not run again, and no card missed or
+      // given twice because the folder moved between two pages (TOD-249).
+      const asked = JSON.stringify([text ?? "", filters]);
+      const kept = cursor && lastSearch?.asked === asked && Date.now() - lastSearch.at < SEARCH_KEPT_MS ? lastSearch.found : undefined;
+      if (!kept) await warmed(() => store.warm({ comments: !!text }));
+      return runPage(() => {
+        const found = kept ?? store.search(text ?? "", filters);
+        lastSearch = { asked, found, at: Date.now() };
+        return found;
+      }, limit ?? 50, cursor);
+    },
   );
 
   server.registerTool(
@@ -1013,7 +1037,10 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       inputSchema: {},
       annotations: readOnly,
     },
-    () => run(() => store.checkFolder()),
+    async () => {
+      await warmed(() => store.warmFolder());
+      return run(() => store.checkFolder());
+    },
   );
 
   server.registerTool(
