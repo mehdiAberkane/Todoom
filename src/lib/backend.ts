@@ -82,6 +82,9 @@ export interface Backend {
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
   forgeHosts(): Promise<Record<string, boolean>>;
   setForgeHost(host: string, allowed: boolean): Promise<void>;
+  /** Repositories allowed (true) or refused (false) on this computer, by repoKey (TOD-244); null: never asked yet. */
+  forgeRepos(): Promise<Record<string, boolean> | null>;
+  setForgeRepos(repos: string[], allowed: boolean): Promise<void>;
   /** The settings changed on this computer only, as its own file holds them (see localSettings.ts); null when it has none. */
   localSettings(): Promise<string | null>;
   /** Writes that file whole: a JSON object. */
@@ -141,6 +144,8 @@ const tauriBackend: Backend = {
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
+  forgeRepos: () => invoke<Record<string, boolean> | null>("forge_repos"),
+  setForgeRepos: (repos, allowed) => invoke("set_forge_repos", { repos, allowed }),
   localSettings: () => invoke<string | null>("local_settings"),
   saveLocalSettings: (content) => invoke("save_local_settings", { content }),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
@@ -173,6 +178,15 @@ const readForgeHosts = (): Record<string, boolean> => {
     return JSON.parse(localStorage.getItem(FORGE_HOSTS_KEY) ?? "{}");
   } catch {
     return {};
+  }
+};
+
+const FORGE_REPOS_KEY = "todoom-forge-repos";
+const readForgeRepos = (): Record<string, boolean> | null => {
+  try {
+    return JSON.parse(localStorage.getItem(FORGE_REPOS_KEY) ?? "null");
+  } catch {
+    return null;
   }
 };
 
@@ -381,6 +395,9 @@ const browserBackend: Backend = {
     // The same rule as the app: a host other than the default ones is asked first.
     const choice = readForgeHosts()[host];
     if (!["github.com", "gitlab.com"].includes(host) && choice !== true) throw new Error(`${choice === false ? "refused" : "unapproved"}:${host}`);
+    const repo = `${host}/${path}`.toLowerCase();
+    const repoChoice = readForgeRepos()?.[`${forge}:${repo}`];
+    if (repoChoice !== true) throw new Error(`${repoChoice === false ? "refusedrepo" : "unapprovedrepo"}:${repo}`);
     const all = JSON.parse(localStorage.getItem("todoom-reviews") ?? "{}") as Record<string, string>;
     const output = all[`${forge}:${host}/${path}`];
     if (output === undefined) throw new Error("desktop");
@@ -389,6 +406,9 @@ const browserBackend: Backend = {
   },
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
+  forgeRepos: async () => readForgeRepos(),
+  setForgeRepos: async (repos, allowed) =>
+    localStorage.setItem(FORGE_REPOS_KEY, JSON.stringify({ ...readForgeRepos(), ...Object.fromEntries(repos.map((r) => [r, allowed])) })),
   localSettings: async () => localStorage.getItem(LOCAL_SETTINGS_KEY),
   saveLocalSettings: async (content) => {
     const parsed = JSON.parse(content);

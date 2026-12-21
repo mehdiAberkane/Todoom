@@ -87,6 +87,8 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     },
     forgeHosts: async () => ({}),
     setForgeHost: async () => {},
+    forgeRepos: async () => ({}),
+    setForgeRepos: async () => {},
     localSettings: () => call<string | null>("localSettings"),
     saveLocalSettings: (content) => call("saveLocalSettings", content),
     listSnapshots: () => call<SnapshotInfo[]>("listSnapshots"),

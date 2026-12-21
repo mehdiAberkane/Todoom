@@ -73,6 +73,10 @@ struct Config {
     /// this computer, for the PR/MR panel. github.com and gitlab.com need no answer.
     #[serde(default)]
     forge_hosts: HashMap<String, bool>,
+    /// Repositories allowed or refused on this computer, by "forge:host/path" in lower
+    /// case (TOD-244). None: never asked yet.
+    #[serde(default)]
+    forge_repos: Option<HashMap<String, bool>>,
 }
 
 fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
@@ -271,6 +275,8 @@ pub fn run() {
             list_reviews,
             forge_hosts,
             set_forge_host,
+            forge_repos,
+            set_forge_repos,
             local_settings,
             save_local_settings,
             update_note,

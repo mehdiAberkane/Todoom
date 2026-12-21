@@ -9,6 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Un nom de branche douteux n'est plus jamais rendu tel quel.** Une carte dont la branche contient un espace, commence par un tiret ou porte un caractère que le terminal interprète est lue comme une carte sans branche : `todoom branch`, l'application et les agents proposent alors le nom au format du tableau. Un tel nom est refusé à l'enregistrement.
 - **La réparation du dossier n'efface plus tes propres fichiers `.tmp`.** `todoom doctor --fix` et l'outil `repair_folder` ne retirent que les restes d'écriture de Todoom, dans ses dossiers de données. Une pièce jointe nommée `export.tmp`, ou un fichier posé dans `lecture/` ou la boîte de réception, reste en place.
+- **Un dépôt nommé par un tableau n'est lu qu'une fois autorisé sur l'ordinateur.** Todoom lit ses PR/MR avec ton compte GitHub ou GitLab : il te le demande maintenant la première fois, dans le panneau « ⑂ PR/MR ». Les dépôts déjà surveillés restent autorisés, et la liste se règle dans les paramètres. 40 dépôts au plus sont surveillés.
 
 ## v0.33.0
 

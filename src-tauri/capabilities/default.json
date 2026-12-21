@@ -46,6 +46,8 @@
     "allow-list-reviews",
     "allow-forge-hosts",
     "allow-set-forge-host",
+    "allow-forge-repos",
+    "allow-set-forge-repos",
     "allow-local-settings",
     "allow-save-local-settings",
     "allow-update-note",
