@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { isTauri } from "./backend";
 import { missedUpdate } from "./missedUpdate";
 import { updateNotes } from "./updateNotes";
@@ -46,7 +45,7 @@ export async function runUpdate(update: Pick<Update, "version" | "download" | "i
     await saveNote(update.version).catch(() => {});
     // On Windows the installer closes the app itself; macOS needs the restart.
     await update.install();
-    await relaunch();
+    await invoke<void>("restart_app");
   } catch (e) {
     // Told right away by the app: not again at the next start.
     await saveNote(null).catch(() => {});

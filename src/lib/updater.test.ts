@@ -5,12 +5,12 @@ const calls = vi.hoisted(() => ({ list: [] as string[], note: null as string | n
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args?: { version: string | null }) => {
     if (cmd === "update_note") return calls.note;
+    if (cmd === "restart_app") return void calls.list.push("restart");
     calls.list.push(`note ${args!.version}`);
     if (calls.refuse) throw new Error("disk full");
     calls.note = args!.version;
   },
 }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: async () => void calls.list.push("relaunch") }));
 
 const step = (name: string, error?: string) => async () => {
   calls.list.push(name);
@@ -22,7 +22,7 @@ beforeEach(() => Object.assign(calls, { list: [], note: null, refuse: false }));
 describe("installing an update (TOD-198)", () => {
   it("notes the version before the installer starts: on Windows nothing runs after", async () => {
     await runUpdate({ version: "0.31.1", download: step("download"), install: step("install") }, () => {});
-    expect(calls.list).toEqual(["download", "note 0.31.1", "install", "relaunch"]);
+    expect(calls.list).toEqual(["download", "note 0.31.1", "install", "restart"]);
     expect(await readMissed("0.31.0")).toBe("0.31.1");
     // Still told at the next start, until it is installed.
     expect(await readMissed("0.31.0")).toBe("0.31.1");
