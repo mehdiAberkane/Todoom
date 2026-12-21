@@ -226,6 +226,9 @@ describe("todoom serve (TOD-144)", () => {
     await b.writeAttachment("boards/b3/attachments/c1/a1-photo.png", "eA==");
     expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(true);
     await b.saveSnapshot("bad", JSON.stringify({ files: { "../out.json": "{}" } }));
+    // A dry run says so without writing anything (TOD-259).
+    await expect(b.checkSnapshot("bad")).rejects.toThrow(/sort du dossier/);
+    expect(await b.checkSnapshot("2026-12-07")).toMatchObject({ files: 1, skipped: [] });
     await expect(b.restoreSnapshot("bad")).rejects.toThrow(/refusé/);
     await b.deleteSnapshot("bad");
     // A file with an unexpected name is left out and said, not a refusal (TOD-216).

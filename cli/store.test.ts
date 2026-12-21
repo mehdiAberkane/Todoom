@@ -2046,6 +2046,21 @@ describe("categories of boards from the command (TOD-203)", () => {
   });
 });
 
+describe("the backups' state (TOD-259)", () => {
+  it("is in the folder's check: the last snapshot a restore would accept, and an alert when the newest wouldn't be", () => {
+    const snaps = mkdtempSync(join(tmpdir(), "todoom-snaps-"));
+    store.snapshotDir = join(snaps, "snapshots");
+    expect(store.checkFolder().backups).toMatchObject({ last: null, stale: true, alert: true });
+    const { name } = store.takeSnapshot();
+    expect(store.checkFolder().backups).toMatchObject({ last: { name }, problem: null, stale: false, alert: false, attachmentsOutside: 0 });
+    writeFileSync(join(store.snapshotDir, "2999-01-01.json"), "{");
+    const { backups } = store.checkFolder();
+    expect(backups).toMatchObject({ last: { name }, stale: false, alert: true });
+    expect(backups.problem).toMatch(/2999-01-01 : .*abîmé/);
+    rmSync(snaps, { recursive: true, force: true });
+  });
+});
+
 describe("the local trash (TOD-260)", () => {
   beforeEach(() => store.localTrashEmpty());
   const agent = () => new Store(dir, { ...store.who, author: { host: store.who.author.host, agent: "Claude" } });

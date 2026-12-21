@@ -4,7 +4,7 @@
 // The app watches the folder and picks the changes up by itself.
 
 import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
-import { isRestorable, sortSnapshotFiles } from "../src/lib/dataPaths";
+import { isRestorable } from "../src/lib/dataPaths";
 export { isRestorable };
 import { page } from "./page";
 import { randomBytes } from "node:crypto";
@@ -18,7 +18,7 @@ import { parse } from "../src/lib/loadFolder";
 import { cardFileId, conflictDestination, isBoardFile, isNewerFile } from "../src/lib/conflicts";
 import { DEFAULT_NOTIFY_COLUMNS } from "../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../src/lib/appearance";
-import { DEFAULT_KEEP, isSnapshotData, MAX_KEEP, MIN_KEEP, parseName, snapshotName, snapshotOf, toPrune, type SnapshotKind } from "../src/lib/snapshots";
+import { attemptOf, backupAlert, DEFAULT_KEEP, healthOf, isSnapshotData, MAX_KEEP, MAX_SNAPSHOT_BYTES, MIN_KEEP, newestSnapshots, openSnapshot, parseName, snapshotName, snapshotOf, SnapshotRefused, toPrune, type SnapshotAttempt, type SnapshotKind } from "../src/lib/snapshots";
 import { boardCsv, boardMarkdown } from "../src/lib/exporter";
 import { ImportError, importFile, type ImportedBoard } from "../src/lib/importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "../src/lib/importBoard";
@@ -3095,7 +3095,7 @@ export class Store {
         return card && its ? `${refOf(its, card) ?? card.id} « ${card.title} »` : id;
       },
     };
-    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })) };
+    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth() };
   }
 
   private examine() {
@@ -3273,6 +3273,8 @@ export class Store {
     rmSync(tmp, { force: true, recursive: true });
     writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
     renameSync(tmp, target);
+    // A dry run of its restore, read back from the disk (TOD-259): a snapshot that couldn't be put back is said now.
+    this.openSnapshot(name);
     const keep = (this.settings().settings as Record<string, unknown>).snapshotKeep as number;
     for (const old of toPrune(this.snapshotList().map((s) => s.name), keep)) if (old !== name) rmSync(join(this.snapshotDir, `${old}.json`), { force: true });
     return { name, files: Object.keys(snapshot.files).length };
@@ -3285,6 +3287,47 @@ export class Store {
    * since are removed. Only Todoom data files are touched (not the presence files,
    * nor the agent's state, nor attached files themselves). The app picks it up.
    */
+  /** A snapshot's text; refused over the size a restore takes. */
+  private readSnapshot(name: string): string {
+    const text = readUpTo(join(this.snapshotDir, `${name}.json`), MAX_SNAPSHOT_BYTES);
+    if (text === null) throw new TodoomError(`Instantané refusé : au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    return text;
+  }
+
+  /** A snapshot checked as a restore does it, nothing written. */
+  private openSnapshot(name: string, text = this.readSnapshot(name)) {
+    try {
+      return openSnapshot(text);
+    } catch (e) {
+      if (e instanceof SnapshotRefused) throw new TodoomError(`${name} : ${e.message}`);
+      throw e;
+    }
+  }
+
+  /**
+   * The state of this computer's backups (TOD-259): the last snapshot a restore would
+   * accept, each of the newest ones tried without writing, and an alert past 48 hours
+   * or when the newest one would be refused. Attached files are in no snapshot: counted.
+   */
+  backupHealth() {
+    const names = existsSync(this.snapshotDir) ? this.snapshotList().map((s) => s.name) : [];
+    const attempts: SnapshotAttempt[] = [];
+    for (const name of newestSnapshots(names)) {
+      const attempt = attemptOf(name, () => {
+        const { createdAt, entries, skipped } = openSnapshot(this.readSnapshot(name));
+        return { createdAt, files: entries.length, skipped };
+      });
+      attempts.push(attempt);
+      if ("at" in attempt) break;
+    }
+    const health = healthOf(attempts);
+    const attachments = this.boards(true).reduce((n, b) => {
+      const dir = join(this.boardDir(b.id), "attachments");
+      return n + (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && isId(e.name)).reduce((m, e) => m + readdirSync(join(dir, e.name)).filter((f) => !f.endsWith(".json")).length, 0) : 0);
+    }, 0);
+    return { ...health, alert: backupAlert(health), attachmentsOutside: attachments };
+  }
+
   restoreSnapshot(name: string) {
     this.refuseScopedSnapshot();
     if (!isSnapshotName(name)) throw new TodoomError(`Nom d'instantané refusé : ${name}`);
@@ -3293,32 +3336,11 @@ export class Store {
       const names = this.snapshots().snapshots.map((s) => s.name);
       throw new TodoomError(`Instantané « ${name} » introuvable. Choix : ${names.join(", ") || "aucun"}`);
     }
-    const text = readUpTo(path, MAX_SNAPSHOT_BYTES);
-    if (text === null) throw new TodoomError(`Instantané refusé : au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      throw new TodoomError(`Instantané abîmé : ${name}`);
-    }
-    const files = (raw as { files?: unknown } | null)?.files;
-    if (!files || typeof files !== "object" || Array.isArray(files)) throw new TodoomError(`Instantané abîmé : ${name}`);
-    // A file Todoom doesn't write (a Drive copy « board (1).json »…) is left out and
-    // said, not a reason to refuse the whole snapshot (TOD-216).
-    const sorted = sortSnapshotFiles(files as Record<string, unknown>);
-    if (!sorted) throw new TodoomError("Instantané refusé : un chemin sort du dossier Todoom.");
-    const { kept: entries, skipped } = sorted;
-    for (const [rel, content] of entries) {
-      if (typeof content !== "string") throw new TodoomError(`Instantané abîmé : ${rel}`);
-      try {
-        JSON.parse(content);
-      } catch {
-        throw new TodoomError(`Instantané abîmé : ${rel}`);
-      }
-    }
+    const text = this.readSnapshot(name);
+    const { entries, skipped, all: files } = this.openSnapshot(name, text);
     const before = this.takeSnapshot("before-restore").name;
     // Written first, removed after: cut short, a restore leaves what was there.
-    for (const [rel, content] of entries as [string, string][]) {
+    for (const [rel, content] of entries) {
       const target = join(this.dir, ...rel.split("/"));
       // settings.json is at the top of the data folder: no folder to make for it.
       if (rel.includes("/")) mkdirUnder(this.dir, dirname(target));
@@ -3341,9 +3363,6 @@ export class Store {
     return { restored: name, written: entries.length, removed, skipped, before };
   }
 }
-
-/** The biggest snapshot written or restored, as in the app (snapshots.rs). */
-const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
 
 /** The biggest file imported: a Trello board with its history of actions can be a few MB. */
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;

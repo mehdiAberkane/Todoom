@@ -250,6 +250,7 @@ pub fn run() {
             list_snapshots,
             save_snapshot,
             delete_snapshot,
+            check_snapshot,
             restore_snapshot,
             list_local_trash,
             restore_local_trash,

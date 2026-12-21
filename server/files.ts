@@ -7,21 +7,21 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, sep } from "node:path";
-import { allowed, isAttachment, isRestorable, sortSnapshotFiles } from "../src/lib/dataPaths";
+import { allowed, isAttachment, isRestorable } from "../src/lib/dataPaths";
 import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
 import { LocalTrash, TrashError } from "../cli/localTrash";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
-import type { SnapshotInfo } from "../src/lib/snapshots";
+import { MAX_SNAPSHOT_BYTES, openSnapshot, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
 import { conflictDestination } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
 const READING_DIR = "lecture";
 const INBOX_DIR = "boîte de réception";
 const INBOX_MAX_BYTES = 64 * 1024;
-export const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
+export { MAX_SNAPSHOT_BYTES };
 const FOLLOWERS = ["comments", "history", "attachments"];
 
 /** A request the rules refuse: its reason, written by Todoom, is shown to the user. */
@@ -441,25 +441,34 @@ export function saveSnapshot(state: string, name: string, content: string) {
 
 export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
 
-export function restoreSnapshot(root: string, state: string, name: string): { written: number; removed: number; skipped: string[] } {
+/** A stored snapshot read and checked as a restore does it; the reason, when it would be refused. */
+function openStored(state: string, name: string) {
   const path = snapshotPath(state, name);
   const size = sizeOf(path);
   if (size === null) throw new Refused(`${name} introuvable`);
   if (size > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
-  const files: unknown = (JSON.parse(readFileSync(path, "utf8")) as { files?: unknown }).files;
-  if (typeof files !== "object" || files === null) throw new Refused("Instantané abîmé");
-  // A file Todoom doesn't write (a Drive copy « board (1).json »…) is left out, not a
-  // reason to refuse the whole snapshot (TOD-216).
-  const sorted = sortSnapshotFiles(files as Record<string, unknown>);
-  if (!sorted) throw new Refused("Instantané refusé : un chemin sort du dossier Todoom.");
-  const { kept: entries, skipped } = sorted;
+  try {
+    return openSnapshot(readFileSync(path, "utf8"));
+  } catch (e) {
+    if (e instanceof SnapshotRefused) throw new Refused(e.message);
+    throw e;
+  }
+}
+
+/** A dry run of a restore (TOD-259): nothing is written. */
+export function checkSnapshot(state: string, name: string): SnapshotCheck {
+  const { createdAt, entries, skipped } = openStored(state, name);
+  return { createdAt, files: entries.length, skipped };
+}
+
+export function restoreSnapshot(root: string, state: string, name: string): { written: number; removed: number; skipped: string[] } {
   // Everything is checked before anything is touched.
-  for (const [rel, content] of entries) if (typeof content !== "string" || !isJson(content)) throw new Refused(`Instantané abîmé : ${rel}`);
+  const { entries, skipped, all: files } = openStored(state, name);
   // Written first, removed after: cut short, a restore leaves what was there.
   for (const [rel, content] of entries) {
     const target = resolve(root, rel);
     mkdirSync(dirname(target), { recursive: true });
-    writeAtomic(target, content as string);
+    writeAtomic(target, content);
   }
   let removed = 0;
   for (const l of list(root)) {
