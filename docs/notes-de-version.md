@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Un nom de branche douteux n'est plus jamais rendu tel quel.** Une carte dont la branche contient un espace, commence par un tiret ou porte un caractère que le terminal interprète est lue comme une carte sans branche : `todoom branch`, l'application et les agents proposent alors le nom au format du tableau. Un tel nom est refusé à l'enregistrement.
+- **Tu peux vérifier d'où vient un installeur.** Chaque version est publiée avec une attestation de provenance par fichier et un `SHA256SUMS` : `gh attestation verify <fichier> --repo mehdiAberkane/Todoom` confirme qu'il a été construit par ce dépôt.
 
 ## v0.33.0
 
