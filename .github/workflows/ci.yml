@@ -254,6 +254,27 @@ jobs:
           echo '{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}' > "$RUNNER_TEMP/image.cdx.json"
           node scripts/mergeSbom.mjs "$RUNNER_TEMP/image.cdx.json" "$RUNNER_TEMP/cli.cdx.json" "$RUNNER_TEMP/web.cdx.json"
 
+      - name: Stop it
+        run: |
+          started=$(date +%s%N)
+          docker compose stop
+          ms=$(( ($(date +%s%N) - started) / 1000000 ))
+          code=$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet todoom)")
+          echo "arrêté en $ms ms, code $code"
+          # 137: killed after ten seconds, as before TOD-242.
+          [ "$code" = 0 ] && [ "$ms" -lt 2000 ] || { echo "::error::Arrêt en $ms ms, code $code"; exit 1; }
+
+      # The Alpine and Node packages, which npm audit and cargo audit don't see. Only what
+      # has a fix: raise the base image's digest in the Dockerfile. The published image is
+      # scanned each week by image-scan.yml.
+      - name: Known vulnerabilities of the image
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: todoom:local
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+
       - name: Container log
         if: failure()
         run: docker compose logs

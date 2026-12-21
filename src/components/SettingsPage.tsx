@@ -1,7 +1,8 @@
+import { MAX_IMAGE_SIDE, mayShowImage } from "../lib/imageSize";
 import { reviewNotifySettings } from "../lib/reviewWatch";
 import { RepoAccess } from "./RepoAccess";
 import { Markdown } from "./Markdown";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
 import { notifySettings, plain } from "../lib/notify";
 import { isTauri } from "../lib/backend";
@@ -83,6 +84,9 @@ export function SettingsPage({
     const timer = setTimeout(() => onSave({ ...settings, backgroundDim: dim }), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [dim]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A shared picture declaring a huge size isn't decoded here either (TOD-245).
+  const background = useMemo(() => (settings.background && mayShowImage(settings.background) ? settings.background : null), [settings.background]);
 
   // Notifications: the columns of every board, by name, once. A watched name no
   // board uses (« Failed » in French) stays watched but isn't shown.
@@ -357,12 +361,12 @@ export function SettingsPage({
           <div
             className="bg-preview"
             style={
-              settings.background
-                ? { backgroundImage: `${veilOf(dim)}, url("${settings.background}")` }
+              background
+                ? { backgroundImage: `${veilOf(dim)}, url("${background}")` }
                 : undefined
             }
           >
-            {!settings.background && <span className="muted">{t("settings.backgroundDefault")}</span>}
+            {!background && <span className="muted">{t(settings.background ? "error.hugeImage" : "settings.backgroundDefault", { max: MAX_IMAGE_SIDE })}</span>}
             <div className="bg-preview-card">{t("settings.cardPreview")}</div>
           </div>
 

@@ -1178,6 +1178,7 @@ const fr = {
   "closeGuard.stay": "Rester",
   "error.unreadable": "{path} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main.",
   "error.notImage": "Ce fichier n'est pas une image.",
+  "error.hugeImage": "Image non affichée : plus de {max} pixels de côté, ou taille illisible.",
   "error.badImage": "Image illisible : essaie un JPEG, un PNG ou un WebP.",
   "dev.browserDataDir": "localStorage (mode navigateur)",
   // @end-fr
@@ -2361,6 +2362,7 @@ const en: Record<Key, string> = {
   "closeGuard.stay": "Stay",
   "error.unreadable": "{path} is unreadable (invalid JSON): it is not overwritten. Fix or delete it by hand.",
   "error.notImage": "This file is not an image.",
+  "error.hugeImage": "Picture not shown: more than {max} pixels on a side, or an unreadable size.",
   "error.badImage": "Unreadable image: try a JPEG, PNG or WebP.",
   "dev.browserDataDir": "localStorage (browser mode)",
   // @end-en

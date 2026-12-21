@@ -206,6 +206,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(window_state_plugin())
+        .plugin(navigation_plugin())
         .manage(AppState::default())
         .setup(|app| {
             let handle = app.handle().clone();
