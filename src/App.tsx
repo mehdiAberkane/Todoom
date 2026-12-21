@@ -53,6 +53,8 @@ import { mergedHistory } from "./lib/activity";
 import { MyWork, myWork, myWorkColumns } from "./components/MyWork";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { CommandPalette, ShortcutsHelp, type Command } from "./components/CommandPalette";
+import { JournalWindow } from "./components/JournalWindow";
+import { clearJournal, journalSeenAt, takeBack, unseen } from "./lib/conflictJournal";
 import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
 
@@ -117,7 +119,7 @@ export default function App() {
 }
 
 function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload } = useTodoom(backend, notifyChanges);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, setConflictJournal, loadStats } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -168,6 +170,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const [showSearch, setShowSearch] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // The conflict journal (TOD-268), and when it was last opened: what came after is new.
+  const [showJournal, setShowJournal] = useState(false);
+  const [journalSeen, setJournalSeen] = useState(journalSeenAt);
   const [showCapture, setShowCapture] = useState(false);
 
   // App-wide keys: Ctrl + Shift + F searches every board, Ctrl + K opens the palette
@@ -432,6 +437,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     setBoardId(id);
     setPage(null);
   };
+  // The board list on a phone (TOD-264): closed once a board or a page is chosen.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => setNavOpen(false), [boardId, page]);
   // Sweep mode (TOD-142): off at each launch, on only when the user asks. One board stays a minute; when the user is
   // in the middle of something (typing, a window open, a drag) or on a page, the sweep looks again a few seconds later.
   const [sweeping, setSweeping] = useState(false);
@@ -514,7 +522,12 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 
   return (
-    <div className={`app ${background ? "has-bg" : ""}`} style={backgroundStyle}>
+    <div className={`app ${background ? "has-bg" : ""} ${navOpen ? "nav-open" : ""}`} style={backgroundStyle}>
+      {/* On a phone (TOD-264) the board list slides in from the left. */}
+      <button className="nav-toggle" onClick={() => setNavOpen((open) => !open)} aria-label={t("nav.toggle")} aria-expanded={navOpen}>
+        ☰
+      </button>
+      {navOpen && <button className="nav-backdrop" onClick={() => setNavOpen(false)} aria-label={t("nav.toggle")} tabIndex={-1} />}
       <Sidebar
         boards={activeBoards}
         trashed={trashedBoards}
@@ -557,6 +570,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         }}
         onOpenSearch={() => setShowSearch(true)}
         onShowKeys={() => setShowHelp(true)}
+        journal={{ total: conflictJournal.length, unseen: unseen(conflictJournal, [], journalSeen) }}
+        onOpenJournal={() => setShowJournal(true)}
         onMove={(movedId, ids, category) => actions.moveBoard(activeBoards, movedId, ids, category)}
         categories={categories}
         openCategoryId={shownCategory?.id}
@@ -670,7 +685,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             boards={activeBoards}
             onRestored={reload}
             onSnapshots={refreshBackups}
-            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} />}
+            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} onOpenJournal={() => setShowJournal(true)} loadStats={loadStats} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}
@@ -732,6 +747,22 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         />
       )}
       {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
+      {showJournal && (
+        <JournalWindow
+          journal={conflictJournal}
+          boards={data.boards}
+          cards={data.cards}
+          onTakeBack={(boardId, cardId, field) => {
+            // The value set aside, put back on the card as it is now (TOD-268).
+            const back = takeBack(data.cards[boardId]?.find((c) => c.id === cardId), field);
+            if (back) actions.saveCard(back);
+            return !!back;
+          }}
+          onClear={() => setConflictJournal(clearJournal())}
+          onOpenCard={(boardId, cardId) => (setShowJournal(false), openElsewhere(boardId, cardId))}
+          onClose={() => (setShowJournal(false), setJournalSeen(journalSeenAt()))}
+        />
+      )}
       <UndoToast lastAction={lastAction} onUndo={actions.undo} onRedo={actions.redo} />
       <RefusedToast refused={refused} />
       <RoutineToast notice={routineNotice} onStop={stopRoutine} />

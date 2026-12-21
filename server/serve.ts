@@ -70,6 +70,7 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
 };
 
@@ -236,7 +237,14 @@ export function createTodoomServer(o: ServeOptions): Server {
       return send(res, 404, { error: "Introuvable", errorEn: "Not found" });
     }
     // How the page knows it is served by this server (backend.ts).
-    if (file === index) content = content.toString("utf8").replace("<head>", '<head>\n    <meta name="todoom-server" content="1" />');
+    // And how a phone installs it as an app (TOD-264): the manifest is fetched with the password (use-credentials).
+    if (file === index)
+      content = content
+        .toString("utf8")
+        .replace(
+          "<head>",
+          '<head>\n    <meta name="todoom-server" content="1" />\n    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />\n    <link rel="apple-touch-icon" href="/icon-192.png" />\n    <meta name="theme-color" content="#0e0d11" />',
+        );
     res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": file === index ? "no-store" : "max-age=3600" });
     res.end(content);
   }

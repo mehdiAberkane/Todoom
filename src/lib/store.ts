@@ -9,6 +9,13 @@ import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
+import { loadJournal, recordDecided, undoneIn, type JournalEntry } from "./conflictJournal";
+import { addManual, removeEntry, stopTimer, timerStarted } from "./timeTracking";
+import { recordSize, statsOf, type LoadStats } from "./loadStats";
+import { presencePath } from "./version";
+
+declare const __TODOOM_VERSION__: string | undefined;
+const APP_VERSION = typeof __TODOOM_VERSION__ === "string" ? { version: __TODOOM_VERSION__ } : {};
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
 import { newClaim } from "./claim";
@@ -60,7 +67,6 @@ const HEARTBEAT_MS = 60_000;
 const boardDir = (boardId: string) => `boards/${boardId}`;
 const boardPath = (boardId: string) => `${boardDir(boardId)}/board.json`;
 const cardPath = (c: Card) => `${boardDir(c.boardId)}/cards/${c.id}.json`;
-const presencePath = (host: string) => `.presence/${host.replace(/[^\w-]/g, "_")}.json`;
 
 /**
  * Files rewritten every minute whatever happens: the computers' presence and the
@@ -213,6 +219,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // The changes waiting for the disk (writeQueue.ts, TOD-240); one for the app's life, writing with the backend of the moment.
   const reloadRef = useRef<() => Promise<boolean>>(async () => false);
   const queueRef = useRef<WriteQueue | null>(null);
+  // What was settled on its own when two writes crossed, on this computer (TOD-268).
+  const [conflictJournal, setJournal] = useState<JournalEntry[]>(loadJournal);
   queueRef.current ??= new WriteQueue(backend, {
     status: setStatus,
     unsaved: setUnsaved,
@@ -222,6 +230,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     },
     refused: (reason) => setRefused({ reason }),
     reload: () => void reloadRef.current(),
+    decided: (path, name, fields, ours, theirs) => setJournal(recordDecided(path, name, fields, ours, theirs)),
   });
   const writes = queueRef.current;
   writes.backend = backend;
@@ -234,6 +243,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const revision = useRef<string | undefined>(undefined);
   /** How long the last load took: to receive the files, then to read and draw them, in ms. */
   const took = useRef<[number, number] | undefined>(undefined);
+  const [loadStats, setLoadStats] = useState<LoadStats | null>(null);
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
   const readFolder = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
@@ -269,7 +279,15 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       revision.current = loaded.revision;
       setData(next);
       // Once drawn: the next load writes it in the log (TOD-247).
-      if (!loaded.unchanged) window.setTimeout(() => (took.current = [Math.round(received - asked), Math.round(performance.now() - received)]));
+      if (!loaded.unchanged) {
+        // The figures of this load for « Santé du dossier » (TOD-262), once drawn.
+        const stats = statsOf(loaded.files, received - asked, loaded.stats);
+        window.setTimeout(() => {
+          took.current = [Math.round(received - asked), Math.round(performance.now() - received)];
+          setLoadStats({ ...stats, drawnMs: took.current[1] });
+          recordSize(stats);
+        });
+      }
       try {
         onLoadedRef.current?.(prev, next, prevComplete);
       } catch {
@@ -348,7 +366,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const beat = async () => {
       name ||= await backend.hostname();
       setHost(name);
-      await backend.write(presencePath(name), JSON.stringify({ host: name, at: now() })).catch(() => {});
+      // With the app's version: the todoom command of this computer says when it is older (TOD-263).
+      await backend.write(presencePath(name), JSON.stringify({ host: name, at: now(), ...APP_VERSION })).catch(() => {});
     };
     beat();
     const timer = window.setInterval(beat, HEARTBEAT_MS);
@@ -397,6 +416,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const fromHere = lastSaved.current.get(id);
       return fromHere && fromHere.boardId === boardId && (!fromData || fromHere.updatedAt >= fromData.updatedAt) ? fromHere : fromData;
     };
+
+    /** The card as last saved here or read, else as given. */
+    const latestOf = (card: Card): Card => currentCard(card.id, card.boardId) ?? card;
 
     /** The attachments of deleted cards stay on disk while the deletion can be undone. */
     const forget = (group: UndoGroup) => {
@@ -702,6 +724,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const group = journal.current.pop();
         if (!group) return null;
         const { written, stale } = revert(group);
+        setJournal(undoneIn(group, stale));
         if (written.entries.length) redoable.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group, stale };
@@ -715,6 +738,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const undone = redoable.current.pop();
         if (!undone) return null;
         const { written, stale } = revert(undone);
+        setJournal(undoneIn(undone, stale));
         if (written.entries.length) journal.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group: written.entries.length ? written : undone, stale };
@@ -949,6 +973,28 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         saveCard({ ...card, claimedBy: null });
       },
 
+      /** Starts this computer's timer on the card, and stops the one running on another card: one at a time (TOD-267). */
+      startTimer(card: Card) {
+        const all = Object.values(dataRef.current.cards).flat().map(latestOf);
+        timerStarted(all, latestOf(card), { host: hostRef.current }).forEach((c) => saveCard(c));
+      },
+
+      stopTimer(card: Card) {
+        const latest = latestOf(card);
+        [stopTimer(latest, { host: hostRef.current })].filter((c) => c !== latest).forEach((c) => saveCard(c));
+      },
+
+      /** Minutes worked written by hand; false when refused (not 1 to 1440). */
+      addTime(card: Card, minutes: number): boolean {
+        const added = [addManual(latestOf(card), { host: hostRef.current }, minutes)].filter((c): c is Card => !!c);
+        added.forEach((c) => saveCard(c));
+        return added.length > 0;
+      },
+
+      removeTime(card: Card, entryId: string) {
+        saveCard(removeEntry(latestOf(card), entryId));
+      },
+
       unlinkCards(from: Card, to: Card | undefined, toId: string) {
         saveCard(withoutLink(from, toId));
         if (to && to.links.some((l) => l.cardId === from.id)) saveCard(withoutLink(to, from.id));
@@ -1024,7 +1070,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal, setConflictJournal: setJournal, loadStats };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

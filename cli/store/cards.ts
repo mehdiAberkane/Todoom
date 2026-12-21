@@ -19,6 +19,7 @@ import { dropPlan } from "../../src/lib/sorting";
 import { createsCycle, dependsOnIn } from "../../src/lib/depGraph";
 import { REPEATS, type Repeat } from "../../src/lib/recurring";
 import { CARD_COLORS, reorder } from "../../src/lib/utils";
+import { addManual, MAX_MANUAL_MINUTES, removeEntry, runningElsewhere, startTimer, stopTimer, timeCsv } from "../../src/lib/timeTracking";
 import { CardView, StaleCard, TodoomError, byName, checkCard, mkdirUnder, mustHoldLock, normalize, readJson, refusal, refuseLinks, renameRetrying, shown, writeAtomic } from "./base";
 import { BoardStore, DeletionGuard, refuseTooSoon } from "./boards";
 
@@ -430,6 +431,8 @@ export abstract class CardStore extends BoardStore {
         : {}),
       ...(cold ? { filedAway: true } : {}),
       links,
+      // Each stretch of time, to remove one with removeTime (TOD-267).
+      ...(card.time?.length ? { timeEntries: card.time } : {}),
       // A card that groups others (TOD-266): its finished parts out of all but those given up.
       ...(card.links.some((l) => l.type === "hasPart") ? { parts: partCount(links) } : {}),
       comments: this.comments(board, card.id, cold),
@@ -529,6 +532,49 @@ export abstract class CardStore extends BoardStore {
       if (column.id !== card.columnId) next = { ...next, columnId: column.id, order: this.position(board, column.id, "bottom", card.id) };
     }
     return this.view(this.save(board, next, card), board);
+  }
+
+  /**
+   * Starts or stops this writer's timer on a card (TOD-267). An agent's time is signed with
+   * its name (TODOOM_AGENT), apart from the user's. Starting stops this writer's timer on
+   * any other card: one at a time.
+   */
+  timer(cardId: string, action: "start" | "stop"): CardView {
+    const { card, board } = this.card(cardId);
+    const who = { host: this.who.author.host, ...(this.who.author.agent ? { agent: this.who.author.agent } : {}) };
+    if (action === "stop") {
+      const stopped = stopTimer(card, who);
+      return this.view(stopped === card ? card : this.save(board, stopped, card), board);
+    }
+    for (const other of this.boards()) {
+      for (const running of runningElsewhere(this.cards(other), who, card.id)) this.save(other, stopTimer(running, who), running);
+    }
+    const started = startTimer(this.card(card.id).card, who);
+    return this.view(started === card ? card : this.save(board, started, card), board);
+  }
+
+  /** Minutes worked written by hand on a card, ending now (TOD-267). */
+  addTime(cardId: string, minutes: number): CardView {
+    const { card, board } = this.card(cardId);
+    const who = { host: this.who.author.host, ...(this.who.author.agent ? { agent: this.who.author.agent } : {}) };
+    const added = addManual(card, who, minutes);
+    if (!added) throw new TodoomError(`Durée refusée : ${minutes}. De 1 à ${MAX_MANUAL_MINUTES} minutes.`);
+    return this.view(this.save(board, added, card), board);
+  }
+
+  /** Removes a stretch of time from a card, by its id (get_card gives them in timeEntries). */
+  removeTime(cardId: string, entryId: string): CardView {
+    const { card, board } = this.card(cardId);
+    if (!card.time?.some((e) => e.id === entryId)) throw new TodoomError(`Temps introuvable sur la carte : ${entryId}`);
+    return this.view(this.save(board, removeEntry(card, entryId), card), board);
+  }
+
+  /** The time worked from `from` to `to` (YYYY-MM-DD, included) as CSV, on the boards named or all of them (TOD-267). */
+  timeReport(from: string, to: string, boardNames: string[] = [], sep = ";"): string {
+    for (const day of [from, to]) if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new TodoomError(`Date invalide : ${day} (AAAA-MM-JJ attendu)`);
+    if (from > to) throw new TodoomError(`Période vide : ${from} après ${to}`);
+    const boards = boardNames.length ? boardNames.map((n) => this.board(n)) : this.boards();
+    return timeCsv(boards.map((board) => ({ board, cards: [...this.cards(board), ...this.archivedCards(board)] })), from, to, sep);
   }
 
   /** The card's branch, or the name it should get; `save` records that name on the card. */

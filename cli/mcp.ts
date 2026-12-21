@@ -15,8 +15,7 @@ import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 import { attachable, attachRoots } from "./attachSource";
 import { AGENT_DELETE_DELAY_MS } from "./agentRun";
 
-declare const __TODOOM_VERSION__: string;
-const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
+import { VERSION } from "./version";
 
 // Everything in the data folder (a shared Drive) is written by whoever can write it:
 // told to every model at once, as it may never read Todoom's AGENTS.md (TOD-232).
@@ -196,7 +195,10 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   // A trapped card must not chain « trash then delete » in one go (TOD-150).
   const minAgeMs = opts.immediateDelete ? 0 : AGENT_DELETE_DELAY_MS;
   let lastSearch: { asked: string; found: ReturnType<Store["search"]>; at: number } | undefined;
-  const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
+  // Older than the app of this computer (TOD-263): the agent tells the user.
+  const app = store.appAhead(VERSION);
+  const behind = app ? ` The todoom command serving these tools (${VERSION}) is older than the Todoom app of this computer (${app}): tell the user to update it, from todoom.mjs of the latest release.` : "";
+  const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS + behind });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
   // Tools the mode takes away are not announced at all, and a call by name is refused (TOD-163).
@@ -1037,7 +1039,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "check_folder",
     {
       title: "Check the data folder",
-      description: "What is wrong in the data folder: ignored files and why, conflict copies, duplicate numbers, links to missing cards, folders without a card, temporary files, cards held for long or left in « Agent ». Changes nothing.",
+      description: "What is wrong in the data folder: ignored files and why, conflict copies, duplicate numbers, links to missing cards, folders without a card, temporary files, cards held for long or left in « Agent »; and load: the folder as the app loads it (files, bytes against the 20 MB bound, listing / reading / parsing times, size by board, boards keeping the most finished cards). Changes nothing.",
       inputSchema: {},
       annotations: readOnly,
     },
@@ -1132,6 +1134,49 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       annotations: { ...writes, idempotentHint: true },
     },
     ({ card, other }) => run(() => store.unlink(card, other)),
+  );
+
+  server.registerTool(
+    "track_time",
+    {
+      title: "Track time on a card",
+      description:
+        "Time really worked on a card (TOD-267), next to its estimate: start or stop your timer (one at a time: starting stops yours on any other card), add minutes by hand, or remove a stretch (its id from get_card's timeEntries). An agent's time is signed with its name, apart from the user's. get_card and list views give time: minutes, agentMinutes, running.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        action: z.enum(["start", "stop", "add", "remove"]),
+        minutes: z.number().int().min(1).max(1440).optional().describe("For add: minutes worked, ending now"),
+        entry: z.string().optional().describe("For remove: the id of the stretch"),
+      },
+      annotations: writes,
+    },
+    ({ card, action, minutes, entry }) =>
+      run(() => {
+        if (action === "add") {
+          if (minutes === undefined) throw new TodoomError("minutes est demandé pour add");
+          return store.addTime(card, minutes);
+        }
+        if (action === "remove") {
+          if (!entry) throw new TodoomError("entry est demandé pour remove");
+          return store.removeTime(card, entry);
+        }
+        return store.timer(card, action);
+      }),
+  );
+
+  server.registerTool(
+    "time_report",
+    {
+      title: "Time report",
+      description: "The time worked on cards from one day to another (YYYY-MM-DD, both included) as CSV, one line per stretch: date, board, card, title, labels, start, end, minutes, hours, who, kind (timer, by hand, agent). For a report or an invoice; the app's metrics page exports the same.",
+      inputSchema: {
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        boards: z.array(z.string()).max(100).optional().describe("Board names; every board if left out"),
+      },
+      annotations: readOnly,
+    },
+    ({ from, to, boards }) => run(() => ({ csv: store.timeReport(from, to, boards ?? []) })),
   );
 
   const conversation = z

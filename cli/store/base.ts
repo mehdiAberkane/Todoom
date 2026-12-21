@@ -18,8 +18,10 @@ import { byOrder, orderColumn } from "../../src/lib/sorting";
 import { periodRange, PERIODS, type Period } from "../../src/lib/activityFeed";
 import { isAsleep, type Repeat } from "../../src/lib/recurring";
 import { toISODate, validDue } from "../../src/lib/utils";
+import { byAgent, isRunning, spentMs } from "../../src/lib/timeTracking";
 import { acquireLock, type LockOptions } from "../lock";
 import { LocalTrash } from "../localTrash";
+import { appAhead, presencePath } from "../../src/lib/version";
 
 export class TodoomError extends Error {}
 
@@ -236,6 +238,19 @@ export function mustHoldLock(path: string) {
   if (!lockedWrites) throw new Error(`Écriture hors verrou : ${path}. Ajoute l'opération à la liste des opérations sous verrou (cli/store.ts).`);
 }
 
+/**
+ * A small file read whole, or null when it is bigger than `max`: opened once, so the size
+ * checked is the one of the file read, even if it is replaced meanwhile. Throws when it can't be opened.
+ */
+export function readBounded(path: string, max: number): string | null {
+  const fd = openSync(path, "r");
+  try {
+    return fstatSync(fd).size > max ? null : readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Writes through a temporary file, so the app and Drive never see half a file; never past MAX_DATA_FILE_BYTES. */
 export function writeAtomic(root: string, path: string, data: unknown) {
   mustHoldLock(path);
@@ -332,6 +347,8 @@ export interface CardView {
   repeat: Repeat["every"] | null;
   /** The next card of a routine waits off the board (not listed) until this day. */
   wakeOn?: string;
+  /** Time worked (TOD-267): minutes in all, those of agents, and whether a timer runs. */
+  time?: { minutes: number; agentMinutes: number; running: boolean };
   order: number;
   archived: boolean;
   archivedAt: string | null;
@@ -717,6 +734,10 @@ export abstract class FolderStore {
       due: card.due,
       ...(card.start ? { start: card.start } : {}),
       ...(card.estimate ? { estimate: card.estimate } : {}),
+      // Time worked (TOD-267): minutes in all, those of agents, and whether a timer runs.
+      ...(card.time?.length
+        ? { time: { minutes: Math.round(spentMs(card) / 60_000), agentMinutes: Math.round(spentMs(card, Date.now(), byAgent) / 60_000), running: isRunning(card) } }
+        : {}),
       ...(card.remindAt ? { remindAt: card.remindAt } : {}),
       checklist: card.checklist,
       links: card.links,
@@ -938,6 +959,16 @@ export abstract class FolderStore {
     await warmFiles(files);
     this.listedFolder = files;
     this.forgetSoon();
+  }
+
+  /** The version of this computer's app when it is later than `command` (TOD-263), from its presence file; else null. */
+  appAhead(command: string): string | null {
+    try {
+      const text = readBounded(join(this.dir, ...presencePath(hostname()).split("/")), 4096);
+      return text === null ? null : appAhead(JSON.parse(text), command);
+    } catch {
+      return null;
+    }
   }
 
   /** A card in a list of several boards: what tells it apart, without its description. */

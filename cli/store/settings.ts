@@ -15,7 +15,9 @@ import { nextUpdatedAt, uid } from "../../src/lib/ids";
 import { CARD_TEMPLATES, checkTemplates, defaultTemplate, MAX_TEMPLATES, putTemplate, sameName, templateOf, type CardTemplate } from "../../src/lib/templates";
 import { setLang, t } from "../../src/lib/i18n";
 import { toISODate } from "../../src/lib/utils";
-import { FolderStore, TodoomError, byName, readJson, refusal, writeAtomic } from "./base";
+import { approvalFingerprint, approvalState, approve, parseApprovals, revoke, type Approvals } from "../../src/lib/agentApproval";
+import { refOf } from "../../src/lib/shortid";
+import { FolderStore, TodoomError, byName, readBounded, readJson, refusal, writeAtomic } from "./base";
 
 /** A shared setting the command may change (TOD-100): its key in settings.json (« a.b » inside an object). */
 interface SettingDef {
@@ -179,6 +181,59 @@ export abstract class SettingsStore extends FolderStore {
     }
   }
 
+  /**
+   * Cards approved for the Python agent on this computer (TOD-261), next to this
+   * computer's settings: out of the shared folder, so none of its writers can approve
+   * a card. TODOOM_APPROVALS_FILE changes it, for the agent too.
+   */
+  approvalsPath = process.env.TODOOM_APPROVALS_FILE || join(dirname(this.localSettingsPath), "agent-approvals.json");
+
+  protected readApprovals(): Approvals {
+    try {
+      // Too big to be ours: nothing approved, and it is never written over (writeFileSync refuses past 5 MB below).
+      return parseApprovals(readBounded(this.approvalsPath, MAX_DATA_FILE_BYTES));
+    } catch {
+      return parseApprovals(null);
+    }
+  }
+
+  private approvalsReadable() {
+    try {
+      const text = readBounded(this.approvalsPath, MAX_DATA_FILE_BYTES);
+      if (text === null) return false;
+      const raw: unknown = JSON.parse(text);
+      return typeof raw === "object" && raw !== null && !Array.isArray(raw);
+    } catch {
+      return false;
+    }
+  }
+
+  /** What the agent would see of a card: approved as it is, changed since, or not approved. */
+  async approvalOf(ref: string) {
+    const { card, board } = this.card(ref);
+    const fingerprint = await approvalFingerprint(card.title, card.description, board.description);
+    const state = approvalState(this.readApprovals(), card.id, fingerprint);
+    return { card: refOf(board, card) ?? card.id, title: card.title, state, fingerprint, approvals: this.approvalsPath, context: board.description ?? "", description: card.description };
+  }
+
+  /** Approves a card as it is now (only from the user's own terminal: see todoom.ts), or withdraws it. */
+  async setApproval(ref: string, approved: boolean) {
+    const { card, board } = this.card(ref);
+    const fingerprint = await approvalFingerprint(card.title, card.description, board.description);
+    const current = this.readApprovals();
+    // A file there that isn't read as approvals is never written over: it may be another's.
+    if (existsSync(this.approvalsPath) && !Object.keys(current.cards).length && !this.approvalsReadable())
+      throw new TodoomError(`${this.approvalsPath} est illisible ou dépasse 5 Mo : il n'est pas écrasé. Répare-le ou supprime-le.`);
+    const next = approved ? approve(current, card.id, fingerprint, new Date().toISOString(), refOf(board, card) ?? undefined) : revoke(current, card.id);
+    const path = this.approvalsPath;
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`;
+    rmSync(tmp, { force: true, recursive: true });
+    writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, path);
+    return { card: refOf(board, card) ?? card.id, state: approved ? "approved" : "none", approvals: path };
+  }
+
   protected writeLocal(local: LocalSettings) {
     const path = this.localSettingsPath;
     const text = JSON.stringify(local, null, 2) + "\n";
@@ -295,7 +350,7 @@ export abstract class SettingsStore extends FolderStore {
   }
 
   /** The interface language set in Todoom (this computer's, else the shared one), French when none. */
-  protected language(): "fr" | "en" {
+  language(): "fr" | "en" {
     try {
       const path = join(this.dir, "settings.json");
       const raw = (existsSync(path) ? readJson(this.dir, path) : {}) as AppSettings;

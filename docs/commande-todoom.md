@@ -19,6 +19,21 @@ L'application ouverte voit les changements d'elle-même, en quelques secondes.
 
 ## Installer
 
+Sans le dépôt (Node 22 ou plus) : chaque release joint `todoom.mjs`, un seul fichier sans
+dépendance, avec son attestation de provenance (TOD-263). Le télécharger depuis
+https://github.com/mehdiAberkane/Todoom/releases/latest/download/todoom.mjs, le ranger où l'on veut
+(par exemple `C:\Outils\todoom.mjs`), puis vérifier qu'il a été construit par la release de ce dépôt :
+
+```
+gh attestation verify todoom.mjs --repo mehdiAberkane/Todoom
+```
+
+On le lance avec `node C:\Outils\todoom.mjs …`, et le serveur MCP avec
+`claude mcp add --scope user todoom -- node C:\Outils\todoom.mjs mcp`. Pour le mettre à jour,
+télécharger le nouveau fichier à la même place. Quand l'application de l'ordinateur est plus récente
+que la commande, la commande l'écrit sur sa sortie d'erreur, `todoom doctor` et `check_folder` le
+disent (`command.outdated`), et le serveur MCP le signale à l'agent.
+
 Depuis le dépôt (Node 22 ou plus) :
 
 ```
@@ -95,11 +110,15 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom move <carte> --before <carte>` / `--after <carte>` | juste avant ou après une autre carte du même tableau, dans sa colonne (dans une colonne triée par priorité…, seulement parmi les cartes à égalité) |
 | `todoom move <carte> <colonne> [--top] [--board <tableau>]` | déplace en bas (ou en haut) d'une colonne ; avec `--board`, vers un autre tableau : même identifiant interne, étiquettes et priorité par leur nom, commentaires, historique et pièces jointes déplacés, nouveau numéro |
 | `todoom create-many <tableau> <fichier.json \| -> [--create-labels]` | jusqu'à 50 cartes sous un seul verrou, depuis une liste d'objets `title`, `column`, `description`, `labels`, `priority`, `due` ; tout ou rien : une carte refusée, aucune n'est créée |
-| `todoom doctor [--fix]` | ce qui cloche dans le dossier : fichiers ignorés et pourquoi, copies de conflit, numéros en double, liens vers des cartes disparues, dossiers sans carte, fichiers temporaires, verrou abandonné, cartes prises depuis longtemps ou restées dans « Agent ». Rien n'est modifié sans `--fix`, qui prend un instantané puis fusionne les copies de cartes (l'autre version est rangée, pas effacée) et enlève les temporaires de plus de 10 minutes |
+| `todoom doctor [--fix]` | ce qui cloche dans le dossier : fichiers ignorés et pourquoi, copies de conflit, numéros en double, liens vers des cartes disparues, dossiers sans carte, fichiers temporaires, verrou abandonné, cartes prises depuis longtemps ou restées dans « Agent ». `load` : le dossier comme l'application le charge (fichiers, taille face au repère de 20 Mo, temps de listage, de lecture et d'analyse, taille par tableau, tableaux qui gardent le plus de cartes terminées), comme « Santé du dossier ». Rien n'est modifié sans `--fix`, qui prend un instantané puis fusionne les copies de cartes (l'autre version est rangée, pas effacée) et enlève les temporaires de plus de 10 minutes |
 | `todoom unstick <carte>` | libère une carte quel que soit son détenteur et, restée dans « Agent », la passe dans « Echec » (ou « À faire ») |
+| `todoom agent approve <carte>` | l'agent Python de cet ordinateur peut prendre la carte telle qu'elle est (titre, description et contexte du tableau) : la commande les montre et demande l'accord au clavier ; sans terminal, refusé (un agent n'approuve pas un ticket). Gardé hors de Drive, dans `agent-approvals.json` ; un changement de l'un des trois l'annule |
+| `todoom agent status <carte>`, `todoom agent revoke <carte>` | dit si l'approbation tient (`approved`, `changed`, `none`), ou la retire |
 | `todoom link-many <fichier.json \| ->` | jusqu'à 50 liens (objets `card`, `type`, `other`), tout ou rien, cycles compris |
 | `todoom link <carte> <type> <autre carte>` | lie deux cartes, même sur deux tableaux, et écrit le lien sur les deux. Types : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to`, `part-of`, `has-part` (carte parente : `get_card` donne `parts`, terminées sur toutes, sans les abandonnées). Refusé s'il ferait s'attendre deux cartes l'une l'autre (cycle de dépendances), ou ferait d'une carte une partie d'elle-même |
 | `todoom unlink <carte> <autre carte>` | retire le lien des deux cartes |
+| `todoom time <carte> start\|stop\|add <minutes>\|remove <id>` | temps passé sur une carte, à côté de l'estimation : chrono (un seul à la fois par écrivain : en lancer un arrête celui d'une autre carte), minutes à la main (1 à 1440), ou une période retirée (`timeEntries` de `show`). Le temps d'un agent est signé de `TODOOM_AGENT`, à part de celui de l'utilisateur |
+| `todoom time-report <du> <au> [<tableau>]…` | le temps passé de la période (AAAA-MM-JJ, bornes comprises) en CSV, une ligne par période : pour un compte rendu ou une facture |
 | `todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]` | prend le ticket (« Pris par » : ce PC, l'agent, la conversation), en le déplaçant au passage ; refusé s'il est pris par quelqu'un d'autre |
 | `todoom release <carte> [--force]` | libère le ticket ; seul celui qui l'a pris peut le libérer, sauf `--force` |
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c "$(todoom branch TOD-51 --save)"` |
@@ -139,6 +158,21 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 
 `todoom serve [--port 8080] [--host 127.0.0.1]` sert l'interface sur le même dossier de
 données : voir « Todoom dans un navigateur » du README (jeton, proxy HTTPS, variables).
+
+Sur un téléphone, l'interface prend une mise en page étroite (liste des tableaux par ☰, une
+colonne par écran, fiche de carte en plein écran ; une carte se déplace par son champ
+« Colonne », ou en la tenant un instant puis en la glissant) et s'installe comme application
+(« Ajouter à l'écran d'accueil »).
+
+**Rappels par ntfy** (TOD-264) : avec `TODOOM_NTFY=https://ntfy.sh/<sujet>` (et
+`TODOOM_NTFY_TOKEN` si le sujet est protégé), `todoom serve` envoie à ce sujet les rappels des
+cartes à leur heure et, à partir de 8 h, les cartes dues le jour même, une fois chacun, même
+quand aucun ordinateur n'est ouvert. L'application ntfy du téléphone, abonnée au même sujet, les
+affiche. Ce réglage n'est que sur le serveur, jamais dans le dossier partagé : un écrivain du
+dossier ne peut pas envoyer les titres des cartes ailleurs. Les heures sont lues dans le fuseau du
+serveur (`TZ`, `Europe/Paris` par défaut dans `compose.yaml`). Au premier lancement, les rappels
+déjà passés ne sont pas renvoyés. Choisir un nom de sujet difficile à deviner : sur ntfy.sh,
+quiconque le connaît lit les messages.
 
 ## Serveur MCP pour Claude
 

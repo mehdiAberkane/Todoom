@@ -15,6 +15,8 @@ import { setLang } from "../../src/lib/i18n";
 import { abandonedLock } from "../lock";
 import { TrashError } from "../localTrash";
 import { TRASH_KEEP_DAYS, trashExpiry } from "../../src/lib/localTrash";
+import { formatBytes, mostDone, SIZE_BOUND, statsOf } from "../../src/lib/loadStats";
+import { VERSION } from "../version";
 import { CardView, TodoomError, checked, dataFiles, mkdirUnder, normalize, refuseLinks, shown, writeAtomic } from "./base";
 import { SettingsStore } from "./settings";
 
@@ -40,7 +42,7 @@ export abstract class BackupStore extends SettingsStore {
 
   /** Everything wrong in the data folder, judged as the app does; nothing is changed (TOD-162). */
   checkFolder() {
-    const { findings, data } = this.examine();
+    const { findings, data, files, timing } = this.examine();
     setLang(this.language());
     const find = (id: string) => Object.values(data.cards).flat().find((c) => c.id === id);
     const board = (id: string) => data.boards.find((b) => b.id === id);
@@ -52,7 +54,22 @@ export abstract class BackupStore extends SettingsStore {
         return card && its ? `${refOf(its, card) ?? card.id} « ${card.title} »` : id;
       },
     };
-    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth() };
+    // The folder as the app loads it (TOD-262), against TOD-114's bound.
+    const stats = statsOf(files, 0);
+    const load = {
+      files: stats.files,
+      bytes: stats.bytes,
+      size: formatBytes(stats.bytes),
+      underBound: stats.bytes <= SIZE_BOUND,
+      bound: formatBytes(SIZE_BOUND),
+      ...timing,
+      boards: stats.boards.slice(0, 10).map((b) => ({ board: b.id ? names.board(b.id) : "", files: b.files, bytes: b.bytes })),
+      mostDone: mostDone(data.boards, data.cards).map((d) => ({ board: d.board.name, done: d.done })),
+    };
+    // The command against this computer's app (TOD-263).
+    const app = this.appAhead(VERSION);
+    const command = { version: VERSION, ...(app ? { outdated: true, app } : {}) };
+    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth(), load, command };
   }
 
   protected examine() {
@@ -60,7 +77,11 @@ export abstract class BackupStore extends SettingsStore {
     const files: FileEntry[] = [];
     const tooBig: { path: string; size: number }[] = [];
     const copies: string[] = [];
-    for (const { rel, text } of this.listedFolder?.map((f) => ({ rel: shown(this.dir, f.path), text: f.text })) ?? dataFiles(this.dir).filter(checked).map((rel) => ({ rel, text: undefined }))) {
+    // Timed as the app's load (TOD-262): listing, reading, then reading the JSON as the app does.
+    const started = performance.now();
+    const listing = this.listedFolder?.map((f) => ({ rel: shown(this.dir, f.path), text: f.text })) ?? dataFiles(this.dir).filter(checked).map((rel) => ({ rel, text: undefined as string | undefined }));
+    const listed = performance.now();
+    for (const { rel, text } of listing) {
       // A copy merged as the app does is a « conflict »; the others (a comment's…) are only listed.
       if (/ \(\d{1,4}\)\.json$/.test(rel) && !conflictDestination(rel, 0)) copies.push(rel);
       const path = join(this.dir, ...rel.split("/"));
@@ -72,7 +93,10 @@ export abstract class BackupStore extends SettingsStore {
         /* gone meanwhile */
       }
     }
+    const read = performance.now();
     const data = parse(files, [], tooBig);
+    const parsed = performance.now();
+    const timing = { listingMs: Math.round(listed - started), readMs: Math.round(read - listed), parseMs: Math.round(parsed - read) };
 
     const followers: Follower[] = [];
     const coldIds = new Set<string>();
@@ -95,7 +119,7 @@ export abstract class BackupStore extends SettingsStore {
     findings.push(...oldTemporaries(this.dir).map((path) => ({ kind: "tmp" as const, path })));
     const lock = abandonedLock(this.dir, this.lock.dir);
     if (lock) findings.push({ kind: "lock", path: lock });
-    return { findings, data };
+    return { findings, data, files, timing };
   }
 
   /**

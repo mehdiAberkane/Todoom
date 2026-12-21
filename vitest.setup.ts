@@ -8,3 +8,5 @@ import "./src/lib/allTexts";
 
 process.env.TODOOM_TRASH_DIR = mkdtempSync(join(tmpdir(), "todoom-trash-"));
 process.env.TODOOM_SNAPSHOT_DIR = join(process.env.TODOOM_TRASH_DIR, "..", `${basename(process.env.TODOOM_TRASH_DIR)}-snapshots`);
+// Nor this computer's approvals for the Python agent (TOD-261).
+process.env.TODOOM_APPROVALS_FILE = join(process.env.TODOOM_TRASH_DIR, "..", `${basename(process.env.TODOOM_TRASH_DIR)}-agent-approvals.json`);

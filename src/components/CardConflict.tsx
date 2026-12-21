@@ -70,7 +70,7 @@ export function CardConflict({
 }
 
 /** One-line, human-readable value of a field, for the conflict choice. */
-function describe(field: Field, card: Card, board: Board): string {
+export function describe(field: Field, card: Card, board: Board): string {
   switch (field) {
     case "columnId":
       return board.columns.find((c) => c.id === card.columnId)?.name ?? t("describe.deletedColumn");

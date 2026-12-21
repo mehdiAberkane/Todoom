@@ -1141,6 +1141,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .metrics-panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .metrics-panel.wide { grid-column: 1 / -1; }
 .metrics-panel h2 { margin: 0 0 10px; font-size: 14px; }
+.metrics-panel h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
 .metrics-panel .hint { margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -1489,6 +1490,145 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
   bottom: 76px;
 }
 
+/* Time worked on a card (TOD-267). */
+.card-time { margin-top: 12px; }
+.card-time-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.card-time-row input { width: 9em; }
+.time-running { color: var(--accent); font-weight: 600; }
+.badge.time-running::before { content: "● "; animation: time-pulse 1.6s ease-in-out infinite; }
+.badge.time-over { color: var(--danger-text); }
+.time-entries { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12px; max-height: 180px; overflow: auto; }
+.time-entries li { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center; padding: 2px 0; }
+@keyframes time-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .badge.time-running::before { animation: none; } }
+.time-gaps { list-style: none; padding: 0; margin: 4px 0 10px; display: grid; gap: 4px; }
 /* A card that groups others (TOD-266): how far they are, above its links. */
 .parts-progress { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 13px; }
 .parts-progress .progress { flex: 1; margin: 0; }
+
+/* The conflict journal (TOD-268). */
+.journal-link.unseen { color: var(--accent); font-weight: 600; }
+.journal-modal { width: min(760px, 94vw); }
+.journal-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.journal-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.journal-fields { list-style: none; padding: 0 0 0 12px; margin: 4px 0 0; display: grid; gap: 4px; font-size: 13px; }
+.journal-fields li { display: grid; grid-template-columns: minmax(90px, auto) 1fr 1fr auto; gap: 8px; align-items: center; }
+/* Approval for the Python agent of this computer (TOD-261) */
+.approval-none,
+.approval-changed,
+.approval-approved {
+  margin: 0 0 6px;
+  font-size: 0.85em;
+}
+.approval-none {
+  color: var(--muted);
+}
+.approval-changed,
+.approval-error {
+  color: var(--danger-text);
+}
+
+.bound-ok { color: var(--muted); }
+
+/* A phone (TOD-264), through todoom serve: the board list slides in, one column per screen,
+   the card window takes the whole screen. A card is moved by its « Colonne » field, or
+   held a moment then dragged. */
+.nav-toggle,
+.nav-backdrop {
+  display: none;
+}
+@media (max-width: 700px) {
+  .nav-toggle {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 40;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 18px;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    z-index: 45;
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+  }
+  .app.nav-open .sidebar {
+    transform: none;
+    box-shadow: 0 0 40px rgb(var(--shadow-rgb) / 0.6);
+  }
+  .app.nav-open .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    background: var(--backdrop);
+  }
+  .settings-page {
+    padding: 14px 12px 30px;
+  }
+  .settings-head {
+    padding-left: 46px;
+  }
+  .board-head {
+    padding: 10px 12px 8px 58px;
+  }
+  .page-back-bar {
+    padding-left: 58px;
+  }
+  .board-title {
+    font-size: 18px;
+  }
+  /* The header's tools on one line that scrolls: the columns keep the screen. */
+  .board-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .board-tools > * {
+    flex: none;
+  }
+  .search {
+    width: 160px;
+  }
+  .board-context-line {
+    display: none;
+  }
+  .columns {
+    padding: 10px 12px 14px;
+    gap: 10px;
+    scroll-snap-type: x mandatory;
+  }
+  .column {
+    width: calc(100vw - 40px);
+    scroll-snap-align: center;
+  }
+  .modal-backdrop {
+    padding: 0;
+  }
+  .modal,
+  .card-modal {
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+  }
+  .card-modal {
+    min-height: 100%;
+  }
+  .card-modal .modal-body {
+    grid-template-columns: 1fr;
+  }
+}
+

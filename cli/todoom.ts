@@ -4,18 +4,20 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
+import { createInterface } from "node:readline/promises";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
+import { ntfyTarget, startNtfy } from "./ntfy";
 import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 
-declare const __TODOOM_VERSION__: string;
-export const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
+import { VERSION } from "./version";
+export { VERSION };
 
 const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (sortie JSON)
 
@@ -123,6 +125,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom doctor [--fix]                       ce qui cloche dans le dossier ; --fix fusionne les
                                               copies de conflit et enlève les temporaires
   todoom unstick <carte>                      rend une carte restée prise ou dans « Agent »
+  todoom agent approve <carte>                l'agent Python de ce PC peut prendre la carte telle qu'elle est
+                                              (question au clavier, dans un terminal ; refusé à un agent)
+  todoom agent revoke|status <carte>          retire l'approbation, ou dit si elle tient encore
   todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
         [--since <date>]                      sans --timeout)
   todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
@@ -147,6 +152,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               duplicated-by, relates-to, part-of, has-part
                                               (écrit sur les deux cartes)
   todoom unlink <carte> <autre carte>
+  todoom time <carte> start|stop|add <minutes>|remove <id>
+                                              temps passé : chrono (un seul à la fois ; celui d'un agent
+                                              est signé de TODOOM_AGENT, à part), minutes à la main
+  todoom time-report <du> <au> [<tableau>]... le temps passé de la période (AAAA-MM-JJ, inclus) en CSV,
+                                              sur ces tableaux ou tous
   todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]
                                               prendre le ticket (refusé s'il est pris par un autre)
   todoom release <carte> [--force]            le libérer
@@ -351,18 +361,36 @@ export async function main(argv: string[]): Promise<number> {
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
 
+  // Older than the app of this computer (TOD-263): said once, on the error output, JSON untouched.
+  if (!["serve", "mcp"].includes(command)) {
+    try {
+      const app = store().appAhead(VERSION);
+      if (app) console.error(`⚠ La commande todoom (${VERSION}) est plus ancienne que l'application Todoom de cet ordinateur (${app}) : mets-la à jour avec todoom.mjs de la dernière release.`);
+    } catch {
+      /* no data folder: the command says it below */
+    }
+  }
+
   switch (command) {
     case "serve": {
       const host = o.host ?? process.env.TODOOM_HOST ?? "127.0.0.1";
       const port = Number(o.port ?? process.env.TODOOM_PORT ?? 8080);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TodoomError("--port : un numéro de port");
       const dataDir = findDataDir(o.dir);
+      const stateDir = process.env.TODOOM_STATE_DIR ?? defaultStateDir();
+      // Reminders to the phone by ntfy (TOD-264): checked before listening, a wrong address stops here.
+      let ntfy;
+      try {
+        ntfy = ntfyTarget(process.env.TODOOM_NTFY, process.env.TODOOM_NTFY_TOKEN);
+      } catch (e) {
+        throw new TodoomError((e as Error).message);
+      }
       let server;
       try {
         server = createTodoomServer({
           dataDir,
           staticDir: o.static ?? process.env.TODOOM_STATIC ?? fileURLToPath(new URL("../dist", import.meta.url)),
-          stateDir: process.env.TODOOM_STATE_DIR ?? defaultStateDir(),
+          stateDir,
           host,
           port,
           token: process.env.TODOOM_TOKEN || undefined,
@@ -375,6 +403,9 @@ export async function main(argv: string[]): Promise<number> {
       await new Promise<void>((ready, fail) => server.once("error", fail).listen(port, host, ready));
       console.error(`Todoom : http://${host.includes(":") ? `[${host}]` : host}:${port} (dossier ${dataDir})`);
       if (!isLoopback(host)) console.error("Ouvert au réseau : sans proxy HTTPS devant, le jeton passe en clair.");
+      const stopNtfy = ntfy ? startNtfy(dataDir, stateDir, ntfy) : () => {};
+      if (ntfy) console.error(`Rappels et échéances envoyés par ntfy (${ntfy.server}, sujet ${ntfy.topic}).`);
+      server.once("close", stopNtfy);
       // docker stop, systemd or Ctrl+C: stopped here rather than killed after ten seconds (TOD-242).
       const closed = new Promise((done) => server.once("close", done));
       for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void stopServer(server));
@@ -639,6 +670,37 @@ export async function main(argv: string[]): Promise<number> {
       out(store().mine({ conversation: o.conversation }));
       return 0;
 
+    case "agent": {
+      // Cards the Python agent may take on this computer (TOD-261).
+      const [action, ref] = rest;
+      if (!ref || !["approve", "revoke", "status"].includes(action)) throw new TodoomError("Usage : todoom agent approve|revoke|status <carte>");
+      if (action === "status") {
+        const { context, description, ...seen } = await store().approvalOf(ref);
+        void context;
+        void description;
+        out(seen);
+        return 0;
+      }
+      if (action === "revoke") {
+        out(await store().setApproval(ref, false));
+        return 0;
+      }
+      // Only from the user's own terminal, answered at the keyboard: an agent (no terminal) can't approve a ticket.
+      if (!process.stdin.isTTY || !process.stdout.isTTY)
+        throw new TodoomError("Refusé : une carte s'approuve au clavier, dans un terminal (ou par le bouton de la carte dans l'application). Un agent ne peut pas approuver un ticket.");
+      const seen = await store().approvalOf(ref);
+      console.log(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`);
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const answer = await rl.question("L'agent Python de cet ordinateur peut-il prendre cette carte telle qu'elle est ? (o/N) ");
+      rl.close();
+      if (!["o", "oui", "y", "yes"].includes(answer.trim().toLowerCase())) {
+        console.log("Non approuvée.");
+        return 1;
+      }
+      out(await store().setApproval(ref, true));
+      return 0;
+    }
+
     case "settings": {
       const [action, key, ...value] = rest;
       if (!action) {
@@ -759,6 +821,22 @@ export async function main(argv: string[]): Promise<number> {
     case "link":
       need(3, "link <carte> <type> <autre carte>");
       out(store().link(rest[0], rest[1], rest[2]));
+      return 0;
+
+    case "time": {
+      const usage = "time <carte> start|stop|add <minutes>|remove <id>";
+      need(2, usage);
+      const [cardName, action, value] = rest;
+      if (action === "start" || action === "stop") out(store().timer(cardName, action));
+      else if (action === "add" && value) out(store().addTime(cardName, Number(value)));
+      else if (action === "remove" && value) out(store().removeTime(cardName, value));
+      else throw new TodoomError(`Usage : todoom ${usage}`);
+      return 0;
+    }
+
+    case "time-report":
+      need(2, "time-report <du> <au> [<tableau>]...");
+      process.stdout.write(store().timeReport(rest[0], rest[1], rest.slice(2)));
       return 0;
 
     case "unlink":

@@ -118,6 +118,8 @@ export interface Card {
   estimate?: number | null;
   /** A reminder, in the time of the computer that reads it (YYYY-MM-DDTHH:MM). */
   remindAt?: string | null;
+  /** Time really worked on the card (TOD-267): a stretch per timer run or written by hand. */
+  time?: TimeEntry[];
   checklist: ChecklistItem[];
   /** Links to other cards; each link is also stored, reversed, on the other card. */
   links: CardLink[];
@@ -136,6 +138,18 @@ export interface Card {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A stretch of time worked on a card (TOD-267). */
+export interface TimeEntry {
+  id: string;
+  /** ISO stamps; `end` is null while the timer runs. */
+  start: string;
+  end: string | null;
+  /** Who worked: the computer, and the agent when it wasn't by hand. */
+  by: Author;
+  /** Written by hand, not timed. */
+  manual?: true;
 }
 
 /** Who wrote a comment or made a change: the computer, and the agent or conversation when it wasn't by hand. */
@@ -285,6 +299,8 @@ export interface FileEntry {
 export interface Presence {
   host: string;
   at: string;
+  /** The app's version (TOD-263), for the todoom command of that computer. */
+  version?: string;
 }
 
 /** A load of the data folder: the files read, and those not available yet (Google Drive still downloading them). */
@@ -299,4 +315,6 @@ export interface Loaded {
   revision?: string;
   /** Nothing but heartbeats changed since the revision asked from: `files` holds the heartbeats only. */
   unchanged?: boolean;
+  /** What the app's backend measured of the load (TOD-262; absent from the browser's). */
+  stats?: { listed: number; listingMs: number; totalMs: number; read: number; cached: number };
 }

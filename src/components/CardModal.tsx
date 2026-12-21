@@ -7,6 +7,7 @@ import { CharCount, LimitBanner, Modal } from "./ui";
 import { issueText } from "../lib/doctor";
 import { cardProblem, LIMITS } from "../lib/validate";
 import { LinkSection, Mentions, type LinkProps } from "./LinkSection";
+import { CardTime, type TimeProps } from "./CardTime";
 import { ActivitySection, type ActivityProps } from "./ActivitySection";
 import { MarkdownView } from "./Markdown";
 import { toggleTask } from "../lib/markdown";
@@ -21,6 +22,7 @@ import { CardConflict, fieldLabel } from "./CardConflict";
 import { CardChecklist } from "./CardChecklist";
 import { CardFields } from "./CardFields";
 import { CardClaim, CardTransfer, NewFiles, CopyRef, Tracking } from "./CardParts";
+import { AgentApproval } from "./AgentApproval";
 
 interface Props {
   card: Card;
@@ -38,6 +40,8 @@ interface Props {
   activity?: ActivityProps;
   /** Take or release the card; left out for a card not saved yet. Written right away, like links. */
   claim?: { onTake: () => void; onRelease: () => void };
+  /** Time worked on the card (TOD-267); left out for a card not saved yet. Written right away, like the claim. */
+  time?: TimeProps;
   /** For an archived card: puts it back on the board. */
   onRestore?: () => void;
   /** Files attached to the card; left out for a card not saved yet. */
@@ -82,7 +86,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, time, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -395,6 +399,8 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
 
         <aside className="modal-side">
           {claim && <CardClaim claim={card.claimedBy} onTake={claim.onTake} onRelease={claim.onRelease} />}
+          {time && <CardTime card={card} {...time} />}
+          {claim && <AgentApproval card={card} board={board} cardRef={cardRef} />}
           {create && (
             <>
               <CardClaim claim={draft.claimedBy} onTake={() => set({ claimedBy: create.claim() })} onRelease={() => set({ claimedBy: null })} />
