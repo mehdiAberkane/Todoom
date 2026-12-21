@@ -9,7 +9,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Un nom de branche douteux n'est plus jamais rendu tel quel.** Une carte dont la branche contient un espace, commence par un tiret ou porte un caractère que le terminal interprète est lue comme une carte sans branche : `todoom branch`, l'application et les agents proposent alors le nom au format du tableau. Un tel nom est refusé à l'enregistrement.
 - **La réparation du dossier n'efface plus tes propres fichiers `.tmp`.** `todoom doctor --fix` et l'outil `repair_folder` ne retirent que les restes d'écriture de Todoom, dans ses dossiers de données. Une pièce jointe nommée `export.tmp`, ou un fichier posé dans `lecture/` ou la boîte de réception, reste en place.
-- **Tu peux vérifier d'où vient un installeur.** Chaque version est publiée avec une attestation de provenance par fichier et un `SHA256SUMS` : `gh attestation verify <fichier> --repo mehdiAberkane/Todoom` confirme qu'il a été construit par ce dépôt.
+- **Todoom dans Docker s'arrête tout de suite et reste dans ses limites.** `docker compose down` ne prend plus dix secondes et ne coupe plus une écriture. Le conteneur a une limite de mémoire (1 Go) et de processus, et un mauvais mot de passe attend une seconde sa réponse. L'image publiée est analysée chaque semaine.
+- **Un fichier lâché à côté d'une carte ne remplace plus Todoom dans la fenêtre**, et une image qui annonce plus de 8 000 pixels de côté (fond d'écran partagé, pièce jointe) n'est plus affichée : elle aurait pris plus d'un gigaoctet de mémoire.
 
 ## v0.33.0
 
