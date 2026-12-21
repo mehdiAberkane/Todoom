@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Board, Card, CardComment } from "../types";
 import type { ColdData } from "../lib/coldStorage";
 import { searchCards } from "../lib/search";
@@ -28,6 +28,8 @@ export function GlobalSearch({
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
+  // The field keeps the focus: the list says which line the arrows are on (TOD-255).
+  const listId = useId();
   const [cold, setCold] = useState<ColdData | null>(null);
   useEffect(() => {
     let current = true;
@@ -61,8 +63,13 @@ export function GlobalSearch({
 
   return (
     <Modal onClose={onClose} className="search-modal">
-      <input
+      <input aria-label={t("search.placeholder")}
         className="search-input"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={results.length > 0}
+        aria-controls={listId}
+        aria-activedescendant={results[selected] ? `${listId}-${selected}` : undefined}
         autoFocus
         placeholder={t("search.placeholder")}
         value={query}
@@ -82,13 +89,17 @@ export function GlobalSearch({
         }}
       />
       {query.trim() && (
-        <ul className="search-results">
+        <ul className="search-results" id={listId} role="listbox" aria-label={t("search.results")}>
           {results.map((r, i) => {
             const column = r.board.columns.find((c) => c.id === r.card.columnId)?.name;
             const where = r.board.archivedAt ? t("search.trashedBoard") : r.card.archivedAt ? t("search.archived") : column;
             return (
-              <li key={r.card.id}>
+              <li key={r.card.id} role="presentation">
                 <button
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === selected}
+                  tabIndex={-1}
                   className={`search-result ${i === selected ? "selected" : ""} ${r.card.archivedAt || r.board.archivedAt ? "off" : ""}`}
                   onMouseEnter={() => setSelected(i)}
                   onClick={() => open(i)}

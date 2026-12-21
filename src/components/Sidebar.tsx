@@ -243,7 +243,7 @@ export function Sidebar(props: Props) {
             ))}
           </SortableContext>
         </DndContext>
-        <input
+        <input aria-label={t("sidebar.newBoard")}
           className="new-board"
           placeholder={t("sidebar.newBoard")}
           maxLength={LIMITS.name}
@@ -253,7 +253,7 @@ export function Sidebar(props: Props) {
         />
         {name.trim() && (
           <div className="new-board-options">
-            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+            <select aria-label={t("sidebar.template")} value={template} onChange={(e) => setTemplate(e.target.value)}>
               <option value="simple">{t("tpl.simple")}</option>
               <option value="dev">{t("tpl.dev")}</option>
               {boards.map((b) => (
@@ -547,7 +547,7 @@ function NewCategory({ categories, onCreate }: { categories: BoardCategory[]; on
   };
   return (
     <div className="new-category">
-      <input
+      <input aria-label={t("category.namePlaceholder")}
         className="new-board"
         autoFocus
         placeholder={t("category.namePlaceholder")}
