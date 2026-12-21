@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { importFile, ImportError, type ImportedBoard } from "../lib/importer";
 import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
-import { useDragSensors } from "../lib/dnd";
+import { useDragSensors, translate } from "../lib/dnd";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Board, BoardCategory, Card, Presence } from "../types";
 import { dropBoard, groupBoards, headerItem, loadFolded, nameProblem, saveFolded, sidebarItems, workLeftOf, type BoardGroup } from "../lib/categories";
 import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
@@ -511,7 +510,7 @@ function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, on
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: translate(transform), transition }}
       className={`category-head ${done ? "done" : ""} ${active ? "active" : ""} ${folded && holdsCurrent ? "holds-current" : ""} ${isOver ? "drop-over" : ""}`}
     >
       <button className="category-fold" onClick={onToggle} aria-expanded={!folded} title={t(folded ? "category.unfold" : "category.fold", { name })}>
@@ -577,7 +576,7 @@ function BoardLink({ board, active, count, onSelect, inCategory = false }: { boa
   return (
     <button
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: translate(transform), transition }}
       className={`board-link ${count ? "" : "done"} ${active ? "active" : ""} ${isDragging ? "dragging" : ""} ${inCategory ? "in-category" : ""}`}
       {...attributes}
       {...listeners}

@@ -9,6 +9,9 @@ import {
   type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 
+/** The style moving what is dragged, or makes room for it: whole pixels, never scaled. */
+export const translate = (move: { x: number; y: number } | null) => (move ? `translate3d(${Math.round(move.x)}px, ${Math.round(move.y)}px, 0)` : undefined);
+
 const DIRECTIONS: string[] = [KeyboardCode.Down, KeyboardCode.Right, KeyboardCode.Up, KeyboardCode.Left];
 // The drag preview is slightly rotated, so its box is off by a few pixels.
 const TOLERANCE_PX = 10;

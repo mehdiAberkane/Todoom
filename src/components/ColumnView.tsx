@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Card, Column, Label, Priority } from "../types";
 import { CardTile } from "./CardTile";
 import { DangerButton, InlineEdit } from "./ui";
+import { translate } from "../lib/dnd";
 import { emptyColumnLine } from "../lib/utils";
 import { refOf } from "../lib/shortid";
 import { COLUMN_SORTS, columnSort, type ColumnSort } from "../lib/sorting";
@@ -53,7 +53,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
     return (
       <section
         ref={setNodeRef}
-        style={{ transform: CSS.Translate.toString(transform), transition }}
+        style={{ transform: translate(transform), transition }}
         className={`column collapsed ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
         {...attributes}
         {...listeners}
@@ -69,7 +69,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
   return (
     <section
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: translate(transform), transition }}
       className={`column ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
     >
       <header className="column-head" {...attributes} {...listeners}>
