@@ -1057,7 +1057,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "next_card",
     {
       title: "Next card to take",
-      description: `The card to take on a board: the first one of « À faire » (or the column given), in the order the app shows it (by default the order the user gave by hand: the top card first), that nobody holds and that depends on no card still blocking (unfinished; or in « A verifier » on a board set so); with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
+      description: `The card to take on a board: the first one of « À faire » (the column given the role « todo », else the one of that name; or the column given), in the order the app shows it (by default the order the user gave by hand: the top card first), that nobody holds and that depends on no card still blocking (unfinished; or in « A verifier » on a board set so); with its description, checklist, comments and links. null when there is none. Then claim_card it. ${UNTRUSTED} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         column: z.string().optional().describe("Another column than « À faire »"),

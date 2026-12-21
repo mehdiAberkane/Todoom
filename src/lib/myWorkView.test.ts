@@ -73,3 +73,16 @@ describe("the summary per project", () => {
     expect(of(release("success", "2026-11-24T17:30:00Z")).release).toBeNull();
   });
 });
+
+describe("a column's chosen role passes before its name (TOD-229)", () => {
+  const board = (columns: Board["columns"]): Board => ({ id: "r", name: "R", columns, labels: [], createdAt: "", updatedAt: "" });
+  const card = (id: string, columnId: string) => ({ id, boardId: "r", columnId, title: id, links: [], checklist: [] }) as unknown as Card;
+
+  it("counts « Recette » given the role review, and not « A verifier » given the role done", () => {
+    const summary = (b: Board, cards: Card[]) => projectSummaries([b], { r: cards }, {})[0]!;
+    const recette = summary(board([{ id: "p", name: "Prêt", role: "todo" }, { id: "x", name: "Recette", role: "review" }]), [card("1", "p"), card("2", "x")]);
+    expect([recette.review, recette.doing, recette.state]).toEqual([1, 0, "attention"]);
+    const closed = summary(board([{ id: "v", name: "A verifier", role: "done" }, { id: "e", name: "Echec" }]), [card("1", "v")]);
+    expect([closed.review, closed.failed, closed.state]).toEqual([0, 0, "paused"]);
+  });
+});

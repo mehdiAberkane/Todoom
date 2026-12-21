@@ -2117,3 +2117,22 @@ describe("the local trash (TOD-260)", () => {
     store.localTrashEmpty();
   });
 });
+
+describe("the column to take cards from (TOD-229)", () => {
+  const withColumns = (columns: object[]) => {
+    const path = join(dir, "boards", "b1", "board.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), columns }));
+  };
+
+  it("is the one given the role « todo », else the one named « À faire »", () => {
+    withColumns([{ id: "bl", name: "Backlog" }, { id: "p", name: "Prêt", role: "todo" }, { id: "r", name: "Recette", role: "review" }]);
+    store.create("Todoom", "Plus tard", { column: "Backlog" });
+    const ready = store.create("Todoom", "Prête", { column: "Prêt" });
+    expect(store.next("Todoom")?.id).toBe(ready.id);
+    // No role chosen, no « À faire »: Backlog is not taken for it.
+    withColumns([{ id: "bl", name: "Backlog" }, { id: "p", name: "Prêt" }]);
+    expect(() => store.next("Todoom")).toThrow(/À faire/);
+    withColumns([{ id: "p", name: "À faire", role: "review" }]);
+    expect(() => store.next("Todoom")).toThrow(/À faire/);
+  });
+});

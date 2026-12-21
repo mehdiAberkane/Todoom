@@ -34,6 +34,16 @@ updates:
     groups:
       npm-minor:
         update-types: [minor, patch]
+    # Major versions held on purpose (TOD-215); security updates still come.
+    ignore:
+      # typescript-eslint 8 takes TypeScript below 6.1 only: raise it once typescript-eslint
+      # accepts TypeScript 7 (npm view typescript-eslint peerDependencies).
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Follows the reference version of Node (22: engines in package.json, the CI, the
+      # Dockerfile and the command's target), not the latest: raised together with them.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /src-tauri
@@ -58,3 +68,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The reference version of Node (TOD-215), as above.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

@@ -63,6 +63,14 @@ export function roleByName(board: Pick<Board, "columns"> | undefined, name: stri
   return column ? columnRole(column) : roleOfName(name);
 }
 
+/**
+ * The column whose cards are to take: the first one given the role « todo », else the one
+ * named « À faire » (unless given another role). Not columnRole: an unknown name
+ * (« Backlog ») counts as todo there, and its cards are not to take (TOD-229).
+ */
+export const takeColumn = <C extends Pick<Column, "name" | "role">>(columns: C[]): C | undefined =>
+  columns.find((c) => c.role === "todo") ?? columns.find((c) => plain(c.name) === "a faire" && columnRole(c) === "todo");
+
 export const isDoneColumn = (column: Pick<Column, "name" | "role">) => columnRole(column) === "done";
 export const isReviewColumn = (column: Pick<Column, "name" | "role">) => columnRole(column) === "review";
 /** Done or abandoned: no work left in it. */
