@@ -90,9 +90,6 @@ describe("reading many files at once (TOD-249)", () => {
       const file = under("history", id, `${identity("cli").author.host}-cli.json`);
       utimesSync(file, long, long);
     }
-    const read: string[] = [];
-    reading.onDisk = (path) => read.push(path);
-    // Another store on the same files: only what it opens counts, the cache is shared.
     await store.warmActivity("today");
     const seen = store.activity().items.map((i) => i.title);
     // What a file last written 40 days ago tells is not today's; the held card's is read whole.
@@ -124,7 +121,7 @@ describe("the next pages of a search (TOD-249)", () => {
       return { titles: (JSON.parse(content[0]!.text) as { title: string }[]).map((c) => c.title), cursor: /cursor "([^"]+)"/.exec(content[1]?.text ?? "")?.[1] };
     };
     const first = await ask({});
-    store.create("Todoom", "Carte nouvelle", { top: true } as never);
+    store.create("Todoom", "Carte nouvelle");
     const second = await ask({ cursor: first.cursor });
     const third = await ask({ cursor: second.cursor });
     expect([first.titles, second.titles, third.titles]).toEqual([["Carte Un"], ["Carte Deux"], ["Carte Trois"]]);
