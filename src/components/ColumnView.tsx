@@ -40,6 +40,7 @@ interface Props {
 export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate }: Props) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
   // A new list at each render would redraw every tile through dnd-kit's context.
