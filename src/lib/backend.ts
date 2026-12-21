@@ -79,6 +79,8 @@ export interface Backend {
   /** The open pull/merge requests of a repository, as gh or glab print them (see reviews.ts). */
   /** The open and recently merged PR/MR of a repository, as gh's or glab's GraphQL answer. */
   listReviews(forge: string, host: string, path: string): Promise<string>;
+  /** Writes how long a look at the repositories took in the app's log (TOD-251). */
+  logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
   forgeHosts(): Promise<Record<string, boolean>>;
   setForgeHost(host: string, allowed: boolean): Promise<void>;
@@ -143,6 +145,7 @@ const tauriBackend: Backend = {
   readInbox: (name) => invoke<string>("read_inbox", { name }),
   removeInbox: (name) => invoke("remove_inbox", { name }),
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
+  logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
   forgeRepos: () => invoke<Record<string, boolean> | null>("forge_repos"),
@@ -392,6 +395,7 @@ const browserBackend: Backend = {
     localStorage.setItem(INBOX_KEY, JSON.stringify(all));
   },
   // No gh or glab in a browser: a test puts their output in localStorage, by "forge:host/path".
+  logReviewPass: async () => {},
   listReviews: async (forge, host, path) => {
     // The same rule as the app: a host other than the default ones is asked first.
     const choice = readForgeHosts()[host];

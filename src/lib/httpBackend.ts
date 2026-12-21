@@ -85,6 +85,7 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     readInbox: (name) => call<string>("readInbox", name),
     removeInbox: (name) => call("removeInbox", name),
     // No gh or glab on the server: the PR/MR panel is hidden.
+    logReviewPass: async () => {},
     listReviews: async () => {
       throw new Error("desktop");
     },

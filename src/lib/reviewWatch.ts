@@ -69,6 +69,12 @@ export function nextLookDelay(open: Review[], awaySince: number | null, now: num
   return open.some((r) => !isBot(r)) ? PR_WATCH_FAST_MS : PR_WATCH_SLOW_MS;
 }
 
+/** Looks this close are done together. */
+const TOGETHER_MS = 15_000;
+
+/** The repositories to look at now: each has its own time (nextLookDelay), a quiet one waits longer than a busy one (TOD-251). */
+export const dueLooks = (keys: string[], next: Record<string, number>, now: number): string[] => keys.filter((k) => (next[k] ?? 0) <= now + TOGETHER_MS);
+
 /** All on unless turned off in the settings. */
 export function reviewNotifySettings(settings: AppSettings): ReviewNotifySettings {
   const n = settings.reviewNotifications;

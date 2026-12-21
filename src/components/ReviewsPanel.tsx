@@ -5,15 +5,16 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
-import { cardOfReview, openSections, parseRepo, reviewLineState, parseReviews, repoKey, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { cardOfReview, openSections, parseRepo, reviewLineState, repoKey, repoUrl, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { canRefreshAll, FRESH_MS, lastReviewRead, onReviewRead, readReviews, refreshAllReviews, type ReviewRead } from "../lib/reviewCache";
+import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
-
-const REFRESH_MS = 60_000;
 
 /**
  * The open pull requests / merge requests of the board's repository and their
  * CI, beside the columns. Read through gh or glab (already signed in on this
- * computer); refreshed every minute while the panel is open and visible.
+ * computer); refreshed every minute while the panel is open and visible, unless the
+ * watch has just asked (reviewCache.ts).
  */
 export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: {
   board: Board;
@@ -24,14 +25,12 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
   onClose: () => void;
 }) {
   const repo = parseRepo(board.repo);
-  const [reviews, setReviews] = useState<Review[] | null>(null);
-  const [merged, setMerged] = useState<Review[]>([]);
-  const [release, setRelease] = useState<Release | null>(null);
-  const [main, setMain] = useState<BranchCi | null>(null);
-  const [error, setError] = useState<ReviewError | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const key = repo ? repoKey(repo) : "";
+  // The last answer, the watch's as well as this panel's (TOD-251).
+  const [read, setRead] = useState<ReviewRead | null>(() => lastReviewRead(key));
+  const [loading, setLoading] = useState(false);
+  const sets = read?.sets ?? null;
+  const error = read?.error ?? null;
   // The host's question and the repository's are one here: both are about this repository.
   const allowHere = async (host: string | null) => {
     if (host) await backend.setForgeHost(host, true);
@@ -39,42 +38,32 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
     await refresh();
   };
   const refuse = (error: ReviewError) =>
-    ("host" in error ? backend.setForgeHost(error.host, false) : backend.setForgeRepos([key], false)).then(refresh).catch(() => {});
+    ("host" in error ? backend.setForgeHost(error.host, false) : backend.setForgeRepos([key], false)).then(() => refresh()).catch(() => {});
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (maxAge = 0) => {
     const r = parseRepo(key ? board.repo : undefined);
     if (!r) return;
     setLoading(true);
-    try {
-      // The open ones, and those merged in the last 24 hours: one gh or glab launched.
-      const sets = parseReviews(r.forge, await backend.listReviews(r.forge, r.host, r.path), Date.now(), r.host);
-      setReviews(sets.open);
-      setMerged(sets.merged);
-      setRelease(sets.release);
-      setMain(sets.main);
-      setError(null);
-    } catch (e) {
-      setError(reviewError(e));
-    } finally {
-      setLoading(false);
-      setCheckedAt(new Date().toISOString());
-    }
+    // The answer comes through onReviewRead, or is the one shown already.
+    await readReviews(r, maxAge);
+    setLoading(false);
     // board.repo is read through key, which changes with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   useEffect(() => {
-    setReviews(null);
-    setMerged([]);
-    setRelease(null);
-    setMain(null);
-    setError(null);
+    setRead(lastReviewRead(key));
     if (!key) return;
-    refresh();
+    const stop = onReviewRead((k, answer) => k === key && setRead(answer));
+    refresh(FRESH_MS);
     const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, REFRESH_MS);
-    return () => window.clearInterval(id);
+      // A little under a minute, or an answer of this very timer would always look recent.
+      if (document.visibilityState === "visible") refresh(FRESH_MS - 5000);
+    }, FRESH_MS);
+    return () => {
+      stop();
+      window.clearInterval(id);
+    };
   }, [key, refresh]);
 
   return (
@@ -82,7 +71,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
       <div className="reviews-head">
         <h3>{repo?.forge === "gitlab" ? t("reviews.titleGitlab") : t("reviews.title")}</h3>
         {repo && (
-          <button className="icon-btn" onClick={refresh} disabled={loading} title={t("reviews.refresh")}>
+          <button className="icon-btn" onClick={() => refresh()} disabled={loading} title={t("reviews.refresh")}>
             {loading ? "…" : "⟳"}
           </button>
         )}
@@ -120,13 +109,33 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
           ) : (
             error && <ReviewErrorText error={error} />
           )}
-          {!error && reviews && (
-            <ReviewSections open={reviews} merged={merged} release={shownRelease(release)} main={main} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
+          {sets && (
+            <ReviewSections open={sets.open} merged={sets.merged} release={shownRelease(sets.release)} main={sets.main} repo={repo} board={board} cards={cards} onOpenCard={onOpenCard} />
           )}
-          {checkedAt && <p className="hint reviews-checked">{t("reviews.checkedAt", { date: formatDateTime(checkedAt) })}</p>}
+          {sets && read && <CheckedAgo at={read.at} />}
         </>
       )}
     </aside>
+  );
+}
+
+/** « Vérifié il y a 2 min », kept true while it is shown, and the way to ask again for every repository. */
+function CheckedAgo({ at }: { at: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [at]);
+  return (
+    <p className="hint reviews-checked" title={formatDateTime(new Date(at).toISOString())}>
+      {t("reviews.checkedAgo", { time: formatDuration(Math.max(0, now - at)) })}
+      {canRefreshAll() && (
+        <button className="link" onClick={refreshAllReviews} title={t("reviews.refreshAllTitle")}>
+          {t("reviews.refreshAll")}
+        </button>
+      )}
+    </p>
   );
 }
 
