@@ -1090,7 +1090,8 @@ describe("the local trash (TOD-260)", () => {
     rmSync(file);
     const c = agent().deleteComment(card.id, mine.id);
     const a = agent().detach(card.id, "note.txt");
-    expect(store.localTrashList().entries.map((e) => [e.kind, e.by.agent])).toEqual([["attachment", "Claude"], ["comment", "Claude"]]);
+    // Sorted: deleted within the same millisecond, either may come first.
+    expect(store.localTrashList().entries.map((e) => [e.kind, e.by.agent]).sort()).toEqual([["attachment", "Claude"], ["comment", "Claude"]]);
     store.localTrashRestore(c.localTrash!);
     store.localTrashRestore(a.localTrash!);
     expect(store.comments(store.board("Todoom"), card.id).map((x) => x.text)).toEqual(["À garder"]);
