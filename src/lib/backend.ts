@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
-import { restorePlan, type SnapshotInfo } from "./snapshots";
+import { checkSnapshot, restorePlan, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
 import { createHttpBackend, downloadExport } from "./httpBackend";
@@ -89,6 +89,8 @@ export interface Backend {
   listSnapshots(): Promise<SnapshotInfo[]>;
   saveSnapshot(name: string, content: string): Promise<void>;
   deleteSnapshot(name: string): Promise<void>;
+  /** A dry run of a restore (TOD-259): rejects with the reason when the snapshot would be refused. */
+  checkSnapshot(name: string): Promise<SnapshotCheck>;
   /** Puts the data files back as in the snapshot; the data files made since are removed. */
   restoreSnapshot(name: string): Promise<Restored>;
   /** The JSON files of the archive kept apart (see coldStorage.ts), of one board or of all. */
@@ -143,6 +145,7 @@ const tauriBackend: Backend = {
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
   saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
+  checkSnapshot: (name) => invoke<SnapshotCheck>("check_snapshot", { name }),
   restoreSnapshot: (name) => invoke<Restored>("restore_snapshot", { name }),
   readArchive: (boardId) => invoke<FileEntry[]>("read_archive", { board: boardId ?? null }),
   readConflicts: () => invoke<FileEntry[]>("read_conflicts"),
@@ -396,6 +399,11 @@ const browserBackend: Backend = {
       .map(([name, content]) => ({ name, size: content.length }))
       .sort((a, b) => b.name.localeCompare(a.name)),
   saveSnapshot: async (name, content) => writeSnapshots({ ...readSnapshots(), [name]: content }),
+  checkSnapshot: async (name) => {
+    const raw = readSnapshots()[name];
+    if (raw === undefined) throw new Error(`${name} introuvable`);
+    return checkSnapshot(raw);
+  },
   deleteSnapshot: async (name) => {
     const all = readSnapshots();
     delete all[name];

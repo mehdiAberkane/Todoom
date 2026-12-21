@@ -113,6 +113,7 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
   });
 
   it("deletes once the wait is over, after a snapshot, or at once when started so (TOD-150)", async () => {
+    const usual = process.env.TODOOM_SNAPSHOT_DIR;
     process.env.TODOOM_SNAPSHOT_DIR = join(base, "snapshots");
     try {
       const call = await connect({ immediateDelete: true });
@@ -120,7 +121,7 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
       expect((await call("purge_board", { board: "Todoom" })).error).toBe(false);
       expect(readdirSync(join(base, "snapshots")).filter((f) => f.endsWith("_before-purge.json"))).toHaveLength(1);
     } finally {
-      delete process.env.TODOOM_SNAPSHOT_DIR;
+      process.env.TODOOM_SNAPSHOT_DIR = usual;
     }
   });
 

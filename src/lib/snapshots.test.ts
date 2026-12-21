@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune } from "./snapshots";
+import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune, attemptOf, backupAlert, checkSnapshot, healthOf, newestSnapshots, snapshotDate, SnapshotRefused } from "./snapshots";
 
 describe("snapshots", () => {
   it("keep the data files that read well, not presence, the agent's state nor broken ones", () => {
@@ -79,3 +79,35 @@ describe("snapshots", () => {
     expect(plan.remove).toEqual([]);
   });
 });
+
+describe("the backups' witness (TOD-259)", () => {
+  const good = JSON.stringify({ version: 1, createdAt: "2026-12-21T08:00:00.000Z", files: { "boards/b1/board.json": "{}", "boards/b1/board (1).json": "{}" } });
+
+  it("does a dry run of a restore, and says why it would be refused", () => {
+    expect(checkSnapshot(good)).toEqual({ createdAt: "2026-12-21T08:00:00.000Z", files: 1, skipped: ["boards/b1/board (1).json"] });
+    for (const bad of ["{", "null", '{"files":[]}', '{"files":{"../x.json":"{}"}}', '{"files":{"boards/b1/board.json":"{"}}', '{"files":{"boards/b1/board.json":3}}'])
+      expect(() => checkSnapshot(bad)).toThrow(SnapshotRefused);
+  });
+
+  it("alerts past 48 hours, or when the newest one would be refused though an older one is good", () => {
+    const now = Date.parse("2026-12-21T12:00:00.000Z");
+    const at = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+    const fine = healthOf([{ name: "a", at: at(5) }], null, now);
+    expect([fine.stale, fine.problem, backupAlert(fine)]).toEqual([false, null, false]);
+    expect(backupAlert(healthOf([{ name: "a", at: at(49) }], null, now))).toBe(true);
+    expect(backupAlert(healthOf([], null, now))).toBe(true);
+    const damaged = healthOf([{ name: "b", error: "abîmé" }, { name: "a", at: at(20) }], null, now);
+    expect(damaged).toEqual({ last: { name: "a", at: at(20) }, problem: "b : abîmé", stale: false });
+    expect(backupAlert(damaged)).toBe(true);
+    expect(healthOf([{ name: "a", at: at(5) }], "disque plein", now).problem).toBe("disque plein");
+  });
+
+  it("tries the newest first, and dates one without a date by its name", () => {
+    expect(newestSnapshots(["2026-12-20", "2026-12-21", "2026-12-21_09-30-00_manual"])).toEqual(["2026-12-21_09-30-00_manual", "2026-12-21", "2026-12-20"]);
+    expect(newestSnapshots(["2026-12-20", "2026-12-21"], 1)).toEqual(["2026-12-21"]);
+    expect(snapshotDate("2026-12-21_09-30-00_manual", null)).toBe(new Date("2026-12-21T09:30:00").toISOString());
+    expect(attemptOf("x", () => ({ createdAt: at0, files: 1, skipped: [] }))).toEqual({ name: "x", at: at0 });
+    expect(attemptOf("x", () => checkSnapshot("{"))).toHaveProperty("error");
+  });
+});
+const at0 = "2026-12-21T08:00:00.000Z";

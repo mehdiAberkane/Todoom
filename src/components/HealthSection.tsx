@@ -7,6 +7,8 @@ import { cardProblem } from "../lib/validate";
 import { diagnose, differences, findingText, FOLLOWERS, withCopy, type Finding, type Follower } from "../lib/doctor";
 import { refOf } from "../lib/shortid";
 import { t } from "../lib/i18n";
+import { backupAlert, type SnapshotHealth } from "../lib/snapshots";
+import { backupText } from "../lib/backupText";
 import { formatDateTime } from "../lib/utils";
 
 /** A conflict copy put away by the app, the command or the agent, and when. */
@@ -17,7 +19,7 @@ interface Copy {
 }
 
 /** « Folder health » (TOD-162): what is wrong in the data folder, and the conflict copies to compare. */
-export function HealthSection({ data, onSave, onSaveBoard }: { data: Data; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void }) {
+export function HealthSection({ data, backups, onSave, onSaveBoard }: { data: Data; backups: SnapshotHealth | null; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void }) {
   const [result, setResult] = useState<{ findings: Finding[]; copies: Copy[] } | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -43,6 +45,9 @@ export function HealthSection({ data, onSave, onSaveBoard }: { data: Data; onSav
     }
   };
 
+  // Attached files are in no snapshot (too big): said here, not left to be found out.
+  const attachments = Object.values(data.attachments).reduce((n, list) => n + list.length, 0);
+
   const boardOf = (id: string) => data.boards.find((b) => b.id === id);
   const find = (id: string) => Object.values(data.cards).flat().find((c) => c.id === id);
   const names = {
@@ -60,6 +65,12 @@ export function HealthSection({ data, onSave, onSaveBoard }: { data: Data; onSav
   return (
     <section className="settings-section">
       <h2>{t("health.title")}</h2>
+      {backups && (
+        <p className={backupAlert(backups) ? "check-failed" : "hint"}>
+          {backupText(backups)}
+          {attachments > 0 && ` ${t("backups.attachments", { n: attachments })}`}
+        </p>
+      )}
       <p className="muted">{t("health.intro")}</p>
       {heavy.length > 0 && (
         <div className="health-heavy">

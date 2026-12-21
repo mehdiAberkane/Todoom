@@ -91,6 +91,7 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     saveLocalSettings: (content) => call("saveLocalSettings", content),
     listSnapshots: () => call<SnapshotInfo[]>("listSnapshots"),
     saveSnapshot: (name, content) => call("saveSnapshot", name, content),
+    checkSnapshot: (name) => call("checkSnapshot", name),
     deleteSnapshot: (name) => call("deleteSnapshot", name),
     // An older server gives no skipped list.
     restoreSnapshot: async (name) => {

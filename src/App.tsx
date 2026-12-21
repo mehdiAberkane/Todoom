@@ -40,7 +40,8 @@ import { CaptureForm } from "./components/QuickCapture";
 import { Modal } from "./components/ui";
 import { CAPTURE_BOARDS, CAPTURE_HELLO, CAPTURE_SEND, captureBoard, captureTitle, topOrder, type CaptureTarget } from "./lib/capture";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { dailySnapshot, takeSnapshot } from "./lib/snapshotter";
+import { dailySnapshot, snapshotHealth, takeSnapshot } from "./lib/snapshotter";
+import type { SnapshotHealth } from "./lib/snapshots";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
@@ -71,6 +72,8 @@ function inCategory(board: Board, category: string | null): Board {
 }
 
 const PRESENCE_WINDOW_MS = 3 * 60_000;
+/** How long the folder may stay unread before the backups' state is judged without today's snapshot (TOD-259). */
+const BACKUP_PATIENCE_MS = 10 * 60_000;
 /** A routine finished less than this long ago gets its « comes back on… » notice here. */
 const ROUTINE_NOTICE_MS = 2 * 60_000;
 /** Who signs, in a card's history, what Todoom did on its own (a merged PR/MR's card moved). */
@@ -324,17 +327,35 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
   const snapshotKeep = appSettings.snapshotKeep;
-  // A failure is shown in the sidebar, not only in the console: no snapshot at all would go unseen (TOD-220).
-  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  // The backups' state is shown in the sidebar, not only in the console: a snapshot that
+  // fails, that a restore would refuse, or none for 48 hours (TOD-220, TOD-259).
+  const [backups, setBackups] = useState<SnapshotHealth | null>(null);
+  const [backupTick, setBackupTick] = useState(0);
+  const refreshBackups = useCallback(() => setBackupTick((n) => n + 1), []);
   useEffect(() => {
-    if (incomplete || error) return;
-    dailySnapshot(snapshotKeep ?? DEFAULT_KEEP)
-      .then(() => setSnapshotError(null))
-      .catch((e) => {
-        console.warn("snapshot", e);
-        setSnapshotError((e instanceof Error ? e.message : String(e)).replace(/[.\s]+$/, ""));
-      });
-  }, [incomplete, error, hourTick, snapshotKeep]);
+    let gone = false;
+    const look = async () => {
+      let failed: string | null = null;
+      let waiting = incomplete || !!error;
+      if (!waiting) {
+        try {
+          waiting = (await dailySnapshot(snapshotKeep ?? DEFAULT_KEEP)) === "waiting";
+        } catch (e) {
+          console.warn("snapshot", e);
+          failed = (e instanceof Error ? e.message : String(e)).replace(/[.\s]+$/, "");
+        }
+      }
+      const health = await snapshotHealth(failed);
+      if (!gone) setBackups(waiting && health.stale && !health.problem ? { ...health, problem: t("snapshots.pending") } : health);
+    };
+    // The folder isn't read yet (it is opening, or Drive still downloads it): today's
+    // snapshot will come. Said only if that lasts, not at every start.
+    const timer = setTimeout(() => look().catch((e) => console.warn("snapshot", e)), incomplete || error ? BACKUP_PATIENCE_MS : 0);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [incomplete, error, hourTick, backupTick, snapshotKeep]);
   const [routineNotice, setRoutineNotice] = useState<RoutineNotice | null>(null);
   // A routine finished (in a « done » column) brings its next card, at once when finished here; see recurring.ts.
   useEffect(() => {
@@ -544,7 +565,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         dataDir={dataDir}
         others={others}
         issues={data.issues}
-        snapshotError={snapshotError}
+        backups={backups}
         version={updater.version}
         update={updater.state}
         onInstallUpdate={updater.install}
@@ -633,7 +654,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             layers={layers}
             boards={activeBoards}
             onRestored={reload}
-            health={<HealthSection data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} />}
+            onSnapshots={refreshBackups}
+            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}
