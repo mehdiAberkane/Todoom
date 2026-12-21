@@ -894,6 +894,7 @@ export const fr = {
   "claim.take": "Prendre",
   "claim.takeTitle": "Indiquer que tu travailles sur ce ticket, depuis ce PC",
   "claim.release": "Libérer",
+  "nav.toggle": "Liste des tableaux",
   "approval.title": "Agent de ce PC",
   "approval.none": "Pas approuvée : l'agent Python de cet ordinateur ne la prendra pas.",
   "approval.changed": "Changée depuis son approbation (titre, description ou contexte du tableau) : l'agent ne la prend plus.",

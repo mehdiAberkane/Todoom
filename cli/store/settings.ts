@@ -349,7 +349,7 @@ export abstract class SettingsStore extends FolderStore {
   }
 
   /** The interface language set in Todoom (this computer's, else the shared one), French when none. */
-  protected language(): "fr" | "en" {
+  language(): "fr" | "en" {
     try {
       const path = join(this.dir, "settings.json");
       const raw = (existsSync(path) ? readJson(this.dir, path) : {}) as AppSettings;

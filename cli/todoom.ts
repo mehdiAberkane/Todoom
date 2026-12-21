@@ -9,6 +9,7 @@ import { findDataDir, identity, listed, normalize, Store, TodoomError, type Boar
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
+import { ntfyTarget, startNtfy } from "./ntfy";
 import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
@@ -365,12 +366,20 @@ export async function main(argv: string[]): Promise<number> {
       const port = Number(o.port ?? process.env.TODOOM_PORT ?? 8080);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TodoomError("--port : un numéro de port");
       const dataDir = findDataDir(o.dir);
+      const stateDir = process.env.TODOOM_STATE_DIR ?? defaultStateDir();
+      // Reminders to the phone by ntfy (TOD-264): checked before listening, a wrong address stops here.
+      let ntfy;
+      try {
+        ntfy = ntfyTarget(process.env.TODOOM_NTFY, process.env.TODOOM_NTFY_TOKEN);
+      } catch (e) {
+        throw new TodoomError((e as Error).message);
+      }
       let server;
       try {
         server = createTodoomServer({
           dataDir,
           staticDir: o.static ?? process.env.TODOOM_STATIC ?? fileURLToPath(new URL("../dist", import.meta.url)),
-          stateDir: process.env.TODOOM_STATE_DIR ?? defaultStateDir(),
+          stateDir,
           host,
           port,
           token: process.env.TODOOM_TOKEN || undefined,
@@ -383,6 +392,9 @@ export async function main(argv: string[]): Promise<number> {
       await new Promise<void>((ready, fail) => server.once("error", fail).listen(port, host, ready));
       console.error(`Todoom : http://${host.includes(":") ? `[${host}]` : host}:${port} (dossier ${dataDir})`);
       if (!isLoopback(host)) console.error("Ouvert au réseau : sans proxy HTTPS devant, le jeton passe en clair.");
+      const stopNtfy = ntfy ? startNtfy(dataDir, stateDir, ntfy) : () => {};
+      if (ntfy) console.error(`Rappels et échéances envoyés par ntfy (${ntfy.server}, sujet ${ntfy.topic}).`);
+      server.once("close", stopNtfy);
       // docker stop, systemd or Ctrl+C: stopped here rather than killed after ten seconds (TOD-242).
       const closed = new Promise((done) => server.once("close", done));
       for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void stopServer(server));

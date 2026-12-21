@@ -893,6 +893,7 @@ export const en: Record<Key, string> = {
   "claim.take": "Take",
   "claim.takeTitle": "Say you're working on this ticket, from this computer",
   "claim.release": "Release",
+  "nav.toggle": "Board list",
   "approval.title": "This computer's agent",
   "approval.none": "Not approved: this computer's Python agent won't take it.",
   "approval.changed": "Changed since it was approved (title, description or board context): the agent no longer takes it.",
