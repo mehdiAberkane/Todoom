@@ -936,6 +936,13 @@ export function BoardView({
               onEditComment: (c, text) => actions.editComment(c, board.id, text),
             }}
             claim={{ onTake: () => actions.claimCard(openCard), onRelease: () => actions.releaseCard(openCard) }}
+            time={{
+              host: actions.claimHere().host,
+              onStart: () => actions.startTimer(openCard),
+              onStop: () => actions.stopTimer(openCard),
+              onAdd: (minutes) => actions.addTime(openCard, minutes),
+              onRemove: (id) => actions.removeTime(openCard, id),
+            }}
             onRestore={openCard.archivedAt ? () => actions.restoreCard(board, openCard, allCards) : undefined}
           />
         </ErrorBoundary>

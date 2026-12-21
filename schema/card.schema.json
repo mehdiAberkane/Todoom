@@ -88,6 +88,57 @@
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]$",
       "description": "A reminder, in the local time of the computer that reads it. Each computer with Todoom open notifies it once."
     },
+    "time": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "Time really worked on the card (TOD-267): one stretch per timer run or length written by hand. Added up next to the estimate; agents' time is told apart by by.agent.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "start",
+          "end",
+          "by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "null while the timer runs."
+          },
+          "by": {
+            "type": "object",
+            "required": [
+              "host"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "agent": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "manual": {
+            "const": true,
+            "description": "Written by hand, not timed."
+          }
+        }
+      }
+    },
     "checklist": {
       "type": "array",
       "items": {

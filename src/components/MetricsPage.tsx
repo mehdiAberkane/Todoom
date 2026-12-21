@@ -1,11 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Board, BoardCategory, Card, HistoryEvent } from "../types";
 import { mergedHistory } from "../lib/activity";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../lib/metrics";
 import { formatDuration } from "../lib/timeline";
 import { refOf } from "../lib/shortid";
-import { formatDue } from "../lib/utils";
-import { t, tn } from "../lib/i18n";
+import { formatDue, toISODate } from "../lib/utils";
+import { estimateGap, estimateGapByLabel, timeCsv, timeFileName } from "../lib/timeTracking";
+import { backend } from "../lib/backend";
+import { getLang, locale, t, tn } from "../lib/i18n";
 import { Donut, HBars, WeekBars } from "./Charts";
 
 interface Props {
@@ -111,6 +113,8 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
           />
         </section>
 
+        <TimePanel boards={shown} cards={cards} one={!!one} />
+
         {one && (
           <section className="metrics-panel">
             <h2>{t("metrics.columnTime")}</h2>
@@ -210,3 +214,81 @@ function OldestList({ cards, showBoard, onOpen }: { cards: OpenCard[]; showBoard
     </ul>
   );
 }
+
+const gapText = (gap: { hours: number; cards: number }) =>
+  t("metrics.gapValue", { sign: gap.hours > 0 ? "+" : "", hours: gap.hours.toLocaleString(locale()), n: gap.cards });
+
+/**
+ * Time worked against the estimates (TOD-267): the average gap per board, and per label
+ * for one board; and the time of a period as CSV, for a report or an invoice.
+ */
+function TimePanel({ boards, cards, one }: { boards: Board[]; cards: Record<string, Card[]>; one: boolean }) {
+  const today = new Date();
+  const [from, setFrom] = useState(() => toISODate(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [to, setTo] = useState(() => toISODate(today));
+  const [said, setSaid] = useState<string | null>(null);
+  const gaps = useMemo(() => {
+    const now = Date.now();
+    return boards.flatMap((b) => {
+      const gap = estimateGap(cards[b.id] ?? [], now);
+      return gap ? [{ board: b, gap }] : [];
+    });
+  }, [boards, cards]);
+  const byLabel = useMemo(() => (one && boards[0] ? estimateGapByLabel(boards[0], cards[boards[0].id] ?? []) : []), [one, boards, cards]);
+  const exportTime = async () => {
+    const csv = timeCsv(boards.map((b) => ({ board: b, cards: cards[b.id] ?? [] })), from, to, getLang() === "fr" ? ";" : ",");
+    try {
+      if (await backend.saveExport(timeFileName(from, to), csv)) setSaid(t("export.saved"));
+    } catch (e) {
+      setSaid(t("export.failed", { error: String(e) }));
+    }
+  };
+
+  return (
+    <section className="metrics-panel">
+      <h2>{t("metrics.gap")}</h2>
+      <p className="hint">{t("metrics.gapHint")}</p>
+      {gaps.length ? (
+        <ul className="time-gaps">
+          {gaps.map(({ board, gap }) => (
+            <li key={board.id}>
+              {!one && <strong>{board.name} : </strong>}
+              {gapText(gap)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{t("metrics.gapNone")}</p>
+      )}
+      {byLabel.length > 0 && (
+        <>
+          <h3>{t("metrics.gapLabel")}</h3>
+          <ul className="time-gaps">
+            {byLabel.map(({ label, ...gap }) => (
+              <li key={label.id}>
+                <span className="filter-chip" style={{ "--chip": label.color } as React.CSSProperties}>
+                  {label.name}
+                </span>{" "}
+                {gapText(gap)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3 title={t("time.exportTitle")}>{t("time.export")}</h3>
+      <div className="card-time-row">
+        <label>
+          {t("time.from")} <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        </label>
+        <label>
+          {t("time.to")} <input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        </label>
+        <button className="btn-ghost small" onClick={exportTime} title={t("time.exportTitle")}>
+          {t("time.exportGo")}
+        </button>
+        {said && <span className="muted">{said}</span>}
+      </div>
+    </section>
+  );
+}
+
