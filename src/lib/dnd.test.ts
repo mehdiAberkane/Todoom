@@ -21,8 +21,8 @@ describe("what a drag says to a screen reader (TOD-256)", () => {
     const { announcements: a, screenReaderInstructions } = dragAccessibility((id) => names[id]);
     const event = { active, over };
     expect(a.onDragStart({ active })).toBe("Pris : la carte « Payer ».");
-    expect(a.onDragOver(event)).toBe("la carte « Payer » : au niveau de la colonne « Fait ».");
-    expect(a.onDragEnd(event)).toBe("Déposé : la carte « Payer », au niveau de la colonne « Fait ».");
+    expect(a.onDragOver(event)).toBe("la carte « Payer » : sur la colonne « Fait ».");
+    expect(a.onDragEnd(event)).toBe("Déposé : la carte « Payer », sur la colonne « Fait ».");
     expect(a.onDragCancel(event)).toContain("Annulé");
     expect(a.onDragEnd({ active, over: null })).toContain("Annulé");
     expect(a.onDragOver({ active, over: { id: "card:x1" } as Over })).toContain("à sa place");

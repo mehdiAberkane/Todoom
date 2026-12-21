@@ -561,6 +561,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         categories={categories}
         openCategoryId={shownCategory?.id}
         onOpenCategory={(id) => setPage({ category: id })}
+        onMoveCategories={saveCategories}
         onCreateCategory={(name) => {
           const id = uid();
           saveCategories(addCategory(categories, name, id));

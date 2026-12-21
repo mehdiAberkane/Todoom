@@ -4,7 +4,7 @@ import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { useDragAccessibility, useDragSensors, translate } from "../lib/dnd";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { Board, BoardCategory, Card, Presence } from "../types";
-import { dropBoard, groupBoards, headerItem, loadFolded, nameProblem, saveFolded, sidebarItems, workLeftOf, type BoardGroup } from "../lib/categories";
+import { dropBoard, dropCategory, groupBoards, headerItem, headerOf, loadFolded, nameProblem, saveFolded, sidebarItems, workLeftOf, type BoardGroup } from "../lib/categories";
 import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
 import { Modal } from "./ui";
 import { Markdown } from "./Markdown";
@@ -48,6 +48,8 @@ interface Props {
   openCategoryId?: string;
   onOpenCategory: (id: string) => void;
   onCreateCategory: (name: string) => void;
+  /** The categories in their new order, after one was dragged in the list (TOD-269). */
+  onMoveCategories: (categories: BoardCategory[]) => void;
   settingsOpen: boolean;
   myWorkOpen: boolean;
   metricsOpen: boolean;
@@ -146,10 +148,19 @@ export function Sidebar(props: Props) {
       saveFolded(next);
       return next;
     });
-  const items = sidebarItems(groups, folded);
+  // A category being dragged moves as one line: its boards are hidden until it is dropped.
+  const [draggedCategory, setDraggedCategory] = useState<string | null>(null);
+  const shownFolded = useMemo(() => (draggedCategory ? new Set([...folded, draggedCategory]) : folded), [folded, draggedCategory]);
+  const items = sidebarItems(groups, shownFolded);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDraggedCategory(null);
     if (!over) return;
+    if (headerOf(String(active.id))) {
+      const order = dropCategory(groups, props.categories, String(active.id), String(over.id));
+      if (order) props.onMoveCategories(order);
+      return;
+    }
     const drop = dropBoard(groups, folded, String(active.id), String(over.id));
     if (drop) onMove(String(active.id), drop.ids, drop.category);
   };
@@ -211,7 +222,14 @@ export function Sidebar(props: Props) {
           </>
         )}
         <div className="section-title">{t("sidebar.boards")}</div>
-        <DndContext sensors={sensors} accessibility={dragTexts} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          accessibility={dragTexts}
+          collisionDetection={closestCenter}
+          onDragStart={({ active }) => setDraggedCategory(headerOf(String(active.id)))}
+          onDragCancel={() => setDraggedCategory(null)}
+          onDragEnd={onDragEnd}
+        >
           <SortableContext items={items} strategy={verticalListSortingStrategy}>
             {groups.loose.map((b) => (
               <BoardLink
@@ -233,7 +251,7 @@ export function Sidebar(props: Props) {
                   onToggle={() => toggleFold(g.category.id)}
                   onOpen={() => props.onOpenCategory(g.category.id)}
                 />
-                {!folded.has(g.category.id) &&
+                {!shownFolded.has(g.category.id) &&
                   g.boards.map((b) => (
                     <BoardLink
                       key={b.id}
@@ -497,7 +515,7 @@ function UpdateBanner({ state, onInstall }: { state: UpdateState; onInstall: () 
 /**
  * A category's line in the list (TOD-203): its arrow folds it, its name opens its page. The work left
  * on its boards, added up; the ✓ when all of it is done; nothing on a category without boards.
- * A drop target for the boards, never dragged itself.
+ * A drop target for the boards, and dragged by its name to change the categories' order (TOD-269).
  */
 function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, onOpen }: {
   group: BoardGroup;
@@ -509,14 +527,17 @@ function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, on
   onToggle: () => void;
   onOpen: () => void;
 }) {
-  const { setNodeRef, transform, transition, isOver } = useSortable({ id: headerItem(group.category.id), disabled: { draggable: true, droppable: false } });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isOver, isDragging } = useSortable({
+    id: headerItem(group.category.id),
+    attributes: { roleDescription: t("drag.role") },
+  });
   const done = group.boards.length > 0 && count === 0;
   const name = group.category.name;
   return (
     <div
       ref={setNodeRef}
       style={{ transform: translate(transform), transition }}
-      className={`category-head ${done ? "done" : ""} ${active ? "active" : ""} ${folded && holdsCurrent ? "holds-current" : ""} ${isOver ? "drop-over" : ""}`}
+      className={`category-head ${done ? "done" : ""} ${active ? "active" : ""} ${folded && holdsCurrent ? "holds-current" : ""} ${isOver ? "drop-over" : ""} ${isDragging ? "dragging" : ""}`}
     >
       <button className="category-fold" onClick={onToggle} aria-expanded={!folded} title={t(folded ? "category.unfold" : "category.fold", { name })}>
         {folded ? "▸" : "▾"}
@@ -524,6 +545,9 @@ function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, on
       <button
         className="category-link"
         onClick={onOpen}
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
         title={group.boards.length ? (count ? tn("category.workLeft", count, { boards: group.boards.length }) : t("category.allDone")) : t("category.emptyTitle")}
       >
         <span className="board-link-name">{name}</span>
