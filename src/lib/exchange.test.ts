@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
 import { boardCsv, boardMarkdown, exportFileName } from "./exporter";
-import { fromGitlab, fromTrello, importFile, ImportError, parseCsv } from "./importer";
+import { fromGithub, fromGitlab, fromTrello, importFile, ImportError, isGithubIssues, parseCsv } from "./importer";
 
 beforeAll(() => setLang("fr"));
 
@@ -124,3 +124,30 @@ describe("import", () => {
     expect(() => importFile("x.json", "{ broken")).toThrow(ImportError);
   });
 });
+
+describe("GitHub issues (TOD-265)", () => {
+  const api = [
+    { number: 1, title: "Ouverte", body: "Corps", state: "open", html_url: "https://github.com/o/r/issues/1", labels: [{ name: "enhancement", color: "A2EEEF" }, { name: "review", color: "ffffff" }] },
+    { number: 2, title: "PR", body: "", state: "open", html_url: "https://github.com/o/r/pull/2", pull_request: { url: "x" }, labels: [] },
+    { number: 3, title: "", body: null, state: "closed", state_reason: "completed", html_url: "https://github.com/o/r/issues/3", labels: ["sans couleur"] },
+  ];
+
+  it("reads the API's JSON: pull requests left out, review label to « A verifier », colors kept, the repository found", () => {
+    const board = fromGithub(api, "r");
+    expect(board).toMatchObject({ source: "github", repo: "https://github.com/o/r", columns: ["À faire", "En cours", "A verifier", "Terminé"] });
+    expect(board.cards.map((c) => [c.title, c.column])).toEqual([["Ouverte", "A verifier"], ["#3", "Terminé"]]);
+    expect(board.labels[0]).toEqual({ name: "enhancement", color: "#a2eeef" });
+    expect(board.labels[1].name).toBe("sans couleur");
+    expect(board.cards[0].labels).toEqual(["enhancement"]);
+    expect(board.cards[1].description).toBe("—\n#3 : https://github.com/o/r/issues/3");
+  });
+
+  it("is told apart from GitLab's JSON by importFile, and refuses what isn't issues", () => {
+    expect(importFile("r.json", JSON.stringify(api)).source).toBe("github");
+    expect(importFile("g.json", JSON.stringify([{ iid: 1, title: "x", state: "opened", web_url: "https://gitlab.com/o/r/-/issues/1" }])).source).toBe("gitlab");
+    expect(isGithubIssues([])).toBe(false);
+    expect(isGithubIssues([{ number: 1, title: "x", url: "https://example.com/1" }])).toBe(false);
+    expect(() => fromGithub([{ title: "x" }])).toThrow(ImportError);
+  });
+});
+

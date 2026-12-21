@@ -1,5 +1,6 @@
-// Boards from elsewhere: a Trello board exported as JSON, or GitLab issues
-// (the CSV of « Export as CSV », or the JSON of the issues API). The result
+// Boards from elsewhere: a Trello board exported as JSON, GitLab issues (the CSV
+// of « Export as CSV », or the JSON of the issues API), or GitHub issues (the JSON
+// of the issues API, or of `gh issue list --json …`, TOD-265). The result
 // is a plain description, turned into a new board by the store.
 import { LIMITS } from "./validate";
 import { LABEL_COLORS } from "./utils";
@@ -18,7 +19,9 @@ export interface ImportedCard {
 
 export interface ImportedBoard {
   name: string;
-  source: "trello" | "gitlab";
+  source: "trello" | "gitlab" | "github";
+  /** The repository the issues come from (TOD-265): the board's « repo ». */
+  repo?: string;
   columns: string[];
   labels: { name: string; color: string }[];
   cards: ImportedCard[];
@@ -224,7 +227,62 @@ export function fromGitlab(text: string, name = "GitLab"): ImportedBoard {
   return gitlabBoard(name, issues);
 }
 
-/** Recognizes the file: a Trello board (JSON object), GitLab issues (JSON list, or CSV). */
+const GH_DOING = ["doing", "in progress", "en cours", "wip", "status: in progress"];
+const GH_REVIEW = ["review", "to review", "in review", "a verifier", "à vérifier", "status: review", "needs review"];
+const hex = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{6}$/i.test(v) ? `#${v.toLowerCase()}` : null);
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Whether a JSON list is GitHub issues: the API's (html_url, number) or gh's (url, number, uppercase state). */
+export const isGithubIssues = (list: unknown[]) =>
+  list.length > 0 && list.every((i) => isObject(i) && typeof i.title === "string" && typeof i.number === "number" && ("html_url" in i || (typeof i.url === "string" && /^https:\/\/github\.com\//.test(i.url))));
+
+/**
+ * GitHub issues (TOD-265): the JSON of /repos/:owner/:repo/issues (pull requests left out,
+ * comments not in it), or of `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments`.
+ * Closed ones are done, or given up when closed as not planned; open ones go by their
+ * workflow label. Each card ends with the issue's address; the repository becomes the board's.
+ */
+export function fromGithub(list: unknown[], name = "GitHub"): ImportedBoard {
+  if (!isGithubIssues(list)) throw new ImportError("github");
+  const issues = (list as Record<string, unknown>[]).filter((i) => !i.pull_request);
+  const url = (i: Record<string, unknown>) => str(i.html_url) || str(i.url);
+  const labelsOf = (i: Record<string, unknown>) => (Array.isArray(i.labels) ? i.labels.map((l) => (typeof l === "string" ? { name: l, color: null } : isObject(l) ? { name: str(l.name), color: hex(l.color) } : { name: "", color: null })).filter((l) => l.name) : []);
+  const workflow = [...GH_DOING, ...GH_REVIEW];
+  const kept = (n: string) => !workflow.includes(n.toLowerCase());
+  const colors = new Map<string, string>();
+  for (const i of issues) for (const l of labelsOf(i)) if (kept(l.name) && !colors.has(l.name)) colors.set(l.name, l.color ?? LABEL_COLORS[colors.size % LABEL_COLORS.length]);
+  const given = (i: Record<string, unknown>) => /not[_ ]planned|duplicate/i.test(str(i.state_reason) || str(i.stateReason));
+  const closed = (i: Record<string, unknown>) => str(i.state).toLowerCase() === "closed";
+  const columns = ["À faire", "En cours", "A verifier", "Terminé", ...(issues.some((i) => closed(i) && given(i)) ? ["Abandonné"] : [])];
+  const repo = issues.map((i) => /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/issues\/\d+/.exec(url(i))?.[1]).find(Boolean);
+  return fit({
+    name,
+    source: "github",
+    ...(repo ? { repo } : {}),
+    columns,
+    labels: [...colors].map(([n, color]) => ({ name: n, color })),
+    cards: issues.map((i) => {
+      const names = labelsOf(i).map((l) => l.name);
+      const has = (wanted: string[]) => names.some((n) => wanted.includes(n.toLowerCase()));
+      const ref = `#${i.number}`;
+      const comments = Array.isArray(i.comments)
+        ? i.comments.filter(isObject).map((c) => ({ author: str((c.author as { login?: string } | null)?.login) || str((c.user as { login?: string } | null)?.login) || "?", date: str(c.createdAt) || str(c.created_at), text: str(c.body) })).filter((c) => c.text.trim())
+        : [];
+      return {
+        title: str(i.title).trim() || ref,
+        description: [str(i.body).trim(), url(i) ? `—\n${ref} : ${url(i)}` : ""].filter(Boolean).join("\n\n"),
+        column: closed(i) ? (given(i) ? "Abandonné" : "Terminé") : has(GH_REVIEW) ? "A verifier" : has(GH_DOING) ? "En cours" : "À faire",
+        labels: names.filter(kept),
+        due: null,
+        checklist: [],
+        archived: false,
+        comments,
+      };
+    }),
+  });
+}
+
+/** Recognizes the file: a Trello board (JSON object), GitHub or GitLab issues (JSON list), GitLab issues (CSV). */
 export function importFile(fileName: string, text: string): ImportedBoard {
   const base = fileName.replace(/\.[^.]+$/, "");
   const trimmed = text.trim();
@@ -239,6 +297,8 @@ export function importFile(fileName: string, text: string): ImportedBoard {
   }
   if (trimmed.startsWith("[")) {
     try {
+      const list = JSON.parse(trimmed) as unknown[];
+      if (isGithubIssues(list)) return fromGithub(list, base);
       return fromGitlab(trimmed, base);
     } catch (e) {
       throw e instanceof ImportError ? e : new ImportError("json");
