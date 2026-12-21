@@ -21,6 +21,7 @@ import { CardConflict, fieldLabel } from "./CardConflict";
 import { CardChecklist } from "./CardChecklist";
 import { CardFields } from "./CardFields";
 import { CardClaim, CardTransfer, NewFiles, CopyRef, Tracking } from "./CardParts";
+import { AgentApproval } from "./AgentApproval";
 
 interface Props {
   card: Card;
@@ -395,6 +396,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
 
         <aside className="modal-side">
           {claim && <CardClaim claim={card.claimedBy} onTake={claim.onTake} onRelease={claim.onRelease} />}
+          {claim && <AgentApproval card={card} board={board} cardRef={cardRef} />}
           {create && (
             <>
               <CardClaim claim={draft.claimedBy} onTake={() => set({ claimedBy: create.claim() })} onRelease={() => set({ claimedBy: null })} />

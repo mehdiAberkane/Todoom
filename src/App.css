@@ -1500,4 +1500,19 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .journal-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .journal-fields { list-style: none; padding: 0 0 0 12px; margin: 4px 0 0; display: grid; gap: 4px; font-size: 13px; }
 .journal-fields li { display: grid; grid-template-columns: minmax(90px, auto) 1fr 1fr auto; gap: 8px; align-items: center; }
+/* Approval for the Python agent of this computer (TOD-261) */
+.approval-none,
+.approval-changed,
+.approval-approved {
+  margin: 0 0 6px;
+  font-size: 0.85em;
+}
+.approval-none {
+  color: var(--muted);
+}
+.approval-changed,
+.approval-error {
+  color: var(--danger-text);
+}
+
 .bound-ok { color: var(--muted); }
