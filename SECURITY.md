@@ -66,7 +66,10 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   ESLint, Clippy, rustfmt, `npm audit`, `cargo audit`, audit des workflows par zizmor),
   CodeQL (TypeScript, Rust, Python, workflows) et, pour les pull requests, la revue
   des nouvelles dépendances. Dependabot propose chaque semaine les mises à jour des
-  actions, des paquets npm et des crates Rust.
+  actions, des paquets npm et des crates Rust. Les versions mineures et correctifs npm,
+  Rust et Docker se fusionnent seuls quand la CI est verte
+  (`.github/workflows/dependabot-merge.yml`) ; les actions GitHub et les versions majeures
+  attendent une relecture.
 - **Agent** : l'agent fait exécuter du code choisi par le texte des tickets ; voir la
   section Sécurité de [agent/README.md](agent/README.md) avant de l'utiliser.
 - **Installeurs non signés** : la première installation déclenche une alerte de

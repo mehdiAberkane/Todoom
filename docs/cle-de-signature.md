@@ -115,4 +115,5 @@ Pas encore en place (choix de l'utilisateur, à ajouter s'il le décide) :
   (`force push`).
 - Les actions du flux de publication sont épinglées par empreinte de commit ;
   Dependabot propose les mises à jour (`.github/dependabot.yml`). Lire ce qui change
-  dans une action avant d'accepter sa mise à jour.
+  dans une action avant d'accepter sa mise à jour : c'est pour cela que ces PR ne se
+  fusionnent jamais seules (`.github/workflows/dependabot-merge.yml`).

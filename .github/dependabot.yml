@@ -11,7 +11,9 @@
 # (Settings › Code security › Dependabot alerts and security updates).
 # A version must be 7 days old before it is proposed (cooldown): most
 # hijacked releases are found and pulled within days.
-# The CI of each pull request (tests, Clippy, npm audit, cargo audit) decides.
+# The CI of each pull request (tests, Clippy, npm audit, cargo audit) decides: green,
+# the minor and patch updates of npm, Rust and Docker merge on their own
+# (workflows/dependabot-merge.yml). The actions and major versions wait for the user.
 version: 2
 updates:
   - package-ecosystem: github-actions

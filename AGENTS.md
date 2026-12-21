@@ -226,7 +226,7 @@ Todoom/
 | `Dockerfile`, `compose.yaml`, `compose.build.yaml` | `todoom serve` en conteneur : `compose.yaml` lance l'image que la release publie sur GHCR, `compose.build.yaml` la construit depuis les sources (ce que fait le job `docker` de la CI). |
 | `agent/` | L'agent Python qui traite les tickets « En cours » ([agent/README.md](agent/README.md)). |
 | `schema/` | Schémas JSON des fichiers, à tenir à jour avec `validate.ts`. |
-| `.github/workflows/` | `ci.yml` (vérifications), `release.yml` (compilation et publication), `codeql.yml`. |
+| `.github/workflows/` | `ci.yml` (vérifications), `release.yml` (compilation et publication), `codeql.yml`, `image-scan.yml` (failles de l’image publiée), `dependabot-merge.yml` (fusion automatique des PR de Dependabot, sauf actions et versions majeures). |
 
 ### Vérifier avant de livrer
 
