@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { textCache } from "./lru";
 import { sameItems } from "./same";
 import { searchCards } from "./search";
-import { parse } from "./store";
+import { forgetMissing, keptFiles } from "./loadFolder";
+import { afterLoad, parse } from "./store";
 
 const at = "2026-01-01T00:00:00.000Z";
 const board = { path: "boards/b/board.json", content: JSON.stringify({ id: "b", name: "B", key: "SOL", columns: [{ id: "c", name: "À faire" }], labels: [], createdAt: at, updatedAt: at }) };
@@ -27,6 +28,52 @@ describe("reading the folder again", () => {
     const broken = parse([board, { path: "boards/b/cards/k3.json", content: "{" }]);
     expect(broken.cards.b).toEqual([]);
     expect(broken.issues).toHaveLength(1);
+  });
+});
+
+describe("a reload after one change (TOD-247)", () => {
+  const other = { path: "boards/o/board.json", content: board.content.replace('"id":"b"', '"id":"o"').replace("SOL", "OTH") };
+  const on = (id: string, title: string) => ({ path: `boards/o/cards/${id}.json`, content: card(id, title).content.replace('"boardId":"b"', '"boardId":"o"') });
+  const said = (cardId: string, id: string, text: string) => ({ path: `boards/b/comments/${cardId}/${id}.json`, content: JSON.stringify({ id, cardId, createdAt: at, author: { host: "PC" }, text }) });
+  const past = (cardId: string, writer: string, n: number) => ({
+    path: `boards/b/history/${cardId}/${writer}.json`,
+    content: JSON.stringify({ cardId, writer, events: Array.from({ length: n }, () => ({ at, field: "created", by: { host: "PC" } })) }),
+  });
+  const settings = { path: "settings.json", content: JSON.stringify({ updatedAt: at }) };
+  const base = [board, other, card("k1", "Un"), card("k2", "Deux"), on("k7", "Ailleurs"), said("k1", "c1", "un"), said("k2", "c2", "deux"), past("k1", "PC", 1), past("k2", "PC", 1), settings];
+  const load = (prev: ReturnType<typeof parse>, files: typeof base) => afterLoad(prev, { files, pending: [], revision: "r", unchanged: false } as never, new Map());
+  const changed = (path: string, file: (typeof base)[number]) => base.map((f) => (f.path === path ? file : f));
+
+  it("keeps the lists of the other boards, and every group that didn't move", () => {
+    const first = load(parse([]), base);
+    expect(first.issues).toEqual([]);
+    const next = load(first, changed("boards/b/cards/k1.json", card("k1", "Changée")));
+    expect(next.cards).not.toBe(first.cards);
+    expect(next.cards.b.map((c) => c.title)).toEqual(["Changée", "Deux"]);
+    expect(next.cards.o).toBe(first.cards.o);
+    for (const kept of ["boards", "comments", "history", "attachments", "info", "settings"] as const) expect(next[kept], kept).toBe(first[kept]);
+  });
+
+  it("gives new groups only to the card whose comments or history moved", () => {
+    const first = load(parse([]), base);
+    const talked = load(first, [...base, said("k1", "c3", "encore")]);
+    expect(talked.comments.k1.map((c) => c.id)).toEqual(["c1", "c3"]);
+    expect(talked.comments.k2).toBe(first.comments.k2);
+    expect(talked.cards).toBe(first.cards);
+    const went = load(talked, changed("boards/b/history/k1/PC.json", past("k1", "PC", 2)));
+    expect(went.history.k1.PC).toHaveLength(2);
+    expect(went.history.k2).toBe(first.history.k2);
+    // The comment taken away again is gone.
+    expect(went.comments.k1.map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it("forgets the files that are gone", () => {
+    load(parse([]), base);
+    const kept = keptFiles();
+    load(parse([]), base.slice(0, 3));
+    expect([kept, keptFiles()]).toEqual([base.length, 3]);
+    forgetMissing([]);
+    expect(keptFiles()).toBe(0);
   });
 });
 

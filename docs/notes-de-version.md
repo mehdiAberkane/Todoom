@@ -12,6 +12,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Tu sais si tes instantanés sont bons.** Après chaque instantané, Todoom vérifie qu'une restauration l'accepterait, sans rien écrire. La date du dernier instantané valide est affichée en bas de la barre de gauche et dans Paramètres › Santé du dossier. Une alerte apparaît, avec la raison, si le dernier a échoué ou serait refusé, ou si rien de valide n'existe depuis 48 heures. `todoom doctor` et `check_folder` donnent la même information, et le nombre de pièces jointes, qui ne sont dans aucun instantané.
 - **Le rôle choisi pour une colonne compte partout.** Sur un tableau dont les colonnes s'appellent « Prêt » et « Recette », la commande `todoom next` et l'outil `next_card` prennent les cartes de la colonne de rôle « à faire », et le résumé par projet de « Mon travail » compte celles en cours et à vérifier. Une colonne nommée « A verifier » mais de rôle « terminé » n'y compte plus comme à relire.
 - **Un numéro de carte n'est plus réutilisé après un déplacement.** Quand la dernière carte d'un tableau (TOD-41) part vers un autre, la suivante prend TOD-42 : la branche, la PR et les textes qui citent TOD-41 ne désignent plus une autre carte.
+- **L'application reste plus fluide quand des cartes changent.** Après le changement d'une carte, seul ce qui la concerne est relu et recalculé, au lieu de tous les tableaux.
 
 ## v0.32.2
 

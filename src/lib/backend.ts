@@ -38,7 +38,8 @@ export interface Backend {
   pickFolder(): Promise<string | null>;
   hostname(): Promise<string>;
   /** Every data file; given the last revision read, only the heartbeats when nothing else changed since. */
-  loadAll(since?: string): Promise<Loaded>;
+  /** `took`: how long the load before took in the page (received, then read and drawn), for the log. */
+  loadAll(since?: string, took?: [number, number]): Promise<Loaded>;
   /**
    * Writes a data file. With `expected` (the updatedAt of the version the content was
    * made from), writes only if the file still has it, else gives back what it holds.
@@ -117,7 +118,7 @@ const tauriBackend: Backend = {
   // save path can only be one the user chose, never one made up by the page.
   pickFolder: () => invoke<string | null>("pick_data_dir", { title: t("setup.pickTitle") }),
   hostname: () => invoke<string>("hostname"),
-  loadAll: (since) => invoke<Loaded>("load_all", { since: since ?? null }),
+  loadAll: (since, took) => invoke<Loaded>("load_all", { since: since ?? null, took: took ?? null }),
   write: (path, content, expected) => invoke("write_file", { path, content, expected }),
   remove: (path, trash) => invoke("remove_path", { path, trash: trash ?? null }),
   listLocalTrash: () => invoke("list_local_trash"),

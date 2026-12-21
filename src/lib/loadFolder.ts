@@ -6,6 +6,7 @@ import { cardFileId, isBoardFile, isConflictCopy, isNewerFile, mainFileOf } from
 import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { t } from "./i18n";
 import type { BoardInfo } from "./boardInfo";
+import { sameItems, sameRecord } from "./same";
 
 /** A file of the data folder that couldn't be loaded, and why. */
 export interface FileIssue {
@@ -115,11 +116,38 @@ export function kindOf(parts: string[]): Kind | null {
 }
 
 /**
- * The cards and boards read last, by path: a file with the same content gives the
- * same object, so a change to one card doesn't check and redraw all the others
- * (TOD-158). They are never changed in place.
+ * What was read last, by path: a file with the same content gives the same object, so a
+ * change to one card doesn't check and redraw all the others (TOD-158, TOD-247 for the
+ * comments, history, attachments, sheets and settings). They are never changed in place.
+ * The heartbeats aren't kept: they change every minute.
  */
 const lastRead = new Map<string, { content: string; value: unknown }>();
+
+/** Forgets what was read of the files the folder no longer has: `files` is all of it. */
+export function forgetMissing(files: readonly FileEntry[]): void {
+  const there = new Set(files.map((f) => f.path));
+  for (const path of lastRead.keys()) if (!there.has(path)) lastRead.delete(path);
+}
+
+/** How many files are kept, for the tests. */
+export const keptFiles = () => lastRead.size;
+
+/**
+ * `next` with the lists and groups of `prev` wherever they hold the very same things:
+ * after a change to one card, what the screen computes from the others isn't done again
+ * (TOD-247).
+ */
+export function keepSame(prev: Data, next: Data): Data {
+  return {
+    ...next,
+    boards: sameItems(prev.boards, next.boards),
+    cards: sameRecord(prev.cards, next.cards, sameItems),
+    comments: sameRecord(prev.comments, next.comments, sameItems),
+    history: sameRecord(prev.history, next.history, sameRecord),
+    attachments: sameRecord(prev.attachments, next.attachments, sameItems),
+    info: sameRecord(prev.info, next.info),
+  };
+}
 
 /**
  * Turns the folder listing into app state. Drive conflict copies such as
@@ -199,6 +227,9 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
       issues.push({ path: file.path, reason: why });
       continue;
     }
+    if (!same && kind !== "card" && kind !== "board" && kind !== "agent") {
+      lastRead.set(file.path, { content: file.content, value: kind === "settings" ? { ...DEFAULT_SETTINGS, ...raw } : raw });
+    }
     if (kind === "comment") {
       // A Drive conflict copy of a comment is the same comment.
       comments.set(raw.id, raw as CardComment);
@@ -233,7 +264,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     }
     if (kind === "settings") {
       if (file.path !== "settings.json" && !isConflictCopy(file.path)) continue;
-      const s = { ...DEFAULT_SETTINGS, ...raw } as AppSettings;
+      const s = lastRead.get(file.path)!.value as AppSettings;
       if (wins(file, raw.updatedAt)) settings = s;
     } else if (kind === "board") {
       // Only board.json and its conflict copies, in the folder of that very board.

@@ -25,7 +25,7 @@ import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
 import { readAsBase64 } from "./fileData";
 import { follow, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
-import { DEFAULT_SETTINGS, kindOf, parse, sortBoards, type CardConflict, type Data, type FileIssue } from "./loadFolder";
+import { DEFAULT_SETTINGS, forgetMissing, keepSame, kindOf, parse, sortBoards, type CardConflict, type Data, type FileIssue } from "./loadFolder";
 import { emptyInfo, infoPath, writeSection, type BoardInfo, type InfoSection } from "./boardInfo";
 
 export { DEFAULT_SETTINGS, parse };
@@ -76,7 +76,11 @@ export function isHeartbeat(path: string): boolean {
  */
 export function afterLoad(prev: Data, loaded: Loaded, queue: ReadonlyMap<string, PendingOp>): Data {
   const { files, pending, tooBig, notUtf8, unchanged } = loaded;
-  if (!unchanged) return parse(overlay(files, queue), pending, tooBig, notUtf8);
+  if (!unchanged) {
+    const all = overlay(files, queue);
+    forgetMissing(all);
+    return keepSame(prev, parse(all, pending, tooBig, notUtf8));
+  }
   const beats = parse(files.filter((f) => isHeartbeat(f.path)));
   return {
     ...prev,
@@ -227,6 +231,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
   // The revision of the data shown (see afterLoad): set only once that data is in place.
   const revision = useRef<string | undefined>(undefined);
+  /** How long the last load took: to receive the files, then to read and draw them, in ms. */
+  const took = useRef<[number, number] | undefined>(undefined);
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
   const readFolder = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
@@ -236,7 +242,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     }
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
     try {
-      const loaded = await backend.loadAll(revision.current);
+      const asked = performance.now();
+      const loaded = await backend.loadAll(revision.current, took.current);
+      const received = performance.now();
+      took.current = undefined;
       if (writes.busy) {
         writes.askReload();
         return false;
@@ -258,6 +267,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       dataRef.current = next;
       revision.current = loaded.revision;
       setData(next);
+      // Once drawn: the next load writes it in the log (TOD-247).
+      if (!loaded.unchanged) window.setTimeout(() => (took.current = [Math.round(received - asked), Math.round(performance.now() - received)]));
       try {
         onLoadedRef.current?.(prev, next, prevComplete);
       } catch {
