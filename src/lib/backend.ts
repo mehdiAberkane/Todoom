@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
-import { checkSnapshot, restorePlan, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
+import { checkSnapshot, restorePlan, snapshotOf, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
 import { createHttpBackend, downloadExport } from "./httpBackend";
@@ -93,7 +93,8 @@ export interface Backend {
   saveLocalSettings(content: string): Promise<void>;
   /** Snapshots of the data folder, kept on this computer (see snapshots.ts), newest first. */
   listSnapshots(): Promise<SnapshotInfo[]>;
-  saveSnapshot(name: string, content: string): Promise<void>;
+  /** Copies the data files into a snapshot, on the disk's side (TOD-253). False: some aren't downloaded yet, none made. */
+  takeSnapshot(name: string): Promise<boolean>;
   deleteSnapshot(name: string): Promise<void>;
   /** A dry run of a restore (TOD-259): rejects with the reason when the snapshot would be refused. */
   checkSnapshot(name: string): Promise<SnapshotCheck>;
@@ -152,7 +153,7 @@ const tauriBackend: Backend = {
   localSettings: () => invoke<string | null>("local_settings"),
   saveLocalSettings: (content) => invoke("save_local_settings", { content }),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
-  saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
+  takeSnapshot: (name) => invoke<boolean>("take_snapshot", { name }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
   checkSnapshot: (name) => invoke<SnapshotCheck>("check_snapshot", { name }),
   restoreSnapshot: (name) => invoke<Restored>("restore_snapshot", { name }),
@@ -423,7 +424,11 @@ const browserBackend: Backend = {
     Object.entries(readSnapshots())
       .map(([name, content]) => ({ name, size: content.length }))
       .sort((a, b) => b.name.localeCompare(a.name)),
-  saveSnapshot: async (name, content) => writeSnapshots({ ...readSnapshots(), [name]: content }),
+  takeSnapshot: async (name) => {
+    const files = Object.entries(readFs()).map(([path, content]) => ({ path, content }));
+    writeSnapshots({ ...readSnapshots(), [name]: JSON.stringify(snapshotOf(files, "navigateur")) });
+    return true;
+  },
   checkSnapshot: async (name) => {
     const raw = readSnapshots()[name];
     if (raw === undefined) throw new Error(`${name} introuvable`);

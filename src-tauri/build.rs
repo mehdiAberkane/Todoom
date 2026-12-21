@@ -17,7 +17,7 @@ const COMMANDS: &[&str] = &[
     "put_away_conflict",
     "reveal_attachment",
     "list_snapshots",
-    "save_snapshot",
+    "take_snapshot",
     "delete_snapshot",
     "check_snapshot",
     "restore_snapshot",

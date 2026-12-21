@@ -29,7 +29,7 @@
     "allow-put-away-conflict",
     "allow-reveal-attachment",
     "allow-list-snapshots",
-    "allow-save-snapshot",
+    "allow-take-snapshot",
     "allow-delete-snapshot",
     "allow-check-snapshot",
     "allow-restore-snapshot",
