@@ -14,7 +14,7 @@ import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard
 import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, movedTo } from "./transfer";
-import { deriveKey, nextNumber, refOf, reservedKeys } from "./shortid";
+import { deriveKey, nextNumber, numberLeft, refOf, reservedKeys } from "./shortid";
 import { trashName } from "./localTrash";
 import type { TrashTag } from "./backend";
 import { SETTLE_MS } from "./settling";
@@ -513,6 +513,14 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const d = dataRef.current;
       const target = d.boards.find((b) => b.id === moved.boardId);
       if (!target) throw new Error(`board ${moved.boardId} not found`);
+      // Its number is never given again on the board it leaves (TOD-228). Not a step to undo.
+      const left = d.boards.find((b) => b.id === from.id);
+      const number = left ? numberLeft(left, card, d.cards[from.id] ?? []) : null;
+      if (left && number !== null) {
+        const kept: Board = { ...left, archivedNumber: number, updatedAt: nextUpdatedAt(left.updatedAt) };
+        setData((s) => ({ ...s, boards: s.boards.map((b) => (b.id === kept.id ? kept : b)) }));
+        writeJson(boardPath(kept.id), kept, left);
+      }
       setData((s) => ({
         ...s,
         cards: {

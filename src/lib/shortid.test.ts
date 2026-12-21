@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { archivedNumber, cleanKey, currentRef, deriveKey, keyClashes, keyHolder, nextNumber, numbering, parseRef, refOf, refsIn, reservedKeys, settledKeys, withKey } from "./shortid";
+import { archivedNumber, cleanKey, currentRef, deriveKey, keyClashes, keyHolder, nextNumber, numberLeft, numbering, parseRef, refOf, refsIn, reservedKeys, settledKeys, withKey } from "./shortid";
 import { boardProblem, cardProblem } from "./validate";
 
 const card = (id: string, createdAt: string, number?: number) => ({ id, createdAt, number }) as Card;
@@ -150,5 +150,15 @@ describe("refs", () => {
     expect(cardProblem({ id: "x", number: "3" })).toEqual({ code: "bad_field", field: "number" });
     expect(boardProblem({ id: "b", key: "SOL" })).toBeNull();
     expect(boardProblem({ id: "b", key: 1 })).toEqual({ code: "bad_field", field: "key" });
+  });
+});
+
+describe("a card leaving for another board (TOD-228)", () => {
+  it("leaves its number taken when it was the highest", () => {
+    const cards = [{ id: "a", number: 40 }, { id: "b", number: 41 }];
+    expect(numberLeft({}, cards[1]!, cards)).toBe(41);
+    expect(numberLeft({}, cards[0]!, cards)).toBeNull();
+    expect(numberLeft({ archivedNumber: 41 }, cards[1]!, cards)).toBeNull();
+    expect(numberLeft({}, { id: "c" }, cards)).toBeNull();
   });
 });

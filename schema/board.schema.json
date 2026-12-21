@@ -145,7 +145,7 @@
     "archivedNumber": {
       "type": "integer",
       "minimum": 0,
-      "description": "The highest number of a card of this board taken to the archive (TOD-124): new cards are numbered above it, so a number is never given twice."
+      "description": "The highest number of a card of this board taken to the archive (TOD-124) or moved to another board (TOD-228): new cards are numbered above it, so a number is never given twice."
     },
     "onMerge": {
       "type": "object",
