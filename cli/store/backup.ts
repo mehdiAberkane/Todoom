@@ -7,7 +7,7 @@ import { isId, MAX_DATA_FILE_BYTES } from "../../src/lib/validate";
 import { diagnose, findingText, FOLLOWERS, type Finding, type Follower } from "../../src/lib/doctor";
 import { parse } from "../../src/lib/loadFolder";
 import { conflictDestination } from "../../src/lib/conflicts";
-import { attemptOf, backupAlert, healthOf, isSnapshotData, MAX_SNAPSHOT_BYTES, newestSnapshots, openSnapshot, parseName, snapshotName, snapshotOf, SnapshotRefused, toPrune, type SnapshotAttempt, type SnapshotKind } from "../../src/lib/snapshots";
+import { attemptOf, backupAlert, checkSnapshotData, checkSnapshotFile, healthOf, isSnapshotData, MAX_SNAPSHOT_BYTES, newestSnapshots, openSnapshot, parseName, snapshotName, snapshotOf, SnapshotRefused, toPrune, type SnapshotAttempt, type SnapshotKind } from "../../src/lib/snapshots";
 import { takeColumn } from "../../src/lib/links";
 import { refOf } from "../../src/lib/shortid";
 import { isCold } from "../../src/lib/coldStorage";
@@ -22,6 +22,16 @@ import { SettingsStore } from "./settings";
 const OLD_TMP_MS = 10 * 60_000;
 
 /** What gets a folder back on its feet: its check and repair, the snapshots and the local trash. */
+/** A snapshot's refusal (TOD-270), as the command's own. */
+function refusedAsTodoom<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SnapshotRefused) throw new TodoomError(e.message);
+    throw e;
+  }
+}
+
 export abstract class BackupStore extends SettingsStore {
   /** Snapshots are of the whole folder: not for a Store restricted to one board. */
   protected refuseScopedSnapshot() {
@@ -207,8 +217,12 @@ export abstract class BackupStore extends SettingsStore {
       }
     }
     const snapshot = snapshotOf(files, this.who.author.host);
-    const content = JSON.stringify(snapshot);
-    if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw new TodoomError(`Instantané refusé : plus de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    const content = refusedAsTodoom(() => {
+      checkSnapshotData(snapshot);
+      const text = JSON.stringify(snapshot);
+      checkSnapshotFile(Buffer.byteLength(text));
+      return text;
+    });
     let name = snapshotName(kind);
     // Two in the same second (a restore right after a snapshot): the second one takes the next second.
     for (let n = 1; existsSync(join(this.snapshotDir, `${name}.json`)); n++) name = snapshotName(kind, new Date(Date.now() + n * 1000));
