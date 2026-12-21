@@ -81,7 +81,8 @@ jobs:
         shell: bash
         run: |
           cargo audit --version >/dev/null 2>&1 || cargo install cargo-audit --locked --version 0.23.0
-          cargo audit
+          # Warnings fail too; the known ones, each with its reason, are in .cargo/audit.toml.
+          cargo audit --deny warnings
 
       # The MSI itself is read: a Tauri update could stop taking installer.wxs in.
       # Debug and unsigned: quicker, and it takes the same installer configuration

@@ -79,14 +79,7 @@
           },
           "role": {
             "type": "string",
-            "enum": [
-              "todo",
-              "doing",
-              "review",
-              "done",
-              "abandoned"
-            ],
-            "description": "What the column means: done (finished, counted as done), abandoned (given up: out of the work left, blocks nothing, not counted as done), review, doing, todo. Absent: read from its name (« Terminé » done, « Abandonné » / « Give Up » abandoned, « A verifier » review, « En cours » doing). A value the app doesn't know is ignored."
+            "description": "What the column means, one of todo, doing, review, done, abandoned: done (finished, counted as done), abandoned (given up: out of the work left, blocks nothing, not counted as done), review, doing, todo. Absent: read from its name (« Terminé » done, « Abandonné » / « Give Up » abandoned, « A verifier » review, « En cours » doing). A value the app doesn't know is ignored."
           }
         }
       },

@@ -29,7 +29,7 @@ import { addCategory, MAX_CATEGORIES, nameProblem, removeCategory, renameCategor
 import { workLeft } from "../src/lib/workLeft";
 import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
-import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
+import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, takeColumn, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
 import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, numberLeft, parseRef, refOf, reservedKeys, withKey } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
@@ -2574,8 +2574,8 @@ export class Store {
    */
   next(boardName: string, opts: { column?: string } = {}) {
     const board = this.board(boardName);
-    const column = opts.column ? this.column(board, opts.column) : board.columns.find((c) => normalize(c.name) === "a faire");
-    if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a pas de colonne « À faire » : donne la colonne (--column, ou column).`);
+    const column = opts.column ? this.column(board, opts.column) : takeColumn(board.columns);
+    if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a pas de colonne « À faire » (ni de rôle « à faire » choisi) : donne la colonne (--column, ou column).`);
     // A dependency counts wherever it is, even outside the board an agent is limited to: only its state is read.
     const everywhere = this.allBoards(true);
     const blocked = (card: Card) =>
@@ -3186,7 +3186,7 @@ export class Store {
     if (!card.claimedBy && !stuck) throw new TodoomError(`${refOf(board, card) ?? card.id} n'est ni prise ni dans « Agent » : rien à débloquer`);
     let next: Card = { ...card, claimedBy: null };
     if (stuck) {
-      const column = ["echec", "a faire"].map((n) => board.columns.find((c) => normalize(c.name) === n)).find(Boolean) ?? board.columns.find((c) => c.id !== agent!.id);
+      const column = board.columns.find((c) => normalize(c.name) === "echec") ?? takeColumn(board.columns.filter((c) => c.id !== agent!.id)) ?? board.columns.find((c) => c.id !== agent!.id);
       if (column) next = { ...next, columnId: column.id, order: this.position(board, column.id, "bottom", card.id) };
     }
     return this.view(this.save(board, next, card), board);
