@@ -1,5 +1,5 @@
 // The paths of the data folder Todoom itself may write or remove: allowed() of
-// src-tauri/src/data.rs, kept the same here for the command, `todoom serve` and the
+// src-tauri/src/paths.rs, kept the same here for the command, `todoom serve` and the
 // snapshots. A rule changed on one side is changed on the other.
 
 import { isId } from "./validate";
@@ -23,7 +23,7 @@ export function isAttachment(rel: string): boolean {
   return p.length === 5 && p[0] === "boards" && isId(p[1]) && p[2] === "attachments" && isId(p[3]) && isAttachmentName(p[4]);
 }
 
-/** The only paths the page may write or remove (allowed() of data.rs). */
+/** The only paths the page may write or remove (allowed() of paths.rs), checked on both sides against allowed.cases.json. */
 export function allowed(rel: string, access: Access): boolean {
   const p = rel.split("/");
   const write = access === "write";

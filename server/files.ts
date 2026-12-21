@@ -1,5 +1,5 @@
 // The data folder as the server reads and writes it, with the rules of the desktop
-// app (data.rs, attachments.rs, reading.rs, inbox.rs, snapshots.rs, archive.rs):
+// app (paths.rs, load.rs, data.rs, attachments.rs, reading.rs, inbox.rs, snapshots.rs, archive.rs):
 // only Todoom's own files, never through a link, never over a file that couldn't
 // be read, atomically. The page is not trusted any more than in the app.
 
@@ -182,11 +182,11 @@ interface Listed {
   size: number;
 }
 
-/** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of data.rs): past it, it is refused with a message. */
+/** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of load.rs): past it, it is refused with a message. */
 export const MAX_DATA_FILES = 100_000;
 const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
 
-/** A folder that can hold Todoom's files (is_data_dir of data.rs): the others are not entered, whatever they hold. */
+/** A folder that can hold Todoom's files (is_data_dir of paths.rs): the others are not entered, whatever they hold. */
 function isDataDir(rel: string): boolean {
   const p = rel.split("/");
   if (p.length === 1) return p[0] === ".presence" || p[0] === "boards";
@@ -198,7 +198,7 @@ function isDataDir(rel: string): boolean {
   return p.length === 5 && p[2] === "archive" && FOLLOWERS.includes(p[4]);
 }
 
-/** A .json file Todoom knows, conflict copies included (is_data_file of data.rs). */
+/** A .json file Todoom knows, conflict copies included (is_data_file of paths.rs). */
 const isDataFile = (rel: string) => {
   const p = rel.split("/");
   return kindOf(p) !== null || (p[0] === "boards" && ((p[2] === "conflicts" && p.length === 4) || (p[2] === "archive" && (p.length === 5 || p.length === 6))));
@@ -231,7 +231,7 @@ function list(root: string, dir = root, out: Listed[] = [], max = Infinity): Lis
   return out;
 }
 
-/** Rewritten every minute whatever happens: left out of the revision (is_heartbeat of data.rs). */
+/** Rewritten every minute whatever happens: left out of the revision (is_heartbeat of paths.rs). */
 export function isHeartbeat(rel: string): boolean {
   const p = rel.split("/");
   return (p.length === 2 && p[0] === ".presence") || (p.length === 4 && p[0] === "boards" && p[2] === "agents");

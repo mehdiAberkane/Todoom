@@ -111,7 +111,7 @@ pub(crate) struct Snapshot {
 
 /// The files a restore may write back, the presence files apart. Not the agent's state,
 /// the conflict copies, nor a file with a name Todoom doesn't write (TOD-216).
-fn restorable(rel: &str) -> bool {
+pub(crate) fn restorable(rel: &str) -> bool {
     allowed(rel, Access::Write) && !rel.starts_with(".presence/")
 }
 
