@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
 import { allowed, createLoader, readArchive, readConflicts, writeData } from "./files";
+import { setLang } from "../src/lib/i18n";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
 const temp = mkdtempSync(join(tmpdir(), "todoom-serve-"));
@@ -151,6 +152,17 @@ describe("todoom serve (TOD-144)", () => {
     await b.remove("boards/b1", { group: "2026-12-21_10-00-01_g2", label: "x" });
     await b.emptyLocalTrash();
     expect(await b.listLocalTrash()).toEqual([]);
+  });
+
+  it("says a refusal in the interface's language (TOD-256)", async () => {
+    const b = backendFor(port, "en");
+    setLang("en");
+    try {
+      await expect(b.remove("settings.json")).rejects.toThrow("Deletion refused: settings.json is neither a Todoom card nor a board.");
+      await expect(b.checkSnapshot("nope.json")).rejects.toThrow(/not found|Invalid/);
+    } finally {
+      setLang("fr");
+    }
   });
 
   it("refuses paths that are not Todoom's, and never overwrites an unreadable file", async () => {

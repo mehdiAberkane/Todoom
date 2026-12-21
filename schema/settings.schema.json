@@ -11,7 +11,12 @@
         "null"
       ],
       "pattern": "^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$",
-      "description": "Background image as a base64 image data URL, or null. Anything else makes Todoom ignore settings.json."
+      "description": "Background image as a base64 image data URL, or null. Anything else makes Todoom ignore settings.json. Older versions wrote the shared image here: null since, see backgroundFile."
+    },
+    "backgroundFile": {
+      "type": "string",
+      "pattern": "^background-[A-Za-z0-9_-]{1,128}\\.json$",
+      "description": "The file next to settings.json that holds the shared background image: { \"image\": \"data:image/…;base64,…\" }. Left out without one."
     },
     "backgroundDim": {
       "type": "number",

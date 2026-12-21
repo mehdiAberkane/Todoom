@@ -43,38 +43,58 @@ export function InlineEdit({
   className = "",
   placeholder,
   maxLength = LIMITS.name,
+  label,
 }: {
   value: string;
   onSave: (v: string) => void;
   className?: string;
   placeholder?: string;
   maxLength?: number;
+  /** What is edited, for a screen reader (« Nom du tableau »). */
+  label?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   // Where the cut text is while the mouse is on it: its full text shows there.
   const [cutAt, setCutAt] = useState<DOMRect | null>(null);
+  // Edited from the keyboard: the focus comes back to the name, not to the top of the page.
+  const refocus = useRef(false);
+  const edit = () => {
+    setCutAt(null);
+    setDraft(value);
+    setEditing(true);
+  };
 
   if (!editing) {
     return (
       <>
-        <span
+        <button
+          type="button"
+          ref={(el) => {
+            if (!el || !refocus.current) return;
+            refocus.current = false;
+            el.focus();
+          }}
           className={`inline-edit ${className}`}
+          aria-description={t("ui.renameKeys")}
+          onKeyDown={(e) => {
+            // Enter comes as a click. Neither starts the drag of the column it is in.
+            if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+            if (e.key !== "F2") return;
+            e.preventDefault();
+            edit();
+          }}
           onPointerDown={stop}
           onPointerEnter={(e) => {
             const el = e.currentTarget;
             if (el.scrollWidth > el.clientWidth) setCutAt(el.getBoundingClientRect());
           }}
           onPointerLeave={() => setCutAt(null)}
-          onClick={() => {
-            setCutAt(null);
-            setDraft(value);
-            setEditing(true);
-          }}
+          onClick={edit}
           title={cutAt ? undefined : t("ui.renameTitle")}
         >
           {value || placeholder}
-        </span>
+        </button>
         {cutAt && <FullText text={value} at={cutAt} className={className} onGone={() => setCutAt(null)} />}
       </>
     );
@@ -87,7 +107,7 @@ export function InlineEdit({
   };
 
   return (
-    <input
+    <input aria-label={label ?? t("ui.newName")}
       className={`inline-edit-input ${className}`}
       autoFocus
       maxLength={maxLength}
@@ -97,8 +117,10 @@ export function InlineEdit({
       onBlur={commit}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        refocus.current = true;
         if (e.key === "Enter") commit();
-        if (e.key === "Escape") setEditing(false);
+        else setEditing(false);
       }}
       onFocus={(e) => e.target.select()}
     />

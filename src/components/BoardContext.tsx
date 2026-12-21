@@ -90,7 +90,7 @@ export function BoardContext({
           <Markdown text={text} />
         </div>
       ) : (
-        <textarea className="context-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("context.placeholder")} autoFocus />
+        <textarea aria-label={t("context.placeholder")} className="context-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("context.placeholder")} autoFocus />
       )}
       <CharCount value={text} max={LIMITS.text} />
       <div className="branch-format">

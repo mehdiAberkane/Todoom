@@ -103,11 +103,11 @@ export function ActivityPage({ boards, cards, history, comments, onOpenCard }: P
           <p className="muted">{tn("activity.staleHint", STALE_CLAIM_HOURS)}</p>
           <ul>
             {stale.map(({ board: b, card, since }) => (
-              <li key={card.id} onClick={() => onOpenCard(b.id, card.id)}>
-                <span className="today-title">
+              <li key={card.id}>
+                <button className="today-title row-open" onClick={() => onOpenCard(b.id, card.id)}>
                   {refOf(b, card) && <span className="card-ref">{refOf(b, card)}</span>}
                   {card.title}
-                </span>
+                </button>
                 <span className="muted today-meta">{t("activity.staleBy", { who: claimLabel(card.claimedBy!), board: b.name, date: formatDateTime(since) })}</span>
               </li>
             ))}
@@ -125,12 +125,12 @@ export function ActivityPage({ boards, cards, history, comments, onOpenCard }: P
           </h2>
           <ul>
             {s.items.map((item, i) => (
-              <li key={i} onClick={() => onOpenCard(item.board.id, item.card.id)}>
-                <span className="today-title">
+              <li key={i}>
+                <button className="today-title row-open" onClick={() => onOpenCard(item.board.id, item.card.id)}>
                   <span className="activity-time">{time(item.at)}</span>
                   {refOf(item.board, item.card) && <span className="card-ref">{refOf(item.board, item.card)}</span>}
                   {item.card.title}
-                </span>
+                </button>
                 <span className="muted today-meta">
                   {whatHappened(item)} · {item.board.name}
                   {item.tool && item.tool !== "app" ? ` · ${t(`activity.tool.${item.tool}`)}` : ""}

@@ -15,7 +15,7 @@ export function CaptureForm({ target, onSubmit, onCancel }: { target: CaptureTar
   };
   return (
     <div className="capture-form" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-      <input
+      <input aria-label={t("capture.placeholder")}
         ref={field}
         className="capture-input"
         value={text}
@@ -26,7 +26,7 @@ export function CaptureForm({ target, onSubmit, onCancel }: { target: CaptureTar
       />
       <div className="capture-row">
         {target ? (
-          <select value={board ?? ""} onChange={(e) => setBoardId(e.target.value)} title={t("capture.boardTitle")}>
+          <select aria-label={t("capture.boardTitle")} value={board ?? ""} onChange={(e) => setBoardId(e.target.value)} title={t("capture.boardTitle")}>
             {target.boards.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}

@@ -1,5 +1,10 @@
 import release from "../../.github/workflows/release.yml?raw";
 import { afterAll, describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { InlineEdit } from "../components/ui";
+import { colorName } from "./colorNames";
+import { CARD_COLORS, LABEL_COLORS } from "./utils";
 import { formatSize } from "./attachments";
 import { trapTarget } from "./focusTrap";
 import { getLang, setLang, t } from "./i18n";
@@ -22,6 +27,28 @@ describe("the keyboard stays in a window", () => {
     expect(trapTarget(items, "window", true, false)).toBeNull();
     expect(trapTarget(items, "window", true, true)).toBe("save");
     expect(trapTarget([], null, false, false)).toBeNull();
+  });
+});
+
+describe("what a screen reader announces (TOD-255)", () => {
+  const before = getLang();
+  afterAll(() => setLang(before));
+
+  it("has a name for each colour offered, in the interface's language", () => {
+    for (const lang of ["fr", "en"] as const) {
+      setLang(lang);
+      const names = [...CARD_COLORS, ...LABEL_COLORS].map(colorName);
+      expect(names.filter((n) => n.startsWith("#"))).toEqual([]);
+      expect(new Set(names).size).toBe(LABEL_COLORS.length);
+    }
+    expect(colorName("#123456")).toBe("#123456");
+  });
+
+  it("renames from a button, named by its text", () => {
+    setLang("fr");
+    const html = renderToStaticMarkup(createElement(InlineEdit, { value: "Todoom", onSave: () => {}, label: "Nom du tableau" }));
+    expect(html).toMatch(/^<button type="button"[^>]*>Todoom<\/button>$/);
+    expect(html).toContain("F2");
   });
 });
 

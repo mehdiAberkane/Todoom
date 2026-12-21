@@ -192,7 +192,7 @@ export function SettingsPage({
         <h2>
           {t("settings.language")} {mark("language")}
         </h2>
-        <select
+        <select aria-label={t("settings.language")}
           className="settings-select"
           value={settings.language ?? "auto"}
           onChange={(e) => onSave({ ...settings, backgroundDim: dim, language: e.target.value === "auto" ? null : (e.target.value as "fr" | "en") })}
@@ -243,7 +243,7 @@ export function SettingsPage({
         </div>
         <div className="settings-row">
           <span className="muted">{t("settings.theme")}</span>
-          <select
+          <select aria-label={t("settings.theme")}
             className="settings-select"
             value={settings.theme ?? "dark"}
             disabled={oneMode}
@@ -271,7 +271,7 @@ export function SettingsPage({
         <h2>
           {t("settings.boardTemplate")} {mark("boardTemplate")}
         </h2>
-        <select
+        <select aria-label={t("settings.boardTemplate")}
           className="settings-select"
           value={template}
           onChange={(e) => onSave({ ...settings, backgroundDim: dim, boardTemplate: e.target.value })}
@@ -305,6 +305,7 @@ export function SettingsPage({
             {columnNames.map((name) => (
               <button
                 key={name}
+                aria-pressed={watched(name)}
                 className={`filter-chip ${watched(name) ? "on" : ""}`}
                 disabled={!notify.enabled}
                 onClick={() =>
@@ -404,7 +405,7 @@ export function SettingsPage({
         <div className="settings-row">
           <span className="muted">{t("capture.board")}</span>
           {mark("captureBoard")}
-          <select
+          <select aria-label={t("capture.board")}
             className="settings-select"
             value={captureBoardId ?? ""}
             onChange={(e) => onSave({ ...settings, backgroundDim: dim, captureBoard: e.target.value })}

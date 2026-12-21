@@ -1206,7 +1206,9 @@ export class Store {
    * background image is only said to be there or not: it is chosen in the app.
    */
   settings() {
-    const raw = this.rawSettings();
+    const { backgroundFile, ...file } = this.rawSettings();
+    // Its image is in a file of its own (TOD-254).
+    const raw: Record<string, unknown> = { ...file, background: file.background ?? backgroundFile ?? null };
     const { local, problem } = this.rawLocal();
     const merged = mergeSettings(raw as unknown as AppSettings, local) as unknown as Record<string, unknown>;
     const boards = this.boards();

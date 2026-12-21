@@ -87,6 +87,7 @@ describe("schemas follow the code (TOD-94)", () => {
   it("describes the settings with every field, nested ones included", () => {
     const settings: Required<AppSettings> = {
       background: null,
+      backgroundFile: "background-0a1b.json",
       backgroundDim: 0.45,
       language: "fr",
       myWorkColumns: ["En cours"],

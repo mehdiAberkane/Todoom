@@ -7,6 +7,7 @@ import { translate } from "../lib/dnd";
 import { emptyColumnLine } from "../lib/utils";
 import { refOf } from "../lib/shortid";
 import { COLUMN_SORTS, columnSort, type ColumnSort } from "../lib/sorting";
+import { CLOSED_PAGE, shownCards } from "../lib/shownCards";
 import { COLUMN_ROLES, columnRole, roleOfName } from "../lib/links";
 import { locale, t, tn } from "../lib/i18n";
 
@@ -35,15 +36,22 @@ interface Props {
   /** Cards in the column, filters aside: what the limit counts. */
   total: number;
   onUpdate: (patch: Partial<Column>) => void;
+  /** The card being dragged, if any: always drawn. */
+  dragged?: string;
 }
 
-export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate }: Props) {
+export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate, dragged }: Props) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
+  // A finished column only grows: its first cards are drawn, the others on demand (TOD-250).
+  const [limit, setLimit] = useState(CLOSED_PAGE);
+  const shown = useMemo(() => shownCards(column, cards, limit, dragged), [column, cards, limit, dragged]);
+  const left = Math.max(0, cards.length - shown.length);
   // A new list at each render would redraw every tile through dnd-kit's context.
-  const ids = useMemo(() => cards.map((c) => `card:${c.id}`), [cards]);
+  const ids = useMemo(() => shown.map((c) => `card:${c.id}`), [shown]);
 
   const over = column.limit !== undefined && total > column.limit;
   const hours = cards.reduce((sum, c) => sum + (c.estimate ?? 0), 0);
@@ -57,11 +65,19 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
         className={`column collapsed ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
         {...attributes}
         {...listeners}
-        onClick={() => onUpdate({ collapsed: false })}
         title={t("column.expand", { name: column.name })}
       >
         <span className="count">{total}</span>
-        <span className="collapsed-name">{column.name}</span>
+        <button
+          className="collapsed-name row-open"
+          onClick={() => onUpdate({ collapsed: false })}
+          // Enter opens the column; on the strip itself it starts a drag.
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}
+          aria-expanded={false}
+          aria-label={t("column.expand", { name: column.name })}
+        >
+          {column.name}
+        </button>
       </section>
     );
   }
@@ -73,7 +89,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
       className={`column ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
     >
       <header className="column-head" {...attributes} {...listeners}>
-        <InlineEdit value={column.name} onSave={onRename} className="column-title" />
+        <InlineEdit value={column.name} onSave={onRename} className="column-title" label={t("ui.columnName")} />
         <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
           {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
         </span>
@@ -100,7 +116,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
       </header>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <div className="card-list">
-          {cards.map((c) => (
+          {shown.map((c) => (
             <CardTile
               key={c.id}
               card={c}
@@ -118,6 +134,11 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
               onSelect={onSelect}
             />
           ))}
+          {left > 0 && (
+            <button className="show-more" onClick={() => setLimit((n) => n + CLOSED_PAGE)}>
+              {t("column.showMore", { n: Math.min(left, CLOSED_PAGE), left })}
+            </button>
+          )}
           {cards.length === 0 && <div className="empty-col">{emptyColumnLine(column.id)}</div>}
         </div>
       </SortableContext>
@@ -157,7 +178,7 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
 
   return (
     <div className="quick-add">
-      <textarea
+      <textarea aria-label={t("column.cardTitlePlaceholder")}
         autoFocus
         rows={2}
         placeholder={t("column.cardTitlePlaceholder")}

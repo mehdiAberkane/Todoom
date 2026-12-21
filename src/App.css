@@ -102,6 +102,8 @@
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg-pattern), var(--bg); overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
+/* Buttons that look like the text they are: before the classes giving that text its look. */
+.inline-edit, .row-open { border: 0; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
 button { cursor: pointer; }
 input, textarea, select {
   background: var(--panel);
@@ -433,6 +435,11 @@ textarea { resize: vertical; }
 :root[data-theme="light"] .card-priority { color: color-mix(in srgb, var(--prio) 62%, #000); border-color: color-mix(in srgb, var(--prio) 80%, #000); }
 
 .inline-edit { cursor: text; border-radius: 6px; padding: 1px 4px; margin: -1px -4px; }
+/* The button of a row that opens at a click anywhere on it: it covers the row, placed. */
+.row-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.row-open:focus-visible { outline: none; }
+.row-open:focus-visible::after { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+.today-section li, .oldest-list li, .metrics-table tr.clickable, .hbar-row.clickable, .column.collapsed { position: relative; }
 .inline-edit:hover { background: rgb(var(--ink) / 0.06); }
 .inline-edit-input { padding: 2px 6px; }
 /* A name cut by "…", whole, over the cut one (its padding and border put the text exactly there) */
@@ -611,6 +618,8 @@ textarea { resize: vertical; }
   color: var(--muted);
   text-align: left;
 }
+.show-more { flex-shrink: 0; background: transparent; border: 1px dashed var(--border); border-radius: 8px; padding: 8px; color: var(--muted); font-size: 12px; }
+.show-more:hover { color: var(--text); border-color: var(--muted); }
 .add-card:hover { background: var(--card); color: var(--text); }
 .quick-add { padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .quick-add textarea { resize: none; }
@@ -628,6 +637,8 @@ textarea { resize: vertical; }
   box-shadow: var(--card-shadow);
   user-select: none;
 }
+/* Out of sight, a card isn't laid out nor painted (TOD-250); its last size is kept, else this one. */
+.card-list > .card { flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 60px; }
 .card:hover { background: var(--card-hover); border-color: var(--border); }
 .card.ghost { opacity: 0.3; }
 .card.overlay { cursor: grabbing; box-shadow: 0 14px 34px rgb(var(--shadow-rgb) / 0.55); transform: rotate(3deg); border-color: var(--accent); }

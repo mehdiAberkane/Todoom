@@ -93,7 +93,7 @@ function body(req: IncomingMessage, limit: number): Promise<string> {
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > limit) {
-        fail(new files.Refused("Requête trop grosse"));
+        fail(new files.Refused("Requête trop grosse", "Request too large"));
         req.destroy();
       } else chunks.push(chunk);
     });
@@ -110,7 +110,7 @@ const DEFAULT_LIMIT = 12 * MB;
 type Method = { run: (args: unknown[]) => unknown; changes?: boolean };
 
 const str = (v: unknown): string => {
-  if (typeof v !== "string") throw new files.Refused("Argument invalide");
+  if (typeof v !== "string") throw new files.Refused("Argument invalide", "Invalid argument");
   return v;
 };
 const optional = (v: unknown) => (v === null || v === undefined ? undefined : str(v));
@@ -181,7 +181,7 @@ export function createTodoomServer(o: ServeOptions): Server {
   };
 
   function events(req: IncomingMessage, res: ServerResponse, id: string) {
-    if (clients.size >= MAX_CLIENTS) return send(res, 503, { error: "Trop de pages ouvertes" });
+    if (clients.size >= MAX_CLIENTS) return send(res, 503, { error: "Trop de pages ouvertes", errorEn: "Too many pages open" });
     res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.write(": open\n\n");
     if (!clients.size) {
@@ -204,12 +204,12 @@ export function createTodoomServer(o: ServeOptions): Server {
   async function call(req: IncomingMessage, res: ServerResponse, name: string) {
     // A custom header and a JSON type: another site can't send them without a preflight, which gets no leave.
     const client = req.headers["x-todoom"];
-    if (typeof client !== "string" || !req.headers["content-type"]?.startsWith("application/json")) return send(res, 403, { error: "Requête refusée" });
+    if (typeof client !== "string" || !req.headers["content-type"]?.startsWith("application/json")) return send(res, 403, { error: "Requête refusée", errorEn: "Request refused" });
     const method = Object.hasOwn(api, name) ? api[name] : undefined;
-    if (!method) return send(res, 404, { error: "Méthode inconnue" });
+    if (!method) return send(res, 404, { error: "Méthode inconnue", errorEn: "Unknown method" });
     try {
       const args: unknown = JSON.parse(await body(req, LIMITS[name] ?? DEFAULT_LIMIT));
-      if (!Array.isArray(args)) throw new files.Refused("Argument invalide");
+      if (!Array.isArray(args)) throw new files.Refused("Argument invalide", "Invalid argument");
       const result = await method.run(args);
       if (method.changes) {
         // The page that wrote knows already; the others are told now, not at the next look.
@@ -220,20 +220,20 @@ export function createTodoomServer(o: ServeOptions): Server {
     } catch (e) {
       // Only Todoom's own refusals go to the page; anything else stays in the server's log.
       if (!(e instanceof files.Refused)) console.error(`${name} :`, e);
-      if (!res.headersSent) send(res, 400, { error: e instanceof files.Refused ? e.reason : "Erreur du serveur Todoom (voir son journal)" });
+      if (!res.headersSent) send(res, 400, e instanceof files.Refused ? { error: e.message, errorEn: e.en } : { error: "Erreur du serveur Todoom (voir son journal)", errorEn: "Todoom server error (see its log)" });
     }
   }
 
   function asset(res: ServerResponse, path: string) {
     // Plain names only: no « .. », nothing hidden.
     const parts = path.split("/").filter(Boolean);
-    if (parts.some((p) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(p))) return send(res, 404, { error: "Introuvable" });
+    if (parts.some((p) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(p))) return send(res, 404, { error: "Introuvable", errorEn: "Not found" });
     const file = parts.length ? join(o.staticDir, ...parts) : index;
     let content: Buffer | string;
     try {
       content = readFileSync(file); // a folder or a missing file throws
     } catch {
-      return send(res, 404, { error: "Introuvable" });
+      return send(res, 404, { error: "Introuvable", errorEn: "Not found" });
     }
     // How the page knows it is served by this server (backend.ts).
     if (file === index) content = content.toString("utf8").replace("<head>", '<head>\n    <meta name="todoom-server" content="1" />');
@@ -260,18 +260,18 @@ export function createTodoomServer(o: ServeOptions): Server {
 
   function handle(req: IncomingMessage, res: ServerResponse) {
     const host = req.headers.host ?? "";
-    if (!hosts.has(hostOf(host))) return send(res, 421, { error: "Nom d'hôte refusé (voir TODOOM_HOSTS)" });
+    if (!hosts.has(hostOf(host))) return send(res, 421, { error: "Nom d'hôte refusé (voir TODOOM_HOSTS)", errorEn: "Host name refused (see TODOOM_HOSTS)" });
     const origin = req.headers.origin;
-    if (origin !== undefined && origin.replace(/^https?:\/\//, "").toLowerCase() !== host.toLowerCase()) return send(res, 403, { error: "Origine refusée" });
+    if (origin !== undefined && origin.replace(/^https?:\/\//, "").toLowerCase() !== host.toLowerCase()) return send(res, 403, { error: "Origine refusée", errorEn: "Origin refused" });
     const url = new URL(req.url ?? "/", "http://todoom");
     // For a container's health check: says nothing about the data.
     if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
     if (o.token && !authorized(req, o.token)) {
-      if (req.headers.authorization && refusals >= MAX_REFUSALS) return send(res, 429, { error: "Trop d'essais de mot de passe" });
+      if (req.headers.authorization && refusals >= MAX_REFUSALS) return send(res, 429, { error: "Trop d'essais de mot de passe", errorEn: "Too many password attempts" });
       return refuse(req, res);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/")) return void call(req, res, url.pathname.slice(5));
-    if (req.method !== "GET") return send(res, 405, { error: "Méthode refusée" });
+    if (req.method !== "GET") return send(res, 405, { error: "Méthode refusée", errorEn: "Method refused" });
     if (url.pathname === "/api/events") return events(req, res, url.searchParams.get("client") ?? "");
     asset(res, url.pathname);
   }
@@ -282,7 +282,7 @@ export function createTodoomServer(o: ServeOptions): Server {
     } catch {
       // A malformed address, a file gone or locked: this request fails, the server stays.
       if (res.headersSent) res.destroy();
-      else send(res, 400, { error: "Requête impossible" });
+      else send(res, 400, { error: "Requête impossible", errorEn: "Bad request" });
     }
   });
   server.on("stopping", () => {
