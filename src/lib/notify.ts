@@ -1,4 +1,4 @@
-// What deserves a system notification: a card that another computer, the CLI
+// What deserves a notification: a card that another computer, the CLI
 // or an agent put in a watched column (« A verifier », « Echec »…), and the
 // cards due today. Only the changes read from the data folder are compared, so
 // a card moved in this window never notifies its own mover.
@@ -80,9 +80,15 @@ export function ringing(data: Snapshot, now: Date): { card: Card; board: Board; 
   });
 }
 
-/** One notification per reminder that rang. */
+/**
+ * One notification per reminder that rang, a single one past a few (the app was closed).
+ * It stays until it is closed: missed, a reminder is of no use, and the popup leaves no
+ * trace in the system's notification centre (TOD-212).
+ */
 export const reminderNotices = (rung: { card: Card; board: Board }[]): Notice[] =>
-  rung.map(({ card, board }) => ({ title: t("notify.remind"), body: `${label(card, board)}\n${board.name}` }));
+  rung.length > MAX_SINGLE
+    ? [{ tone: "remind", title: tn("notify.remindMany", rung.length), body: rung.map((r) => label(r.card, r.board)).join("\n"), stays: true }]
+    : rung.map(({ card, board }) => ({ tone: "remind", title: t("notify.remind"), body: `${label(card, board)}\n${board.name}`, stays: true, card: idsOf(card, board) }));
 
 /** Due cards already notified today on this computer; a new day starts over. */
 export interface DueMemory {
@@ -97,9 +103,18 @@ export function freshDue<T extends { card: Card }>(due: T[], today: string, memo
 }
 
 export interface Notice {
+  /** What it is about: its color in the popup. */
+  tone: "arrived" | "due" | "remind" | "info";
   title: string;
+  /** Its first line stands out. */
   body: string;
+  /** Shown until closed, not a few seconds. */
+  stays?: boolean;
+  /** The card a click opens. */
+  card?: { boardId: string; cardId: string };
 }
+
+const idsOf = (card: Card, board: Board) => ({ boardId: board.id, cardId: card.id });
 
 const label = (card: Card, board: Board) => {
   const ref = refOf(board, card);
@@ -112,12 +127,12 @@ const MAX_SINGLE = 3;
 export function noticesFor(arrived: Arrival[], due: { card: Card; board: Board }[]): Notice[] {
   const out: Notice[] = [];
   if (arrived.length > MAX_SINGLE) {
-    out.push({ title: tn("notify.arrivedMany", arrived.length), body: arrived.map((a) => `${label(a.card, a.board)} → ${a.column}`).join("\n") });
+    out.push({ tone: "arrived", title: tn("notify.arrivedMany", arrived.length), body: arrived.map((a) => `${label(a.card, a.board)} → ${a.column}`).join("\n") });
   } else {
-    for (const a of arrived) out.push({ title: t("notify.arrived", { column: a.column }), body: `${label(a.card, a.board)}\n${a.board.name}` });
+    for (const a of arrived) out.push({ tone: "arrived", title: t("notify.arrived", { column: a.column }), body: `${label(a.card, a.board)}\n${a.board.name}`, card: idsOf(a.card, a.board) });
   }
-  if (due.length === 1) out.push({ title: t("notify.dueOne"), body: `${label(due[0].card, due[0].board)}\n${due[0].board.name}` });
-  else if (due.length > 1) out.push({ title: tn("notify.dueMany", due.length), body: due.map((d) => label(d.card, d.board)).join("\n") });
+  if (due.length === 1) out.push({ tone: "due", title: t("notify.dueOne"), body: `${label(due[0].card, due[0].board)}\n${due[0].board.name}`, card: idsOf(due[0].card, due[0].board) });
+  else if (due.length > 1) out.push({ tone: "due", title: tn("notify.dueMany", due.length), body: due.map((d) => label(d.card, d.board)).join("\n") });
   return out;
 }
 
