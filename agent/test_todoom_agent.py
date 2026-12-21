@@ -15,6 +15,8 @@ import todoom_agent as agent
 agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
 # Never the agent's own file (TOD-235): each test that runs tickets gets its own below.
 agent.SETUP_SEEN_PATH = Path(tempfile.mkdtemp()) / "git-setup-seen.json"
+# Never the claude of this computer: CI has none, and no test runs it.
+agent.claude_path = lambda: "claude"
 
 
 class ClaudeEnvTest(unittest.TestCase):
