@@ -313,4 +313,6 @@ export interface Loaded {
   revision?: string;
   /** Nothing but heartbeats changed since the revision asked from: `files` holds the heartbeats only. */
   unchanged?: boolean;
+  /** What the app's backend measured of the load (TOD-262; absent from the browser's). */
+  stats?: { listed: number; listingMs: number; totalMs: number; read: number; cached: number };
 }

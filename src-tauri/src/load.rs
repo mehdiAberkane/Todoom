@@ -77,6 +77,20 @@ pub(crate) struct Loaded {
     /// Nothing but heartbeats changed since the revision the page asked from: `files`
     /// then holds the heartbeats only, the page keeps the rest as it was.
     unchanged: bool,
+    /// How the load went, for « Santé du dossier » (TOD-262).
+    stats: LoadStats,
+}
+
+/// The figures of a load (TOD-262): files listed, how long listing and the whole load
+/// took, how many files were read from the disk and how many came from the cache.
+#[derive(Serialize, Default, Debug, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LoadStats {
+    pub listed: usize,
+    pub listing_ms: u64,
+    pub total_ms: u64,
+    pub read: usize,
+    pub cached: usize,
 }
 
 impl Loaded {
@@ -494,6 +508,13 @@ pub(crate) fn load_files_since(
             }
         }
     }
+    let stats = LoadStats {
+        listed: listed.len(),
+        listing_ms: listing as u64,
+        total_ms: ms as u64,
+        read: read_now,
+        cached: listed.len() - todo.len(),
+    };
     Ok(Loaded {
         files,
         too_big,
@@ -501,6 +522,7 @@ pub(crate) fn load_files_since(
         not_utf8,
         revision,
         unchanged,
+        stats,
     })
 }
 
@@ -677,8 +699,16 @@ mod tests {
         fs::write(root.join("boards/b1/cards/c1.json"), r#"{"id":"c1"}"#).unwrap();
         fs::write(root.join(".presence/PC.json"), r#"{"at":1}"#).unwrap();
         let cache: FileCache = Default::default();
-        let first = load_rev(&root, &cache).revision;
-        assert_eq!(load_rev(&root, &cache).revision, first, "nothing changed");
+        let loaded = load_rev(&root, &cache);
+        // The figures of the load (TOD-262): all read the first time, from the cache after.
+        assert_eq!(
+            (loaded.stats.listed, loaded.stats.read, loaded.stats.cached),
+            (3, 3, 0)
+        );
+        let first = loaded.revision;
+        let again = load_rev(&root, &cache);
+        assert_eq!((again.stats.read, again.stats.cached), (0, 3));
+        assert_eq!(again.revision, first, "nothing changed");
 
         // Heartbeats: rewritten every minute, not a change of the data.
         fs::write(root.join(".presence/PC.json"), r#"{"at":22}"#).unwrap();

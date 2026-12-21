@@ -1505,3 +1505,4 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 /* A card that groups others (TOD-266): how far they are, above its links. */
 .parts-progress { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 13px; }
 .parts-progress .progress { flex: 1; margin: 0; }
+.bound-ok { color: var(--muted); }
