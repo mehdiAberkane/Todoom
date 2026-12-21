@@ -4,6 +4,7 @@ import type { Board, Card, Column } from "../types";
 import { isClosedColumn, isDoneColumn, isReviewColumn, isReviewName, reviewUnblocks } from "./links";
 import { prioritiesOf } from "./priority";
 import { parseRef } from "./shortid";
+import { isId } from "./validate";
 import { addDays, localGet, localSet, toISODate } from "./utils";
 
 export type SortKey = "priority" | "due" | "created" | "updated";
@@ -215,6 +216,8 @@ export interface BoardFilter {
   labels: string[];
   priorities: string[];
   due: DueFilter;
+  /** Only a parent card and those grouped under it (TOD-266). */
+  parent?: string;
 }
 
 export const NO_FILTER: BoardFilter = { query: "", labels: [], priorities: [], due: "" };
@@ -230,6 +233,7 @@ export function loadFilter(boardId: string): BoardFilter {
       labels: strings(saved.labels),
       priorities: strings(saved.priorities),
       due: DUE_FILTERS.includes(saved.due) ? saved.due : "",
+      ...(typeof saved.parent === "string" && isId(saved.parent) ? { parent: saved.parent } : {}),
     };
   } catch {
     return NO_FILTER;

@@ -80,7 +80,8 @@ export interface ChecklistItem {
 }
 
 /** How a card relates to another, seen from the card that holds the link. */
-export type LinkType = "dependsOn" | "blocks" | "duplicateOf" | "duplicatedBy" | "relatesTo";
+/** partOf / hasPart (TOD-266): a card that groups others under one goal (an epic), with their progress. */
+export type LinkType = "dependsOn" | "blocks" | "duplicateOf" | "duplicatedBy" | "relatesTo" | "partOf" | "hasPart";
 
 export interface CardLink {
   type: LinkType;
