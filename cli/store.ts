@@ -3,7 +3,7 @@
 // same files, same checks, atomic writes, updatedAt that always moves forward.
 // The app watches the folder and picks the changes up by itself.
 
-import { closeSync, existsSync, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, openSync, readdir, readdirSync, readFile, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from "node:fs";
+import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from "node:fs";
 import { isRestorable } from "../src/lib/dataPaths";
 export { isRestorable };
 import { page } from "./page";
@@ -230,9 +230,17 @@ function warmFiles(files: Listing) {
         if (hit?.stat === sign) file.text = hit.text;
         if (file.old || file.text !== undefined) return done();
         reading.onDisk?.(path);
-        readFile(path, "utf8", (failed, text) => {
-          if (!failed) keep(path, sign, (file.text = text));
-          done();
+        // Opened once, and kept only if it is the very file checked above, not one put in its place since.
+        open(path, "r", (missing, fd) => {
+          if (missing) return done();
+          const end = () => close(fd, () => done());
+          fstat(fd, (lost, opened) => {
+            if (lost || signature(opened) !== sign) return end();
+            readFile(fd, "utf8", (failed, text) => {
+              if (!failed) keep(path, sign, (file.text = text));
+              end();
+            });
+          });
         });
       }),
     );
