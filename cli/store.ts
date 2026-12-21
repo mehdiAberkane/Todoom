@@ -35,7 +35,7 @@ import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, numberLeft,
 import { purgeDate } from "../src/lib/trash";
 import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
-import { branchName, DEFAULT_BRANCH_FORMAT, MR_STATES, webUrl } from "../src/lib/dev";
+import { branchName, DEFAULT_BRANCH_FORMAT, MR_STATES, safeBranch, webUrl } from "../src/lib/dev";
 import { claimLabel, mayClaim, newClaim, sameClaimant } from "../src/lib/claim";
 import type { Claim } from "../src/types";
 import type { MergeRequest, MergeRequestState } from "../src/types";
@@ -2307,7 +2307,7 @@ export class Store {
       ...(changes.start !== undefined ? { start: changes.start } : {}),
       ...(changes.estimate !== undefined ? { estimate: changes.estimate } : {}),
       ...(changes.remindAt !== undefined ? { remindAt: changes.remindAt } : {}),
-      branch: changes.branch !== undefined ? changes.branch?.trim() || null : card.branch,
+      branch: changes.branch !== undefined ? branchOf(changes.branch) : card.branch,
       mergeRequest: mergeRequestAfter(card.mergeRequest, changes),
       ...(changes.repeat !== undefined ? { repeat: repeatOf(changes.repeat) } : {}),
       ...(changes.color !== undefined ? { color: cardColorOf(changes.color) } : {}),
@@ -3658,8 +3658,17 @@ function dataFiles(root: string, dir = root, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Where Todoom writes its data, hence leaves temporary files: never an attachment, the phone's
+ * summaries or its inbox, whose own files may well be named « ….tmp » (TOD-234).
+ */
+const TMP_FOLDERS = /^(|\.presence|conflicts|boards|boards\/[^/]+(\/(cards|agents|conflicts|(comments|history|archive)(\/[^/]+)?|archive\/[^/]+\/(comments|history)))?)$/;
+/** The temporary names Todoom gives: « x.json.tmp » (app), « x.json.12.ab34.tmp » (command), « x.tmp » (Python agent, for an id). */
+const TMP_NAME = /^([^/]+\.json(\.\d+(\.[0-9a-f]+)?)?|[A-Za-z0-9_-]{1,128})\.tmp$/;
+
 /** The temporary files of writes that never finished, relative to the data folder. */
 function oldTemporaries(root: string, dir = root, out: string[] = []): string[] {
+  if (!TMP_FOLDERS.test(relative(root, dir).split(sep).join("/"))) return out;
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -3670,7 +3679,7 @@ function oldTemporaries(root: string, dir = root, out: string[] = []): string[] 
     if (e.isSymbolicLink()) continue;
     const path = join(dir, e.name);
     if (e.isDirectory()) oldTemporaries(root, path, out);
-    else if (e.isFile() && e.name.endsWith(".tmp")) {
+    else if (e.isFile() && TMP_NAME.test(e.name)) {
       try {
         if (Date.now() - statSync(path).mtimeMs > OLD_TMP_MS) out.push(relative(root, path).split(sep).join("/"));
       } catch {
@@ -3867,6 +3876,14 @@ function joinParagraphs(text: string, extra: string): string {
 /** Oldest first, as numbering() in the app orders cards that share a number. */
 const byAge = (a: Card, b: Card) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
+/** A branch name to record: null when it is empty, refused when it couldn't go on a command line as it is (TOD-233). */
+function branchOf(name: string | null): string | null {
+  if (!name?.trim()) return null;
+  const safe = safeBranch(name);
+  if (!safe) throw new TodoomError("Nom de branche refusé : lettres, chiffres, « _ », « . », « / » et « - » seulement, sans tiret au début ni « .. », 255 caractères au plus.");
+  return safe;
+}
+
 /** Same defaults as the app for fields a script may have left out. */
 function withDefaults(raw: Card, board: Board): Card {
   return {
@@ -3882,7 +3899,7 @@ function withDefaults(raw: Card, board: Board): Card {
     due: validDue(raw.due),
     checklist: raw.checklist ?? [],
     links: raw.links ?? [],
-    branch: raw.branch ?? null,
+    branch: safeBranch(raw.branch),
     mergeRequest: raw.mergeRequest ?? null,
     claimedBy: raw.claimedBy ?? null,
     archivedAt: raw.archivedAt ?? null,
