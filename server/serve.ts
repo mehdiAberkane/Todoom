@@ -31,9 +31,15 @@ export interface ServeOptions {
   name?: string;
   /** How often the folder is looked at, for changes made elsewhere. */
   pollMs?: number;
+  /** How long a wrong password waits for its answer (TOD-242). */
+  refusalMs?: number;
 }
 
 export const MIN_TOKEN = 16;
+/** Open pages told of the changes, at most: each keeps a connection open (TOD-242). */
+export const MAX_CLIENTS = 50;
+/** Wrong passwords waiting for their answer, at most: past it they are refused at once, untried. */
+export const MAX_REFUSALS = 20;
 const LOOPBACK = ["127.0.0.1", "::1", "localhost"];
 export const isLoopback = (host: string) => LOOPBACK.includes(host);
 
@@ -175,6 +181,7 @@ export function createTodoomServer(o: ServeOptions): Server {
   };
 
   function events(req: IncomingMessage, res: ServerResponse, id: string) {
+    if (clients.size >= MAX_CLIENTS) return send(res, 503, { error: "Trop de pages ouvertes" });
     res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.write(": open\n\n");
     if (!clients.size) {
@@ -234,6 +241,23 @@ export function createTodoomServer(o: ServeOptions): Server {
     res.end(content);
   }
 
+  // A password is tried once a second at most by each of a few connections, whoever asks (TOD-242).
+  let refusals = 0;
+  function refuse(req: IncomingMessage, res: ServerResponse) {
+    const answer = () => {
+      res.writeHead(401, { ...HEADERS, "WWW-Authenticate": 'Basic realm="Todoom", charset="UTF-8"' });
+      res.end();
+    };
+    // The browser's first request carries no password: it is asked for one at once.
+    if (!req.headers.authorization) return answer();
+    refusals++;
+    const timer = setTimeout(answer, o.refusalMs ?? 1000);
+    res.once("close", () => {
+      clearTimeout(timer);
+      refusals--;
+    });
+  }
+
   function handle(req: IncomingMessage, res: ServerResponse) {
     const host = req.headers.host ?? "";
     if (!hosts.has(hostOf(host))) return send(res, 421, { error: "Nom d'hôte refusé (voir TODOOM_HOSTS)" });
@@ -243,8 +267,8 @@ export function createTodoomServer(o: ServeOptions): Server {
     // For a container's health check: says nothing about the data.
     if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
     if (o.token && !authorized(req, o.token)) {
-      res.writeHead(401, { ...HEADERS, "WWW-Authenticate": 'Basic realm="Todoom", charset="UTF-8"' });
-      return res.end();
+      if (req.headers.authorization && refusals >= MAX_REFUSALS) return send(res, 429, { error: "Trop d'essais de mot de passe" });
+      return refuse(req, res);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/")) return void call(req, res, url.pathname.slice(5));
     if (req.method !== "GET") return send(res, 405, { error: "Méthode refusée" });
@@ -261,6 +285,25 @@ export function createTodoomServer(o: ServeOptions): Server {
       else send(res, 400, { error: "Requête impossible" });
     }
   });
+  server.on("stopping", () => {
+    for (const res of clients.keys()) res.end();
+  });
   server.on("close", () => clearInterval(poll));
   return server;
+}
+
+/**
+ * Stops the server: no new request, the pages' event streams closed, and the requests
+ * being answered left a second to finish. Each write is done in one go, so none is cut.
+ */
+export function stopServer(server: Server, graceMs = 1000): Promise<void> {
+  return new Promise((done) => {
+    server.close(() => {
+      clearTimeout(timer);
+      done();
+    });
+    server.emit("stopping");
+    server.closeIdleConnections();
+    const timer = setTimeout(() => server.closeAllConnections(), graceMs);
+  });
 }

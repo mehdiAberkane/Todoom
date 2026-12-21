@@ -9,7 +9,10 @@ import { ReviewsDemo } from "./components/ReviewsDemo";
 import type { PopupNotice } from "./lib/popup";
 import { isTauri } from "./lib/backend";
 import { followStoredAppearance } from "./lib/theme";
+import { refuseStrayDrops } from "./lib/strayDrops";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+
+refuseStrayDrops(window);
 
 // The same page serves the main window, the small quick capture one and the popup.
 const label = isTauri ? getCurrentWindow().label : "";

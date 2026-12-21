@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Attachment } from "../types";
 import { backend, isTauri } from "../lib/backend";
 import { textCache } from "../lib/lru";
+import { MAX_IMAGE_SIDE, mayShowImage } from "../lib/imageSize";
 import { attachmentFilePath, formatSize, isImage } from "../lib/attachments";
 import { formatDateTime } from "../lib/utils";
 import { t } from "../lib/i18n";
@@ -13,6 +14,9 @@ export interface AttachmentProps {
   onAdd: (file: File) => Promise<void>;
   onRemove: (attachment: Attachment) => void;
 }
+
+// A picture that isn't shown: its declared size is too large, or unknown (TOD-245).
+const HUGE = "huge";
 
 // Images already read, by path: reopening a card doesn't read them again.
 // Bounded: pictures are large, and the app stays open for days.
@@ -27,7 +31,8 @@ function useImage(a: Attachment, boardId: string): string | null {
     backend
       .readAttachment(path)
       .then((b64) => {
-        const url = `data:${a.type};base64,${b64}`;
+        const data = `data:${a.type};base64,${b64}`;
+        const url = mayShowImage(data) ? data : HUGE;
         loaded.set(path, url);
         if (alive) setSrc(url);
       })
@@ -100,8 +105,8 @@ function AttachmentItem({ a, boardId, onZoom, onRemove }: { a: Attachment; board
   return (
     <li className="attachment" title={`${a.name} · ${formatSize(a.size)} · ${formatDateTime(a.createdAt)} · ${a.author.host}`}>
       {isImage(a) ? (
-        <button className="attach-thumb" onClick={onZoom}>
-          {src ? <img src={src} alt={a.name} /> : <span className="muted">…</span>}
+        <button className="attach-thumb" onClick={onZoom} title={src === HUGE ? t("error.hugeImage", { max: MAX_IMAGE_SIDE }) : undefined}>
+          {src === HUGE ? "🖼" : src ? <img src={src} alt={a.name} /> : <span className="muted">…</span>}
         </button>
       ) : (
         <span className="attach-icon">📄</span>
@@ -130,7 +135,7 @@ function Lightbox({ a, boardId, onClose }: { a: Attachment; boardId: string; onC
           ✕
         </button>
       </div>
-      {src && <img src={src} alt={a.name} />}
+      {src === HUGE ? <p className="muted">{t("error.hugeImage", { max: MAX_IMAGE_SIDE })}</p> : src && <img src={src} alt={a.name} />}
     </Modal>
   );
 }
