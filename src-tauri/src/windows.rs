@@ -122,6 +122,33 @@ pub(crate) fn open_capture(app: &AppHandle) {
     }
 }
 
+// ---- Where a window may go ---------------------------------------------------
+// Every window shows Todoom's own page, and only that: a file dropped on one, or a
+// link that got through, would replace it until the next start (TOD-245). Web
+// addresses open in the browser (open_web_address).
+
+pub(crate) fn may_show(url: &tauri::Url, dev: bool) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost")) => true,
+        // The empty page a window may hold before its first one.
+        ("about", _) => url.path() == "blank",
+        ("http", Some("localhost")) => dev && url.port() == Some(1420),
+        _ => false,
+    }
+}
+
+pub(crate) fn navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation")
+        .on_navigation(|_, url| {
+            let ok = may_show(url, tauri::is_dev());
+            if !ok {
+                log::warn!("navigation refusée ({})", url.scheme());
+            }
+            ok
+        })
+        .build()
+}
+
 // ---- Taskbar (Windows) -------------------------------------------------------
 // The taskbar draws a window's button with its big icon (ICON_BIG). Tauri (tao)
 // only sets the small one, so Windows sometimes draws a blank page instead of
@@ -478,6 +505,31 @@ pub(crate) fn pr_popup_layout(window: tauri::WebviewWindow, height: f64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_only_shows_todoom() {
+        let shows = |url: &str, dev| may_show(&tauri::Url::parse(url).unwrap(), dev);
+        for page in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/",
+            "https://tauri.localhost/",
+            "about:blank",
+        ] {
+            assert!(shows(page, false), "{page}");
+        }
+        for other in [
+            "file:///C:/Users/me/page.html",
+            "https://example.com/",
+            "http://tauri.localhost.example.com/",
+            "data:text/html,x",
+            "javascript:alert(1)",
+            "http://localhost:1420/",
+        ] {
+            assert!(!shows(other, false), "{other}");
+        }
+        assert!(shows("http://localhost:1420/", true));
+        assert!(!shows("http://localhost:8080/", true));
+    }
 
     #[test]
     fn a_pin_of_the_app_takes_the_exe_icon_when_its_own_is_elsewhere() {
