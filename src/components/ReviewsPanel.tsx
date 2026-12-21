@@ -5,7 +5,7 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
-import { cardOfReview, openSections, parseRepo, reviewLineState, parseReviews, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
+import { cardOfReview, openSections, parseRepo, reviewLineState, parseReviews, repoKey, repoUrl, reviewError, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
 
 const REFRESH_MS = 60_000;
@@ -31,7 +31,15 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
   const [error, setError] = useState<ReviewError | null>(null);
   const [loading, setLoading] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
-  const key = repo ? `${repo.forge}:${repo.host}/${repo.path}` : "";
+  const key = repo ? repoKey(repo) : "";
+  // The host's question and the repository's are one here: both are about this repository.
+  const allowHere = async (host: string | null) => {
+    if (host) await backend.setForgeHost(host, true);
+    await backend.setForgeRepos([key], true);
+    await refresh();
+  };
+  const refuse = (error: ReviewError) =>
+    ("host" in error ? backend.setForgeHost(error.host, false) : backend.setForgeRepos([key], false)).then(refresh).catch(() => {});
 
   const refresh = useCallback(async () => {
     const r = parseRepo(key ? board.repo : undefined);
@@ -96,25 +104,19 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
             {repo.host}/{repo.path}
           </button>
           {error && (error.code === "unapproved" || error.code === "refused") ? (
-            <div className="reviews-host">
-              <p>
-                <strong>{t(error.code === "unapproved" ? "reviews.host.ask" : "reviews.host.refused", { host: error.host })}</strong>
-              </p>
-              <p className="hint">{t("reviews.host.why", { host: error.host })}</p>
-              <div className="reviews-host-actions">
-                <button
-                  className="btn-primary small"
-                  onClick={() => backend.setForgeHost(error.host, true).then(refresh).catch(() => {})}
-                >
-                  {t("reviews.host.allow")}
-                </button>
-                {error.code === "unapproved" && (
-                  <button className="btn-ghost small" onClick={() => backend.setForgeHost(error.host, false).then(refresh).catch(() => {})}>
-                    {t("reviews.host.refuse")}
-                  </button>
-                )}
-              </div>
-            </div>
+            <Consent
+              title={t(error.code === "unapproved" ? "reviews.host.ask" : "reviews.host.refused", { host: error.host })}
+              why={t("reviews.host.why", { host: error.host })}
+              onAllow={() => allowHere(error.host).catch(() => {})}
+              onRefuse={error.code === "unapproved" ? () => refuse(error) : undefined}
+            />
+          ) : error && (error.code === "unapprovedrepo" || error.code === "refusedrepo") ? (
+            <Consent
+              title={t(error.code === "unapprovedrepo" ? "reviews.repo.ask" : "reviews.repo.refused", { repo: error.repo })}
+              why={t("reviews.repo.askWhy")}
+              onAllow={() => allowHere(null).catch(() => {})}
+              onRefuse={error.code === "unapprovedrepo" ? () => refuse(error) : undefined}
+            />
           ) : (
             error && <ReviewErrorText error={error} />
           )}
@@ -125,6 +127,28 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
         </>
       )}
     </aside>
+  );
+}
+
+/** A question before contacting something a board names, or the refusal given, which may be changed. */
+function Consent({ title, why, onAllow, onRefuse }: { title: string; why: string; onAllow: () => void; onRefuse?: () => void }) {
+  return (
+    <div className="reviews-host">
+      <p>
+        <strong>{title}</strong>
+      </p>
+      <p className="hint">{why}</p>
+      <div className="reviews-host-actions">
+        <button className="btn-primary small" onClick={onAllow}>
+          {t("reviews.host.allow")}
+        </button>
+        {onRefuse && (
+          <button className="btn-ghost small" onClick={onRefuse}>
+            {t("reviews.host.refuse")}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -272,6 +296,8 @@ function ReviewErrorText({ error }: { error: ReviewError }) {
           ? t("reviews.err.failed", { message: error.message })
           : error.code === "unapproved" || error.code === "refused"
             ? t("reviews.host.refused", { host: error.host })
-            : t(`reviews.err.${error.code}`);
+            : error.code === "unapprovedrepo" || error.code === "refusedrepo"
+              ? t("reviews.repo.refused", { repo: error.repo })
+              : t(`reviews.err.${error.code}`);
   return <p className="reviews-error">{text}</p>;
 }

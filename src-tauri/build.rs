@@ -34,6 +34,8 @@ const COMMANDS: &[&str] = &[
     "list_reviews",
     "forge_hosts",
     "set_forge_host",
+    "forge_repos",
+    "set_forge_repos",
     "local_settings",
     "save_local_settings",
     "update_note",
