@@ -29,6 +29,8 @@ interface Props {
   boards: Board[];
   /** After a snapshot is restored: read the folder again. */
   onRestored: () => void;
+  /** A snapshot was made, restored or removed here: the backups' state is read again (TOD-259). */
+  onSnapshots: () => void;
   /** The « Folder health » section (TOD-162). */
   health: ReactNode;
   /** The board the quick capture adds to now. */
@@ -53,6 +55,7 @@ export function SettingsPage({
   layers,
   boards,
   onRestored,
+  onSnapshots,
   health,
   captureBoardId,
   inboxIssues,
@@ -456,6 +459,7 @@ export function SettingsPage({
         onKeep={(n) => onSave({ ...settings, backgroundDim: dim, snapshotKeep: n })}
         keepMark={mark("snapshotKeep")}
         onRestored={onRestored}
+        onChanged={onSnapshots}
       />
 
       <LocalTrashSection onRestored={onRestored} />

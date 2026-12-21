@@ -12,11 +12,14 @@ export function SnapshotsSection({
   keep,
   onKeep,
   onRestored,
+  onChanged,
   keepMark,
 }: {
   keep: number | undefined;
   onKeep: (n: number) => void;
   onRestored: () => void;
+  /** A snapshot was made, restored or removed. */
+  onChanged: () => void;
   /** Shown next to the number kept when this computer holds it (TOD-121). */
   keepMark?: ReactNode;
 }) {
@@ -54,6 +57,7 @@ export function SnapshotsSection({
     } finally {
       setBusy(false);
       refresh();
+      onChanged();
     }
   };
 

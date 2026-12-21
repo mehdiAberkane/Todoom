@@ -136,6 +136,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     saveLocalSettings: { run: ([content]) => files.saveLocalSettings(state, str(content)) },
     listSnapshots: { run: () => files.listSnapshots(state) },
     saveSnapshot: { run: ([name, content]) => files.saveSnapshot(state, str(name), str(content)) },
+    checkSnapshot: { run: ([name]) => files.checkSnapshot(state, str(name)) },
     deleteSnapshot: { run: ([name]) => files.deleteSnapshot(state, str(name)) },
     restoreSnapshot: { run: ([name]) => changed(files.restoreSnapshot(root, state, str(name))), changes: true },
     readArchive: { run: ([board]) => files.readArchive(root, optional(board)) },
