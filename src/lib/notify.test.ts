@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
-import { arrivals, dueOn, freshDue, noticesFor, notifySettings, type Snapshot } from "./notify";
+import { arrivals, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, type Snapshot } from "./notify";
 import { settingsProblem } from "./validate";
 
 beforeAll(() => setLang("fr"));
@@ -72,12 +72,24 @@ describe("cards due today", () => {
 describe("notification texts", () => {
   it("one per card, or one summary past three", () => {
     const one = noticesFor([{ card: card("c7", "review"), board, column: "À vérifier" }], []);
-    expect(one).toEqual([{ title: "Ticket dans « À vérifier »", body: "TOD-7 · Carte c7\nTodoom" }]);
+    expect(one).toEqual([{ tone: "arrived", title: "Ticket dans « À vérifier »", body: "TOD-7 · Carte c7\nTodoom", card: { boardId: "b", cardId: "c7" } }]);
     const many = noticesFor(
       ["c1", "c2", "c3", "c4"].map((id) => ({ card: card(id, "fail"), board, column: "Echec" })),
       [{ card: card("c9", "doing"), board }, { card: card("c8", "doing"), board }],
     );
     expect(many.map((n) => n.title)).toEqual(["4 tickets ont changé de colonne", "2 échéances aujourd'hui"]);
+  });
+});
+
+describe("reminders in the popup (TOD-212)", () => {
+  const rung = (n: number) => Array.from({ length: n }, (_, i) => ({ card: card(`c${i + 1}`, "todo"), board }));
+
+  it("stay until closed and open their card, a single one past three", () => {
+    expect(reminderNotices(rung(1))).toEqual([{ tone: "remind", title: "Rappel", body: "TOD-1 · Carte c1\nTodoom", stays: true, card: { boardId: "b", cardId: "c1" } }]);
+    expect(reminderNotices(rung(3))).toHaveLength(3);
+    const many = reminderNotices(rung(4));
+    expect(many).toMatchObject([{ title: "4 rappels", stays: true }]);
+    expect(many[0]!.body.split("\n")).toHaveLength(4);
   });
 });
 

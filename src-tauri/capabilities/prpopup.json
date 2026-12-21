@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "prpopup",
-  "description": "The PR/MR popup: events with the main window, and pr_popup_layout to size and place itself. No other command of the app.",
+  "description": "The popup (PR/MR and cards): events with the main window, and pr_popup_layout to size and place itself. No other command of the app.",
   "windows": [
     "prpopup"
   ],

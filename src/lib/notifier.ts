@@ -1,10 +1,11 @@
-// Shows system notifications: through Tauri's plugin in the app, through the
-// browser's Notification API under `vite dev`. Permission is asked the first
-// time something is to be shown; a refusal is remembered by the system.
+// Shows what the cards have to say: in the app's popup window (popup.ts), and through
+// the browser's Notification API in a browser, where permission is asked the first time
+// something is to be shown and a refusal is remembered by the browser.
 import { isTauri } from "./backend";
 import type { Data } from "./store";
 import type { AppSettings } from "../types";
 import { arrivals, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
+import { cardNotices, showInPopup } from "./popup";
 import { toISODate } from "./utils";
 
 // Due cards already notified today, on this computer only.
@@ -66,21 +67,15 @@ export function ringReminders(data: Snapshot & { settings: AppSettings }, now = 
 
 export type NotifyPermission = "granted" | "denied" | "default" | "unsupported";
 
-const plugin = () => import("@tauri-apps/plugin-notification");
-
 export async function notifyPermission(): Promise<NotifyPermission> {
-  if (isTauri) return (await (await plugin()).isPermissionGranted()) ? "granted" : "default";
+  if (isTauri) return "granted"; // a window of the app: nothing to allow
   if (typeof Notification === "undefined") return "unsupported";
   return Notification.permission;
 }
 
 /** Asks for permission if needed; true when notifications can be shown. */
 export async function ensurePermission(): Promise<boolean> {
-  if (isTauri) {
-    const p = await plugin();
-    if (await p.isPermissionGranted()) return true;
-    return (await p.requestPermission()) === "granted";
-  }
+  if (isTauri) return true;
   if (typeof Notification === "undefined") return false;
   if (Notification.permission === "default") await Notification.requestPermission();
   return Notification.permission === "granted";
@@ -88,10 +83,6 @@ export async function ensurePermission(): Promise<boolean> {
 
 export async function show(notices: Notice[]): Promise<void> {
   if (!notices.length || !(await ensurePermission())) return;
-  if (isTauri) {
-    const p = await plugin();
-    for (const n of notices) p.sendNotification({ title: n.title, body: n.body });
-    return;
-  }
+  if (isTauri) return showInPopup(cardNotices(notices));
   for (const n of notices) new Notification(n.title, { body: n.body });
 }

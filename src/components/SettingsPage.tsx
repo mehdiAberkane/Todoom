@@ -3,6 +3,7 @@ import { Markdown } from "./Markdown";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
 import { notifySettings, plain } from "../lib/notify";
+import { isTauri } from "../lib/backend";
 import { ensurePermission, notifyPermission, show } from "../lib/notifier";
 import { imageToBackground } from "../lib/image";
 import { t } from "../lib/i18n";
@@ -105,7 +106,7 @@ export function SettingsPage({
   const test = async () => {
     const ok = await ensurePermission().catch(() => false);
     setDenied(!ok);
-    if (ok) await show([{ title: "Todoom", body: t("notify.test") }]);
+    if (ok) await show([{ tone: "info", title: "Todoom", body: t("notify.test") }]);
   };
   const template = defaultTemplate(settings.boardTemplate, boards);
 
@@ -293,6 +294,7 @@ export function SettingsPage({
           {t("settings.notifyEnabled")}
           {mark("notifications")}
         </label>
+        {isTauri && <p className="hint">{t("settings.notifyHint")}</p>}
         <div className={`notify-options ${notify.enabled ? "" : "off"}`}>
           <div className="settings-row">
             <span className="muted">{t("settings.notifyColumns")}</span>

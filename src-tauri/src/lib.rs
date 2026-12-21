@@ -201,7 +201,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(window_state_plugin())
         .manage(AppState::default())
         .setup(|app| {
@@ -284,6 +283,7 @@ pub fn run() {
             archive_card_files,
             move_card_to_board,
             open_pr_popup,
+            show_main_window,
             pr_popup_layout
         ])
         .run(tauri::generate_context!())

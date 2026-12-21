@@ -4,7 +4,7 @@
 [advisories]
 ignore = [
   # zbus_names 4, zvariant 5 and zvariant_derive 5 are no longer maintained (no vulnerability
-  # known). They come with zbus 5, which Tauri's plugins (opener, single-instance, notification)
+  # known). They come with zbus 5, which Tauri's plugins (opener, single-instance)
   # use on Linux only: neither the Windows nor the Mac build compiles them. To remove once these
   # plugins use zbus 6 (cargo tree --target all -i zbus@5.19.0 then finds nothing).
   "RUSTSEC-2026-0370", # zvariant

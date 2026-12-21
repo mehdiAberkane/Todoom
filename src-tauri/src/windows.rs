@@ -325,6 +325,12 @@ pub(crate) fn show_main(app: &AppHandle) {
     }
 }
 
+/// The main window in front: a click on a card's notice in the popup opens the card there.
+#[tauri::command]
+pub(crate) fn show_main_window(app: AppHandle) {
+    show_main(&app);
+}
+
 /// The icon in the notification area (menu bar on a Mac): capture, show, quit.
 pub(crate) fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
@@ -383,10 +389,11 @@ pub(crate) fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-// ---- PR/MR popup ---------------------------------------------------------------
+// ---- Popup ---------------------------------------------------------------------
 // A small window of its own in the bottom right corner of the screen, above the
-// other applications, that never takes the focus: the PR/MR notices (a new one,
-// a CI that failed, a merge). The main window sends it the notices; it sizes
+// other applications, that never takes the focus: the app's only notifications
+// (TOD-212), about the PR/MR (a new one, a CI that failed, a merge) and the cards
+// (a reminder, a due date, a card arrived in a column, the inbox). The main window sends it the notices; it sizes
 // itself to them and hides when none is left.
 
 pub(crate) const PR_POPUP: &str = "prpopup";
@@ -401,7 +408,7 @@ pub(crate) async fn open_pr_popup(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     tauri::WebviewWindowBuilder::new(&app, PR_POPUP, tauri::WebviewUrl::default())
-        .title("Todoom · PR/MR")
+        .title("Todoom")
         .inner_size(PR_POPUP_WIDTH, 120.0)
         .resizable(false)
         .decorations(false)
