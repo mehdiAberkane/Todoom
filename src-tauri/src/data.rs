@@ -3,6 +3,7 @@
 //! writing or removing one, atomically, never over a file that couldn't be read.
 
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Serialize)]
 pub(crate) struct FileEntry {
@@ -381,15 +382,65 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     list_up_to(root, dir, out, usize::MAX);
 }
 
-/// As list, stopped once over `max` files.
+/// As list, stopped once over `max` files. A folder's subfolders are walked at the same
+/// time by a few threads (TOD-248): there is one per card under comments/ and history/,
+/// and each costs a round trip to the disk. The order is the same at every call.
 pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
+    let found = AtomicUsize::new(out.len());
+    let mut level = vec![dir.to_path_buf()];
+    while !level.is_empty() && found.load(Ordering::Relaxed) <= max {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(folder) = level.get(at) else { break };
+                if found.load(Ordering::Relaxed) > max {
+                    break;
+                }
+                done.push((at, list_folder(root, folder, &found, max)));
+            }
+            done
+        };
+        let walkers = WALKERS.min(level.len());
+        let mut done = if walkers < 2 {
+            work()
+        } else {
+            std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..walkers).map(|_| scope.spawn(work)).collect();
+                threads
+                    .into_iter()
+                    .flat_map(|t| t.join().unwrap_or_default())
+                    .collect()
+            })
+        };
+        done.sort_by_key(|(at, _)| *at);
+        level = Vec::new();
+        for (_, (files, folders)) in done {
+            out.extend(files);
+            level.extend(folders);
+        }
+    }
+    // The threads may each have gone a little further.
+    out.truncate(max.saturating_add(1));
+}
+
+/// How many folders are listed at the same time.
+const WALKERS: usize = 8;
+
+/// The data files right under `dir`, and its folders that may hold some. Stopped once
+/// over `max` files `found` in all.
+fn list_folder(
+    root: &Path,
+    dir: &Path,
+    found: &AtomicUsize,
+    max: usize,
+) -> (Vec<Listed>, Vec<PathBuf>) {
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return (files, folders);
     };
     for entry in entries.flatten() {
-        if out.len() > max {
-            return;
-        }
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
         // A link could lead out of the data folder: neither followed nor read.
@@ -402,7 +453,7 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
         let rel = rel.to_string_lossy().replace('\\', "/");
         if meta.is_dir() {
             if is_data_dir(&rel) {
-                list_up_to(root, &path, out, max);
+                folders.push(path);
             }
             continue;
         }
@@ -410,13 +461,18 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
             continue;
         }
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        out.push(Listed {
+        let over = found.fetch_add(1, Ordering::Relaxed) >= max;
+        files.push(Listed {
             path,
             rel,
             modified,
             len: meta.len(),
         });
+        if over {
+            break;
+        }
     }
+    (files, folders)
 }
 
 /// Why a folder is too big to be loaded, if it is. Files too big to be read don't count.
@@ -603,6 +659,7 @@ pub(crate) fn load_files_since(
     let started = Instant::now();
     let mut listed = Vec::new();
     list_up_to(root, root, &mut listed, MAX_DATA_FILES);
+    let listing = started.elapsed().as_millis();
     if let Some(why) = over_limit(&listed, MAX_DATA_FILES, MAX_TOTAL_BYTES) {
         log::error!("{why}");
         return Err(why);
@@ -709,13 +766,20 @@ pub(crate) fn load_files_since(
     }
     let ms = started.elapsed().as_millis();
     if todo.is_empty() {
-        log::debug!(
-            "chargement : {} fichiers, tous depuis le cache, en {ms} ms",
-            files.len()
+        // Said in the log only when it takes long (TOD-248): this load runs every two minutes.
+        let level = if ms >= SLOW_LOAD_MS {
+            log::Level::Info
+        } else {
+            log::Level::Debug
+        };
+        log::log!(
+            level,
+            "chargement : {} fichiers, tous depuis le cache, en {ms} ms (listage {listing} ms)",
+            listed.len()
         );
     } else {
         log::info!(
-            "chargement : {} fichiers en {ms} ms ({} lus, {} depuis le cache, {} en attente)",
+            "chargement : {} fichiers en {ms} ms (listage {listing} ms, {} lus, {} depuis le cache, {} en attente)",
             listed.len(),
             read_now,
             listed.len() - todo.len(),
@@ -744,6 +808,9 @@ pub(crate) fn load_files_since(
         unchanged,
     })
 }
+
+/// A load with nothing to read that takes longer is said in the log.
+const SLOW_LOAD_MS: u128 = 300;
 
 /// What the cache keeps for a file that isn't UTF-8 text: never valid JSON, never sent as content.
 const NOT_UTF8: &str = "\u{0}todoom: not UTF-8";
@@ -1179,6 +1246,46 @@ mod tests {
         list_up_to(&root, &root, &mut some, 3);
         assert_eq!(some.len(), 4);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn many_folders_are_listed_in_the_same_order_each_time() {
+        let root = std::env::temp_dir().join(format!("todoom-walk-many-{}", std::process::id()));
+        for b in 0..3 {
+            for c in 0..40 {
+                let dir = root.join(format!("boards/b{b}/comments/c{c}"));
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join("one.json"), "{}").unwrap();
+                fs::write(dir.join("two.json"), "{}").unwrap();
+            }
+            fs::write(root.join(format!("boards/b{b}/board.json")), "{}").unwrap();
+        }
+        let listed = |max| {
+            let mut out = Vec::new();
+            list_up_to(&root, &root, &mut out, max);
+            out.into_iter().map(|l| l.rel).collect::<Vec<_>>()
+        };
+        let all = listed(usize::MAX);
+        assert_eq!(all.len(), 3 * 81);
+        assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
+        assert_eq!(all, listed(usize::MAX));
+        // Over the limit, the walk stops.
+        assert_eq!(listed(10).len(), 11);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// How long listing a real folder takes: `TODOOM_MEASURE=<folder> cargo test
+    /// listing_time -- --ignored --nocapture`. Reads its metadata only.
+    #[test]
+    #[ignore]
+    fn listing_time() {
+        let root = PathBuf::from(std::env::var("TODOOM_MEASURE").expect("TODOOM_MEASURE"));
+        for _ in 0..8 {
+            let start = Instant::now();
+            let mut out = Vec::new();
+            list(&root, &root, &mut out);
+            println!("{} fichiers en {:?}", out.len(), start.elapsed());
+        }
     }
 
     #[test]
