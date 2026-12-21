@@ -3,6 +3,7 @@
 // going on: cards in progress, waiting for me, open PR/MR and their CI.
 
 import type { Board, Card } from "../types";
+import { columnKind, type ColumnKind } from "./categoryView";
 import { parseRepo, repoKey, shownRelease, type Release, type Review } from "./reviews";
 
 /** Columns « Mon travail » shows when none were chosen: the usual "being worked on" ones, in French and English. */
@@ -10,10 +11,6 @@ export const DEFAULT_MY_WORK = ["En cours", "A verifier", "In progress", "To rev
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
-/** Column names, as boards name them in French and English. */
-const DOING = ["en cours", "in progress", "doing"];
-const REVIEW = ["a verifier", "to review", "review"];
-const FAILED = ["echec", "failed", "failure"];
 
 export interface WorkItem {
   board: Board;
@@ -78,8 +75,9 @@ export function projectSummaries(
   return boards
     .filter((b) => !b.archivedAt)
     .map((board) => {
-      const inColumn = (names: string[]) => {
-        const ids = new Set(board.columns.filter((c) => names.includes(plain(c.name))).map((c) => c.id));
+      // The role chosen for a column passes before its name (TOD-229).
+      const inColumn = (kind: ColumnKind) => {
+        const ids = new Set(board.columns.filter((c) => columnKind(c) === kind).map((c) => c.id));
         return (cards[board.id] ?? []).filter((c) => ids.has(c.columnId) && !c.archivedAt).length;
       };
       const repo = parseRepo(board.repo);
@@ -93,7 +91,7 @@ export function projectSummaries(
           }
         : null;
       const release = repo ? shownRelease(releases[repoKey(repo)], now) : null;
-      const summary = { board, doing: inColumn(DOING), review: inColumn(REVIEW), failed: inColumn(FAILED), prs, release };
+      const summary = { board, doing: inColumn("doing"), review: inColumn("review"), failed: inColumn("failed"), prs, release };
       const state: ProjectState =
         summary.review || summary.failed || prs?.failing || release?.state === "failure"
           ? "attention"

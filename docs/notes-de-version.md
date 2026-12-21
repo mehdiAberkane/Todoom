@@ -9,6 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Après un changement de clé, les anciens identifiants mènent encore aux cartes.** Si un tableau passe de AS à TS, « AS-30 » écrit dans une description, un commentaire ou le contexte ouvre toujours TS-30 : dans la recherche, les mentions d'une carte, le filtre du tableau, la commande `todoom` et le serveur MCP. L'ancienne clé reste réservée à ce tableau : aucun autre ne peut la prendre, mais lui peut la reprendre.
 - **Une corbeille locale garde 30 jours ce qui est supprimé pour de bon.** Un tableau effacé de la corbeille, une carte, un commentaire ou une pièce jointe supprimés par l'application, la commande `todoom` ou un agent sont d'abord copiés sur cet ordinateur, hors du dossier Drive, fichiers joints compris : les instantanés, eux, ne contiennent pas les pièces jointes. Paramètres › Corbeille locale les montre, les restaure ou vide la corbeille ; `todoom local-trash` et le serveur MCP les listent et les restaurent. Au-delà de 1 Go, les plus anciens partent d'abord.
+- **Le rôle choisi pour une colonne compte partout.** Sur un tableau dont les colonnes s'appellent « Prêt » et « Recette », la commande `todoom next` et l'outil `next_card` prennent les cartes de la colonne de rôle « à faire », et le résumé par projet de « Mon travail » compte celles en cours et à vérifier. Une colonne nommée « A verifier » mais de rôle « terminé » n'y compte plus comme à relire.
 
 ## v0.32.2
 
