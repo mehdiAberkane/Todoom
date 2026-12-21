@@ -2118,6 +2118,16 @@ describe("the local trash (TOD-260)", () => {
   });
 });
 
+describe("the number of a card moved to another board (TOD-228)", () => {
+  it("is not given to the next card of the board it left", () => {
+    store.createBoard("Nyx");
+    store.create("Todoom", "Première");
+    const last = store.create("Todoom", "Dernière");
+    store.moveToBoard(last.id, "Nyx");
+    expect(store.create("Todoom", "Suivante").ref).toMatch(/-3$/);
+  });
+});
+
 describe("the column to take cards from (TOD-229)", () => {
   const withColumns = (columns: object[]) => {
     const path = join(dir, "boards", "b1", "board.json");
