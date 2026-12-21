@@ -169,6 +169,7 @@ const isTemplate = shaped([
 
 const SETTINGS: Check[] = [
   ["background", nullable(isImageDataUrl)],
+  ["backgroundFile", optional((v) => isString(v) && /^background-[A-Za-z0-9_-]{1,128}\.json$/.test(v))],
   ["backgroundDim", optional(isNumber)],
   ["language", nullable((v) => v === "fr" || v === "en")],
   ["myWorkColumns", listOf(isString)],
@@ -315,13 +316,15 @@ export const KNOWN_FIELDS = {
 /** Why a card file can't be used, or null when it is fine. */
 export const cardProblem = (raw: unknown) => problem(raw, CARD, true, CARD_LIMITS);
 export const boardProblem = (raw: unknown) => problem(raw, BOARD, true, BOARD_LIMITS);
+/** Why the shared background image's file can't be used, or null (TOD-254). */
+export const backgroundProblem = (raw: unknown) => problem(raw, [["image", isImageDataUrl]], false);
 export const settingsProblem = (raw: unknown) => problem(raw, SETTINGS, false);
 
 /**
  * Settings that hold for the whole data folder (TOD-121): only the shared settings.json has them.
  * Turned back on by one computer, two of them would turn the same phone idea into two cards.
  */
-export const SHARED_ONLY_SETTINGS: readonly string[] = ["readingCopy", "weeklySummary", "inbox", "cardTemplates", "boardCategories"];
+export const SHARED_ONLY_SETTINGS: readonly string[] = ["backgroundFile", "readingCopy", "weeklySummary", "inbox", "cardTemplates", "boardCategories"];
 /** The settings a computer may hold for itself, over the shared ones; null there means the default value. */
 export const LOCAL_SETTINGS = SETTINGS.filter(([f]) => f !== "updatedAt" && !SHARED_ONLY_SETTINGS.includes(f)).map(
   ([f, ok]): Check => [f, (v) => v === null || ok(v)],

@@ -69,6 +69,12 @@ export function nextLookDelay(open: Review[], awaySince: number | null, now: num
   return open.some((r) => !isBot(r)) ? PR_WATCH_FAST_MS : PR_WATCH_SLOW_MS;
 }
 
+/** Looks this close are done together. */
+const TOGETHER_MS = 15_000;
+
+/** The repositories to look at now: each has its own time (nextLookDelay), a quiet one waits longer than a busy one (TOD-251). */
+export const dueLooks = (keys: string[], next: Record<string, number>, now: number): string[] => keys.filter((k) => (next[k] ?? 0) <= now + TOGETHER_MS);
+
 /** All on unless turned off in the settings. */
 export function reviewNotifySettings(settings: AppSettings): ReviewNotifySettings {
   const n = settings.reviewNotifications;
@@ -213,17 +219,32 @@ export function noticesOf(events: NoticeEvent[], stamp: string): PrNotice[] {
   return notices;
 }
 
+/** At most this many repositories are read at a look (TOD-244): each one is a gh or glab launched, on the user's quota. */
+export const MAX_WATCHED = 40;
+
+export interface WatchedRepo {
+  key: string;
+  repo: Repo;
+  board: Board;
+}
+
 /**
- * The repositories to watch: each one once, from the boards not in the trash, with
- * the board it is shown on. A host other than github.com or gitlab.com only once
- * allowed on this computer (choices): the address comes from a synced file.
+ * The repositories to watch: those of the boards, once allowed on this computer, each
+ * by itself (repos, by key) and its host when it isn't github.com or gitlab.com (hosts).
+ * The address comes from a synced file, and it is read with the user's own account.
  */
-export function watchedRepos(boards: Board[], choices: Record<string, boolean> = {}): { key: string; repo: Repo; board: Board }[] {
-  const out = new Map<string, { key: string; repo: Repo; board: Board }>();
+export const watchedRepos = (boards: Board[], hosts: Record<string, boolean>, repos: Record<string, boolean>): WatchedRepo[] =>
+  boardRepos(boards)
+    .filter((w) => repos[w.key] === true && hostAllowed(w.repo, hosts))
+    .slice(0, MAX_WATCHED);
+
+/** The repositories the boards name: each one once, from the boards not in the trash, with the first board naming it. */
+export function boardRepos(boards: Board[]): WatchedRepo[] {
+  const out = new Map<string, WatchedRepo>();
   for (const board of boards) {
     if (board.archivedAt) continue;
     const repo = parseRepo(board.repo);
-    if (!repo || !hostAllowed(repo, choices)) continue;
+    if (!repo) continue;
     const key = repoKey(repo);
     if (!out.has(key)) out.set(key, { key, repo, board });
   }

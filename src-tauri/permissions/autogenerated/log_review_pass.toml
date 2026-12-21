@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-log-review-pass"
+description = "Enables the log_review_pass command without any pre-configured scope."
+commands.allow = ["log_review_pass"]
+
+[[permission]]
+identifier = "deny-log-review-pass"
+description = "Denies the log_review_pass command without any pre-configured scope."
+commands.deny = ["log_review_pass"]

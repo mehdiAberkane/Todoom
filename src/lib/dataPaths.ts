@@ -8,6 +8,9 @@ const FOLLOWERS = ["comments", "history", "attachments"];
 
 export type Access = "write" | "remove";
 
+/** The shared background image's file (TOD-254), at the top of the folder. */
+export const isBackgroundFile = (f: string) => f.startsWith("background-") && f.endsWith(".json") && isId(f.slice("background-".length, -5));
+
 const jsonId = (f: string) => f.endsWith(".json") && isId(f.slice(0, -5));
 
 export function isAttachmentName(s: string): boolean {
@@ -24,7 +27,7 @@ export function isAttachment(rel: string): boolean {
 export function allowed(rel: string, access: Access): boolean {
   const p = rel.split("/");
   const write = access === "write";
-  if (p.length === 1) return write && p[0] === "settings.json";
+  if (p.length === 1) return (write && p[0] === "settings.json") || isBackgroundFile(p[0]);
   if (p.length === 2) {
     if (p[0] === ".presence") return write && jsonId(p[1]);
     return !write && p[0] === "boards" && isId(p[1]);

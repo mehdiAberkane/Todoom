@@ -1,0 +1,34 @@
+{
+  "about": "The snapshot of one folder, the same made by the app (snapshots.rs) and by the command and the server (snapshotOf): both sides' tests read this file (TOD-253).",
+  "folder": [
+    { "path": "settings.json", "content": "{\"language\":\"fr\"}" },
+    { "path": "boards/b1/board.json", "content": "{\n  \"id\": \"b1\",\n  \"name\": \"Été « 1 » \\u0041\"\n}\n" },
+    { "path": "boards/b1/info.json", "content": "{\"sections\":{}}" },
+    { "path": "boards/b1/cards/c1.json", "content": "{\"id\":\"c1\",\"title\":\"Payé €\"}" },
+    { "path": "boards/b1/cards/c2.json", "content": "{ broken" },
+    { "path": "boards/b1/comments/c1/m1.json", "content": "{\"id\":\"m1\"}" },
+    { "path": "boards/b1/history/c1/PC-Main.json", "content": "[]" },
+    { "path": "boards/b1/attachments/c1/a1.json", "content": "{\"id\":\"a1\"}" },
+    { "path": "boards/b1/archive/c9/card.json", "content": "{\"id\":\"c9\"}" },
+    { "path": "boards/b1/archive/c9/comments/m2.json", "content": "{\"id\":\"m2\"}" },
+    { "path": "boards/b1/agents/PC-agent.json", "content": "{}" },
+    { "path": "boards/b1/board (1).json", "content": "{}" },
+    { "path": ".presence/PC.json", "content": "{}" }
+  ],
+  "snapshot": {
+    "version": 1,
+    "createdAt": "2026-11-22T08:00:00.000Z",
+    "host": "PC",
+    "files": {
+      "settings.json": "{\"language\":\"fr\"}",
+      "boards/b1/board.json": "{\n  \"id\": \"b1\",\n  \"name\": \"Été « 1 » \\u0041\"\n}\n",
+      "boards/b1/info.json": "{\"sections\":{}}",
+      "boards/b1/cards/c1.json": "{\"id\":\"c1\",\"title\":\"Payé €\"}",
+      "boards/b1/comments/c1/m1.json": "{\"id\":\"m1\"}",
+      "boards/b1/history/c1/PC-Main.json": "[]",
+      "boards/b1/attachments/c1/a1.json": "{\"id\":\"a1\"}",
+      "boards/b1/archive/c9/card.json": "{\"id\":\"c9\"}",
+      "boards/b1/archive/c9/comments/m2.json": "{\"id\":\"m2\"}"
+    }
+  }
+}

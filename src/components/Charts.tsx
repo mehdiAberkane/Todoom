@@ -149,11 +149,16 @@ export function HBars({ rows }: { rows: Row[] }) {
         <div
           key={r.key}
           className={`hbar-row ${r.onClick ? "clickable" : ""}`}
-          onClick={r.onClick}
           onMouseMove={r.tip ? (e) => show(e, r.tip) : undefined}
           onMouseLeave={hide}
         >
-          <span className="hbar-label">{r.label}</span>
+          {r.onClick ? (
+            <button className="hbar-label row-open" onClick={r.onClick}>
+              {r.label}
+            </button>
+          ) : (
+            <span className="hbar-label">{r.label}</span>
+          )}
           <span className="hbar-track">
             {r.value > 0 && <span className="hbar-fill" style={{ width: `${Math.max(1.5, (r.value / max) * 100)}%`, background: seriesColor(0) }} />}
           </span>

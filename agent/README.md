@@ -85,7 +85,13 @@ Du plus simple au plus solide :
 
 Quoi qu'il arrive, l'agent ne suit que des identifiants de carte de la forme de ceux de Todoom, égaux au nom de leur fichier (un `../` mènerait hors du dossier), n'écrit aucune donnée hors du dossier Todoom ni à travers un lien, et ne reprend une branche citée dans un commentaire (« Branche : … ») que si elle a la forme des siennes (`feature/…`, `bugfix/…`) : jamais `develop`, une branche de release ou la branche de base. Sous Windows, l'agent SSH et le gestionnaire d'identifiants git restent joignables sans variable d'environnement : seul `sandbox` ou un jeton limité (point 2) les met hors de portée.
 
-Claude est lancé **sans tes réglages personnels** (`--setting-sources project,local` : tes règles d'autorisation élargiraient ce qu'un ticket peut faire) **ni aucun serveur MCP** (`--strict-mcp-config`). Si ta connexion à Claude passe par ces réglages (clé fournie par un script, Bedrock…), mets `"claude_user_settings": true` dans `config.json` pour les reprendre.
+Claude est lancé **sans tes réglages personnels** (`--setting-sources project` : tes règles d'autorisation élargiraient ce qu'un ticket peut faire) **ni aucun serveur MCP** (`--strict-mcp-config`). Si ta connexion à Claude passe par ces réglages (clé fournie par un script, Bedrock…), mets `"claude_user_settings": true` dans `config.json` pour les reprendre.
+
+Le fichier `.claude/settings.local.json` du dépôt n'est **jamais** lu (TOD-237) : git l'ignore, donc un ticket piégé pourrait y laisser des autorisations et des hooks pour les tickets suivants sans que rien ne le montre. Pour donner des réglages à Claude, mets-les dans un fichier à toi, hors du dépôt, et indique son chemin dans `config.json` : `"claude_settings": "C:\\Users\\moi\\todoom-agent-claude.json"`.
+
+Le compte rendu d'un ticket nomme aussi les fichiers **ignorés par git** apparus pendant l'essai, et ceux de `.claude/` et `.mcp.json` qui ont changé.
+
+`git`, `gh`, `claude` et la commande de `sandbox` sont cherchés une seule fois, au démarrage. Si l'un d'eux se trouve dans un dépôt traité, l'agent refuse de démarrer : sous Windows, un `git.exe` écrit par un ticket à la racine du dépôt passerait avant le vrai si l'agent est lancé depuis ce dossier.
 
 Le texte du ticket est donné à Claude par son entrée standard. Avec `sandbox`, il reste en argument tant qu'il tient sur une ligne de commande (30 000 caractères) ; au-delà, ta commande doit transmettre l'entrée (`docker run -i`).
 

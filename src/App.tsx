@@ -122,6 +122,13 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const incomplete = status === "loading" || pending.length > 0;
   // The shared settings, under those changed on this computer (TOD-121).
   const layers = useSettingsLayers(backend, data.settings, actions.saveSettings);
+  // An image still inside settings.json goes to its own file (TOD-254).
+  const inlineImage = !!data.settings.background && !data.settings.backgroundFile;
+  useEffect(() => {
+    if (inlineImage && !data.settings.backgroundFile) actions.saveSettings(data.settings);
+    // Once per image found there, not at each change of the settings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inlineImage]);
   const appSettings = layers.settings;
   // Before the settings are read, keep the language last used here rather than flicker.
   const language = status === "loading" ? getLang() : (appSettings.language ?? systemLang());
@@ -450,7 +457,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   // Its file is shared: a picture declaring a huge size is left out rather than decoded (TOD-245).
   const background = useMemo(() => (appSettings.background && mayShowImage(appSettings.background) ? appSettings.background : null), [appSettings.background]);
   useAppearance(appSettings);
-  const backgroundStyle = background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined;
+  const backgroundStyle = useMemo(() => (background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined), [background, backgroundDim]);
 
   useEffect(() => {
     if (board) localSet("todoom-board", board.id);

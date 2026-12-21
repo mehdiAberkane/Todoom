@@ -92,5 +92,5 @@ git("pull", "-q", "--ff-only");
 git("branch", "-q", "-D", branch);
 git("tag", `v${next}`, merged);
 git("push", "origin", `v${next}`);
-console.log(`\nv${next} est partie : GitHub compile Windows + Mac (~10 min), puis Todoom proposera la mise à jour.`);
+console.log(`\nv${next} est partie : GitHub compile Windows, Mac et Linux et publie l'image Docker, puis Todoom proposera la mise à jour.`);
 console.log("Suivi : https://github.com/mehdiAberkane/Todoom/actions");

@@ -85,6 +85,8 @@ SETUP_SEEN_PATH = Path(__file__).with_name("git-setup-seen.json")
 # Claude runs without the user's own settings (their allow rules would widen what a ticket
 # may do) and without any MCP server, unless « claude_user_settings » is true in config.json.
 USER_SETTINGS = False
+# A settings file of the agent's own, given to Claude for every ticket (« claude_settings »).
+CLAUDE_SETTINGS = None
 # Failures in a row on one card before the agent stops trying (0: no limit); « max_attempts » in config.json.
 MAX_ATTEMPTS = 3
 # Windows refuses a command line over 32 767 characters.
@@ -209,6 +211,10 @@ class LinkRefused(OSError):
     """A path of the data folder that leads out of it, or goes through a link that could."""
 
 
+# stat.IO_REPARSE_TAG_SYMLINK and _MOUNT_POINT, which Python only has on Windows (TOD-243).
+LINK_TAGS = (0xA000000C, 0xA0000003)
+
+
 def is_link(path):
     """A symbolic link, or a junction on Windows (it leads elsewhere too).
 
@@ -221,7 +227,7 @@ def is_link(path):
         return False
     if stat.S_ISLNK(st.st_mode):
         return True
-    return getattr(st, "st_reparse_tag", 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
+    return getattr(st, "st_reparse_tag", 0) in LINK_TAGS
 
 
 def data_root(board_dir):
@@ -353,12 +359,49 @@ def ensure_columns(board_path):
 # Given to every git command of the agent, set by protect_git for each ticket.
 GIT_OPTIONS = []
 
+# git, gh and claude, found once at start (find_programs): name -> address, None when it isn't installed.
+PROGRAMS = {}
+
+
+def program(name):
+    return PROGRAMS[name] if name in PROGRAMS else shutil.which(name)
+
+
+def outside_repos(name, repos):
+    """The address of a program, None when there is none; the agent doesn't start with one a ticket could have written.
+
+    On Windows a program is looked for in the folder the agent was started from
+    before the PATH: a git.exe or a gh.cmd at the root of the repository would
+    run here, with the user's rights (TOD-237).
+    """
+    found = shutil.which(name)
+    if not found:
+        return None
+    path = Path(os.path.abspath(found))
+    for repo in repos:
+        root = Path(os.path.realpath(repo))
+        if path.is_relative_to(Path(os.path.abspath(repo))) or Path(os.path.realpath(path)).is_relative_to(root):
+            sys.exit(f"« {name} » se trouve dans le dépôt traité ({path}) : un ticket a pu l'écrire. Supprimez-le s'il "
+                     "n'est pas de vous, ou lancez l'agent depuis un autre dossier et retirez le dépôt du PATH.")
+    return str(path)
+
+
+def find_programs(repos):
+    """Finds what the agent runs, once and before anything runs, out of the repositories it works on."""
+    global PROGRAMS, SANDBOX, SANDBOX_STOP
+    PROGRAMS = {name: outside_repos(name, repos) for name in ("git", "gh", "claude")}
+    if not PROGRAMS["git"]:
+        sys.exit("git est introuvable : installez-le, ou ajoutez-le au PATH.")
+    SANDBOX, SANDBOX_STOP = ([outside_repos(c[0], repos) or c[0], *c[1:]] if c else c for c in (SANDBOX, SANDBOX_STOP))
+
 
 def kill_tree(proc):
     """Stops a command and all it started: git leaves its ssh, its credential helper or a hook running."""
     if os.name == "nt":
+        # By its address: a taskkill.exe left in the folder the agent was started from would be found first.
+        taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
         with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+            subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
     else:
         # Asked first: git then removes its lock files.
         for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 0)):
@@ -399,7 +442,7 @@ def quiet_env():
 
 def git_run(*args, check=True):
     """Runs git; one that doesn't answer in time is a failed command, whatever `check`."""
-    cmd = ["git", *GIT_OPTIONS, *args]
+    cmd = [PROGRAMS.get("git") or "git", *GIT_OPTIONS, *args]
     timeout = NETWORK_TIMEOUT if args[0] in NETWORK_COMMANDS else GIT_TIMEOUT
     try:
         proc = run(cmd, timeout, env=quiet_env())
@@ -448,6 +491,23 @@ def uncommitted(check=False):
 def untracked():
     """New files git doesn't follow, ignored ones aside."""
     return {name for name in git("ls-files", "--others", "--exclude-standard", "-z", check=False).split("\0") if name}
+
+
+def ignored():
+    """Files git ignores, as {name: what it holds now}: a ticket's may stay, unseen, for the next ones (TOD-237).
+
+    A folder ignored as a whole (node_modules/) is one name. Claude's own files are
+    always named one by one, with their size and date: a changed one counts as new.
+    """
+    listed = ("ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+    names = {name: None for name in git(*listed, "--directory", check=False).split("\0")
+             if name and name.casefold() != ".claude/"}  # its files are listed just below
+    for name in git(*listed, "--", ":(icase).claude", ":(icase).mcp.json", check=False).split("\0"):
+        if name:
+            with suppress(OSError):
+                info = os.lstat(REPO / name)
+                names[name] = (info.st_size, info.st_mtime_ns)
+    return names
 
 
 def commits_of(branch, before):
@@ -863,7 +923,16 @@ def run_with_prompt(prompt, *args, timeout):
 
 
 def isolation():
-    return [] if USER_SETTINGS else ["--strict-mcp-config", "--setting-sources", "project,local"]
+    """The settings Claude reads: the repository's own ones, that git follows, never its « local » file.
+
+    .claude/settings.local.json is ignored by git: written by a ticket, its hooks
+    and permissions would hold for the next ones without showing anywhere (TOD-237).
+    """
+    # In a sandbox the file's address means nothing: its content is given instead.
+    own = ["--settings", json.dumps(load_json(CLAUDE_SETTINGS)) if SANDBOX else str(CLAUDE_SETTINGS)] if CLAUDE_SETTINGS else []
+    if USER_SETTINGS:
+        return ["--setting-sources", "user,project", *own]
+    return ["--strict-mcp-config", "--setting-sources", "project", *own]
 
 
 def suggest_branch(card):
@@ -933,7 +1002,7 @@ def push_branch(branch, title):
 def push_github(branch, title):
     """Pushes, then opens the pull request with the GitHub CLI (gh), when it is installed."""
     git("push", "-u", REMOTE, branch)
-    gh = shutil.which("gh")
+    gh = program("gh")
     if not gh:
         log.warning("gh (GitHub CLI) introuvable : pull request à ouvrir à la main")
         return None
@@ -967,7 +1036,10 @@ def push_gitlab(branch, title):
 def claude_path():
     # The native installer puts claude in ~/.local/bin, which is often not on PATH.
     default = Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
-    return shutil.which("claude") or (str(default) if default.exists() else "claude")
+    found = program("claude") or (str(default) if default.exists() else None)
+    if not found:
+        raise FileNotFoundError("« claude » introuvable : installez la CLI Claude Code, ou ajoutez-la au PATH")
+    return found
 
 
 def claude_cmd(*args):
@@ -1395,12 +1467,13 @@ def work(card_path, card, cols, claim_events):
     started = time.monotonic()
     log.info("=== NOUVEAU TICKET : « %s »", title)
 
-    branch, before, new, earlier, files, mr_url = "", None, [], [], set(), None
+    branch, before, new, earlier, files, mr_url, hidden = "", None, [], [], set(), None, None
     SETUP = None
     try:
         # Before the first sandboxed call: naming the branch already runs Claude there.
         SETUP = git_setup() if SANDBOX else None
         update_base()
+        hidden = ignored()  # before the first call to Claude, which names the branch
         branch = branch_for(card)
         log.info("ticket « %s » -> branche %s", title, branch)
         # A failed ticket sent back to En cours resumes on its existing branch.
@@ -1421,6 +1494,8 @@ def work(card_path, card, cols, claim_events):
         new, earlier = commits_of(branch, before)
     # Only when Claude was called: files there before are the user's.
     left = sorted(untracked() - files) if before else []
+    planted = [name for name, held in ignored().items() if name not in hidden or hidden[name] != held] if hidden is not None else []
+    planted.sort(key=lambda name: (not name.casefold().startswith((".claude", ".mcp.json")), name))
     dirty = uncommitted()
     if not dirty:
         switch(BASE_BRANCH, check=False)
@@ -1468,10 +1543,12 @@ def work(card_path, card, cols, claim_events):
         report.append("Fichiers protégés modifiés, branche non poussée : " + ", ".join(guarded))
     if dirty:
         report.append("Attention : modifications non commitées laissées sur la branche.")
-    if left:
-        names = ", ".join(" ".join(name.split()) for name in left[:MAX_FILES_TOLD])
-        more = f" et {len(left) - MAX_FILES_TOLD} autre(s)" if len(left) > MAX_FILES_TOLD else ""
-        report.append(f"Attention : nouveaux fichiers non suivis par git, laissés dans le dépôt : {names}{more}")
+    for found, what in ((left, "nouveaux fichiers non suivis par git"),
+                        (planted, "fichiers ignorés par git, nouveaux ou changés pendant l'essai")):
+        if found:
+            names = ", ".join(" ".join(name.split()) for name in found[:MAX_FILES_TOLD])
+            more = f" et {len(found) - MAX_FILES_TOLD} autre(s)" if len(found) > MAX_FILES_TOLD else ""
+            report.append(f"Attention : {what}, laissés dans le dépôt : {names}{more}")
     report += ["", summary or "(pas de résumé)"]
     add_comment(card, "\n".join(report))
     column = COL_DONE if ok else COL_FAILED
@@ -1633,9 +1710,24 @@ def use(t):
     FORGE = t["forge"]
 
 
+def claude_settings(value, repos):
+    """The settings file given to Claude for every ticket (« claude_settings »), kept out of the repositories."""
+    if not value:
+        return None
+    path = Path(os.path.realpath(value)) if isinstance(value, str) else None
+    if path is None or any(path.is_relative_to(os.path.realpath(r)) for r in repos):
+        sys.exit("« claude_settings » doit être le chemin d'un fichier de réglages de Claude, hors du dépôt traité.")
+    try:
+        if not isinstance(load_json(path), dict):
+            raise ValueError("ce n'est pas un objet JSON")
+    except (OSError, ValueError) as e:
+        sys.exit(f"« claude_settings » illisible : {e}")
+    return path
+
+
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, SANDBOX_STOP, ENV_KEEP, USER_SETTINGS, TARGETS, MAX_ATTEMPTS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, SANDBOX_STOP, ENV_KEEP, USER_SETTINGS, CLAUDE_SETTINGS, TARGETS, MAX_ATTEMPTS
     try:
         cfg = load_json(CONFIG_PATH)
     except FileNotFoundError:
@@ -1660,6 +1752,9 @@ def load_config():
     if boards is not None and not (isinstance(boards, list) and boards and all(isinstance(b, dict) for b in boards)):
         sys.exit("« boards » doit être une liste de tableaux : [{\"board_dir\": …, \"repo\": …}, …].")
     TARGETS = [make_target({**shared, **b}, i) for i, b in enumerate(boards or [cfg])]
+    repos = [t["repo"] for t in TARGETS]
+    CLAUDE_SETTINGS = claude_settings(cfg.get("claude_settings"), repos)
+    find_programs(repos)
     use(TARGETS[0])
 
 
