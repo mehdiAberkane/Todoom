@@ -1,6 +1,6 @@
 # Signer les installeurs : étude
 
-État au 2026-11-20. Les prix viennent des pages des fournisseurs et d'articles récents :
+État au 2026-12-21 (prix du 2026-11-20). Les prix viennent des pages des fournisseurs et d'articles récents :
 à revérifier avant de payer.
 
 ## Ce que la signature changerait
@@ -17,6 +17,22 @@ Les mises à jour ne passent pas par le navigateur, donc n'ont pas la « marque 
 qui déclenche SmartScreen et Gatekeeper, et elles sont déjà protégées par la signature
 Tauri ([cle-de-signature.md](cle-de-signature.md)). **La signature système ne sert qu'à
 la première installation sur chaque machine.**
+
+## Vérifier un installeur sans signature système
+
+Depuis la version qui suit la 0.33.0, chaque release porte (TOD-241) :
+- une **attestation de provenance** par fichier : GitHub certifie qu'il a été produit par le workflow de release de ce dépôt, à partir du commit du tag ;
+- un fichier `SHA256SUMS`.
+
+```powershell
+gh attestation verify .\Todoom_X.Y.Z_x64_en-US.msi --repo mehdiAberkane/Todoom
+(Get-FileHash .\Todoom_X.Y.Z_x64_en-US.msi).Hash   # à comparer à la ligne de SHA256SUMS
+```
+
+Sur Mac et Linux : la même commande `gh`, et `shasum -a 256 -c SHA256SUMS --ignore-missing`.
+La somme seule ne prouve que l'absence d'erreur de téléchargement : elle vient de la même page
+que le fichier. C'est l'attestation qui prouve l'origine. Ni l'une ni l'autre ne supprime les
+alertes de SmartScreen et de Gatekeeper.
 
 ## Options
 
@@ -44,10 +60,14 @@ Pour un usage personnel sur quelques machines : **ne pas payer de signature**. L
 s'affiche qu'à la première installation de chaque poste, et les mises à jour en sont
 exemptes.
 
+**Décision du 2026-12-21 (TOD-241)** : pas de demande à SignPath Foundation pour l'instant.
+Le dépôt est sous licence MIT, donc une candidature est possible. Mais elle se fait au nom de
+l'auteur, sans garantie d'acceptation, pour une alerte vue une seule fois par poste.
+L'attestation de provenance couvre le besoin de vérifier l'origine d'un installeur.
+
 À reconsidérer si Todoom est distribué à d'autres personnes :
 
-1. si le code passe sous licence open source (voir `LICENSE`) : demander la signature
-   Windows gratuite à SignPath Foundation ;
+1. demander la signature Windows gratuite à SignPath Foundation (la licence MIT le permet) ;
 2. pour macOS : Apple Developer Program à 99 $/an, seule voie pour supprimer l'alerte ;
 3. sinon, pour Windows : un certificat OV (~150 à 300 $/an).
 
