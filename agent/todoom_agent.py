@@ -43,6 +43,25 @@ CONFIG_PATH = Path(__file__).with_name("config.json")
 # Fingerprints of the board contexts approved on this computer (TOD-232), out of Drive.
 APPROVED_PATH = Path(__file__).with_name("approved-contexts.json")
 
+# Cards approved on this computer (TOD-261): the agent takes no other. False (« card_approval »
+# in config.json, local too) turns the check off.
+CARD_APPROVAL = True
+APP_ID = "fr.devsecopsforce.todoom"
+
+
+def approvals_path():
+    """agent-approvals.json, next to the app's settings of this computer, out of Drive (as the todoom command finds it)."""
+    if os.environ.get("TODOOM_APPROVALS_FILE"):
+        return Path(os.environ["TODOOM_APPROVALS_FILE"])
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / APP_ID / "agent-approvals.json"
+
+
 # Settings of the board being handled, set by use() from config.json.
 BOARD_DIR = REPO = None
 PROJECT = ""
@@ -1279,6 +1298,56 @@ def approve_context(target, answer=input):
     return True
 
 
+def approval_fingerprint(card, board_dir=None):
+    """SHA-256 of the title, description and board context, NUL between them: as approvalFingerprint (agentApproval.ts)."""
+    board_dir = board_dir or BOARD_DIR
+    try:
+        context = read_json(board_dir / "board.json", board_dir).get("description")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        context = None
+    description = card.get("description")
+    parts = [card.get("title") or "", description if isinstance(description, str) else "", context if isinstance(context, str) else ""]
+    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+
+
+def card_approval(card):
+    """« approved » (as it is now), « changed » (approved, then changed), or « none » on this computer."""
+    try:
+        size = approvals_path().stat().st_size
+        data = json.loads(approvals_path().read_text(encoding="utf-8")) if size <= 5 * 1024 * 1024 else {}
+    except (OSError, ValueError):
+        data = {}
+    cards = data.get("cards") if isinstance(data, dict) else None
+    entry = cards.get(card.get("id")) if isinstance(cards, dict) else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("fingerprint"), str):
+        return "none"
+    return "approved" if entry["fingerprint"] == approval_fingerprint(card) else "changed"
+
+
+_approval_said = set()
+APPROVAL_MARK = "--- Agent (NON APPROUVÉE) ---"
+
+
+def unapproved(card):
+    """Whether the card may not be taken here; then the card says why, once for each version of it."""
+    if not CARD_APPROVAL:
+        return False
+    state = card_approval(card)
+    if state == "approved":
+        return False
+    tag = approval_fingerprint(card)[:12]
+    if (card["id"], tag) not in _approval_said:
+        _approval_said.add((card["id"], tag))
+        log.info("« %s » n'est pas approuvée sur cet ordinateur (%s) : laissée", card.get("title"), state)
+        if not any(c["text"].startswith(APPROVAL_MARK) and tag in c["text"] for c in comments_of(card)):
+            why = ("Elle a changé depuis son approbation (titre, description ou contexte du tableau)."
+                   if state == "changed" else "Elle n'a pas été approuvée sur cet ordinateur.")
+            add_comment(card, f"{APPROVAL_MARK}\n{why} L'agent de {AUTHOR['host']} ne la prend pas : tout ce qu'il lit "
+                              "peut être écrit par quiconque écrit le dossier partagé. Pour qu'il la prenne : bouton "
+                              f"« Approuver pour l'agent » de la carte, ou `todoom agent approve` dans un terminal. ({tag})")
+    return True
+
+
 def run_claude(card, branch):
     items = card.get("checklist") if isinstance(card.get("checklist"), list) else []
     checklist = "\n".join(f"- [{'x' if i.get('done') else ' '}] {i.get('text', '')}" for i in items if isinstance(i, dict))
@@ -1353,6 +1422,9 @@ def process(card_path, card, cols):
         return False
     card = fresh
     title = card["title"]
+    # Read again here: the card or the context may have changed since the listing.
+    if unapproved(card):
+        return False
     if SANDBOX:
         check_setup_since_last_ticket()
     protect_git()
@@ -1645,6 +1717,9 @@ def tick(dry_run=False, only=None):
     for card in (c for c in ordered(column_cards, trigger, board) if id(c) in paths):
         path = paths[id(card)]
         if dry_run:
+            if CARD_APPROVAL and card_approval(card) != "approved":
+                log.info("[dry-run] « %s » n'est pas approuvée sur cet ordinateur : laissée", card["title"])
+                continue
             log.info("[dry-run] prendrait « %s »", card["title"])
         else:
             # One card per turn: a ticket takes long, the next turn reads the board afresh.
@@ -1727,13 +1802,18 @@ def claude_settings(value, repos):
 
 def load_config():
     """config.json holds one board (board_dir, repo… at the top), or several in « boards »."""
-    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, SANDBOX_STOP, ENV_KEEP, USER_SETTINGS, CLAUDE_SETTINGS, TARGETS, MAX_ATTEMPTS
+    global POLL_SECONDS, TICKET_TIMEOUT, SANDBOX, SANDBOX_STOP, ENV_KEEP, USER_SETTINGS, CLAUDE_SETTINGS, TARGETS, MAX_ATTEMPTS, CARD_APPROVAL
     try:
         cfg = load_json(CONFIG_PATH)
     except FileNotFoundError:
         sys.exit(f"{CONFIG_PATH} introuvable : copiez config.example.json et remplissez-le.")
     POLL_SECONDS = cfg.get("poll_seconds", POLL_SECONDS)
     TICKET_TIMEOUT = cfg.get("ticket_timeout_minutes", TICKET_TIMEOUT // 60) * 60
+    CARD_APPROVAL = cfg.get("card_approval", True)
+    if not isinstance(CARD_APPROVAL, bool):
+        sys.exit("« card_approval » doit être true ou false.")
+    if not CARD_APPROVAL:
+        log.warning("card_approval est à false : l'agent prend les cartes de « %s » sans approbation sur cet ordinateur", COL_TRIGGER)
     MAX_ATTEMPTS = cfg.get("max_attempts", 3)
     if not (isinstance(MAX_ATTEMPTS, int) and MAX_ATTEMPTS >= 0):
         sys.exit("« max_attempts » doit être un nombre entier, 0 pour aucune limite.")

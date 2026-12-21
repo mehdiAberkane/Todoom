@@ -58,6 +58,30 @@ pub(crate) async fn save_local_settings(app: AppHandle, content: String) -> Resu
     logged("réglages de ce PC".into(), result)
 }
 
+// ---- Cards approved for the Python agent (TOD-261) --------------------------
+// The agent takes only the cards approved on this computer, by the fingerprint of
+// their title, description and board context: a file next to this computer's
+// settings, out of the synced folder, so no writer of the folder can approve a
+// card. The todoom command and the agent find it at the same place.
+
+pub(crate) fn agent_approvals_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(local_settings_path(app)?.with_file_name("agent-approvals.json"))
+}
+
+#[tauri::command]
+pub(crate) async fn agent_approvals(app: AppHandle) -> Result<Option<String>, String> {
+    blocking(app, |app| read_local_settings(&agent_approvals_path(app)?)).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_agent_approvals(app: AppHandle, content: String) -> Result<(), String> {
+    let result = blocking(app, move |app| {
+        write_local_settings(&agent_approvals_path(app)?, &content)
+    })
+    .await;
+    logged("approbations de l'agent".into(), result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -39,6 +39,8 @@ const COMMANDS: &[&str] = &[
     "set_forge_repos",
     "local_settings",
     "save_local_settings",
+    "agent_approvals",
+    "save_agent_approvals",
     "update_note",
     "save_update_note",
     "restart_app",

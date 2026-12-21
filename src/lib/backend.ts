@@ -91,6 +91,9 @@ export interface Backend {
   localSettings(): Promise<string | null>;
   /** Writes that file whole: a JSON object. */
   saveLocalSettings(content: string): Promise<void>;
+  /** Cards approved for the Python agent on this computer (agentApproval.ts), out of Drive; absent where no agent runs (todoom serve). */
+  agentApprovals?(): Promise<string | null>;
+  saveAgentApprovals?(content: string): Promise<void>;
   /** Snapshots of the data folder, kept on this computer (see snapshots.ts), newest first. */
   listSnapshots(): Promise<SnapshotInfo[]>;
   /** Copies the data files into a snapshot, on the disk's side (TOD-253). False: some aren't downloaded yet, none made. */
@@ -152,6 +155,8 @@ const tauriBackend: Backend = {
   setForgeRepos: (repos, allowed) => invoke("set_forge_repos", { repos, allowed }),
   localSettings: () => invoke<string | null>("local_settings"),
   saveLocalSettings: (content) => invoke("save_local_settings", { content }),
+  agentApprovals: () => invoke<string | null>("agent_approvals"),
+  saveAgentApprovals: (content) => invoke("save_agent_approvals", { content }),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
   takeSnapshot: (name) => invoke<boolean>("take_snapshot", { name }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
@@ -420,6 +425,8 @@ const browserBackend: Backend = {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not a JSON object");
     localStorage.setItem(LOCAL_SETTINGS_KEY, content);
   },
+  agentApprovals: async () => localStorage.getItem("todoom-agent-approvals"),
+  saveAgentApprovals: async (content) => localStorage.setItem("todoom-agent-approvals", content),
   listSnapshots: async () =>
     Object.entries(readSnapshots())
       .map(([name, content]) => ({ name, size: content.length }))
