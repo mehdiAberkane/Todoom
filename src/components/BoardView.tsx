@@ -17,7 +17,7 @@ import type { Actions } from "../lib/store";
 import { dueStatus, formatDue, localGet, localSet, reorder, toISODate, uid } from "../lib/utils";
 import { isAsleep } from "../lib/recurring";
 import { cardColor, prioritiesOf } from "../lib/priority";
-import { checklistDone, openBlockers, type Located } from "../lib/links";
+import { checklistDone, inGroup, openBlockers, partProgress, type Located } from "../lib/links";
 import { mergedHistory } from "../lib/activity";
 import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
@@ -157,6 +157,8 @@ export function BoardView({
   const [labelFilter, setLabelFilter] = useState<string[]>(saved.labels);
   const [priorityFilter, setPriorityFilter] = useState<string[]>(saved.priorities);
   const [dueFilter, setDueFilter] = useState<DueFilter>(saved.due);
+  // A parent card and those grouped under it (TOD-266).
+  const [parentFilter, setParentFilter] = useState<string | null>(saved.parent ?? null);
   // Swimlanes, kept per board on this computer.
   const [laneMode, setLaneMode] = useState<LaneMode>(() => loadLaneMode(board.id));
   const changeLaneMode = (mode: LaneMode) => {
@@ -164,8 +166,8 @@ export function BoardView({
     saveLaneMode(board.id, mode);
   };
   useEffect(() => {
-    saveFilter(board.id, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter });
-  }, [board.id, query, labelFilter, priorityFilter, dueFilter]);
+    saveFilter(board.id, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter, ...(parentFilter ? { parent: parentFilter } : {}) });
+  }, [board.id, query, labelFilter, priorityFilter, dueFilter, parentFilter]);
   const priorities = useMemo(() => prioritiesOf(board), [board]);
   const [openCardId, setOpenCardId] = useState<string | null>(initialOpenCardId);
   // A card asked for while this board is already shown (search, palette, link): open it too.
@@ -203,6 +205,17 @@ export function BoardView({
   const colorFor = useCallback((card: Card) => cardColor(board, card), [board]);
 
   const doneItems = useMemo(() => new Map(cards.map((c) => [c.id, checklistDone(c, index)])), [cards, index]);
+  // Only the cards that group others (TOD-266).
+  const parts = useMemo(
+    () =>
+      new Map(
+        cards.flatMap((c) => {
+          const progress = partProgress(c, index);
+          return progress ? [[c.id, progress] as const] : [];
+        }),
+      ),
+    [cards, index],
+  );
 
   // Only the blocked cards: an empty list made anew each time would redraw their tiles.
   const blockers = useMemo(
@@ -229,7 +242,8 @@ export function BoardView({
       matchesQuery(board, c, sought) &&
       labelFilter.every((l) => c.labels.includes(l)) &&
       (!priorityFilter.length || (!!c.priority && priorityFilter.includes(c.priority))) &&
-      matchesDue(c, dueFilter);
+      matchesDue(c, dueFilter) &&
+      (!parentFilter || inGroup(c, parentFilter));
     const lists: Lists = Object.fromEntries(board.columns.map((c) => [c.id, []]));
     const fallback = board.columns[0]?.id;
     for (const c of [...cards].sort(byOrder)) {
@@ -246,7 +260,7 @@ export function BoardView({
         .map((c) => c.id);
     }
     return lists;
-  }, [cards, board, sought, labelFilter, priorityFilter, dueFilter]);
+  }, [cards, board, sought, labelFilter, priorityFilter, dueFilter, parentFilter]);
 
   const lists = dragLists ?? computed;
   // A column keeps the same list while its cards stay the same: a new one would make
@@ -622,7 +636,8 @@ export function BoardView({
     actions.saveBoard(text ? { ...rest, workingOn: text } : rest);
   };
   const activeColumn = activeId?.startsWith(COL) ? board.columns.find((c) => c.id === activeId.slice(COL.length)) : undefined;
-  const filtering = query.trim() !== "" || labelFilter.length > 0 || priorityFilter.length > 0 || dueFilter !== "";
+  const filtering = query.trim() !== "" || labelFilter.length > 0 || priorityFilter.length > 0 || dueFilter !== "" || !!parentFilter;
+  const parentCard = parentFilter ? index.get(parentFilter) : undefined;
 
   return (
     <div className={`board ${dragGroup > 1 ? "group-drag" : ""}`}>
@@ -707,6 +722,11 @@ export function BoardView({
                 {l.name}
               </button>
             ))}
+            {parentFilter && (
+              <button className="filter-chip on" aria-pressed onClick={() => setParentFilter(null)} title={t("parts.filterClear")}>
+                {t("parts.filterChip", { name: (parentCard && (refOf(parentCard.board, parentCard.card) ?? parentCard.card.title)) ?? "?" })} ✕
+              </button>
+            )}
             {filtering && (
               <>
               <SaveView
@@ -714,7 +734,7 @@ export function BoardView({
                   onSaveView(viewOf(uid(), name, board, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter }, everyBoard))
                 }
               />
-              <button className="btn-ghost small" onClick={() => (setQuery(""), setLabelFilter([]), setPriorityFilter([]), setDueFilter(""))}
+              <button className="btn-ghost small" onClick={() => (setQuery(""), setLabelFilter([]), setPriorityFilter([]), setDueFilter(""), setParentFilter(null))}
                 title={t("board.filterSaved")}>
                 {t("board.clearFilters")}
               </button>
@@ -801,6 +821,7 @@ export function BoardView({
                 priorities={priorities}
                 blockers={blockers}
                 checklistDone={doneItems}
+                parts={parts}
                 boardKey={board.key}
                 comments={comments}
                 attachments={attachments}
@@ -878,6 +899,7 @@ export function BoardView({
               onLink: (type, target) => actions.linkCards(openCard, type, target),
               onUnlink: (targetId) => actions.unlinkCards(openCard, index.get(targetId)?.card, targetId),
               onOpen: openLinked,
+              onFilterParts: () => (setParentFilter(openCard.id), setOpenCardId(null)),
             }}
             transfer={{
               boards: allBoards,

@@ -87,8 +87,10 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom show <carte>
   todoom create <tableau> <titre> [--column <nom>] [--description <texte>]
                 [--label <nom>]... [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]
-                [--template <nom>]            --create-labels : crée les étiquettes qui manquent
+                [--template <nom>] [--parent <carte>]
+                                              --create-labels : crée les étiquettes qui manquent
                                               --template : part d'un modèle de carte
+                                              --parent : fait partie de cette carte (lien part-of)
   todoom templates                            modèles de carte : les tiens, puis bug, feature et audit
   todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>]
                 [--item <texte>]... [--label <nom>]... [--priority <nom> | --no-priority]
@@ -142,7 +144,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom next <tableau> [--column <nom>]      la carte à prendre : première de « À faire »,
                                               libre et non bloquée (null s'il n'y en a pas)
   todoom link <carte> <type> <autre carte>    type : depends-on, blocks, duplicate-of,
-                                              duplicated-by, relates-to (écrit sur les deux cartes)
+                                              duplicated-by, relates-to, part-of, has-part
+                                              (écrit sur les deux cartes)
   todoom unlink <carte> <autre carte>
   todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]
                                               prendre le ticket (refusé s'il est pris par un autre)
@@ -316,6 +319,7 @@ export async function main(argv: string[]): Promise<number> {
       csv: { type: "boolean" },
       details: { type: "boolean" },
       template: { type: "string" },
+      parent: { type: "string" },
       from: { type: "string" },
       rename: { type: "string" },
       item: { type: "string", multiple: true },
@@ -571,9 +575,11 @@ export async function main(argv: string[]): Promise<number> {
       const board = s.board(rest[0]);
       const columnId = o.column ? s.column(board, o.column).id : undefined;
       const q = o.search ? normalize(o.search) : "";
+      const group = o.parent ? s.inGroupOf(o.parent) : () => true;
       const cards = (o.archived ? s.archivedCards(board) : s.cards(board))
         .filter((c) => listed(c, { archived: o.archived, waiting: o.waiting }))
         .filter((c) => !columnId || c.columnId === columnId)
+        .filter(group)
         .filter((c) => !q || normalize(`${c.title}\n${c.description}`).includes(q));
       // Already in the board's order: column by column, each as the app shows it.
       out(cards.map((c) => {
@@ -694,6 +700,7 @@ export async function main(argv: string[]): Promise<number> {
           priority: o.priority ?? null,
           due: o.due ?? null,
           template: o.template,
+          parent: o.parent,
         }),
       );
       return 0;

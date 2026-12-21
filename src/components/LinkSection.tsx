@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Card, LinkType } from "../types";
-import { blocksNoMore, isFinished, knownLinks, LINK_TYPES, type Located } from "../lib/links";
+import { blocksNoMore, createsPartCycle, isFinished, knownLinks, LINK_TYPES, parentsIn, partProgress, type Located } from "../lib/links";
 import { currentRef, refOf, refsIn } from "../lib/shortid";
 import { createsCycle, dependsOnIn } from "../lib/depGraph";
 import { t } from "../lib/i18n";
@@ -14,13 +14,15 @@ export interface LinkProps {
   onLink: (type: LinkType, target: Card) => void;
   onUnlink: (targetId: string) => void;
   onOpen: (boardId: string, cardId: string) => void;
+  /** Shows only this card and those grouped under it on its board (TOD-266). */
+  onFilterParts?: () => void;
 }
 
 /**
  * The card's links, grouped by kind, and a search to add one. Links are written
  * right away on both cards, outside the editor's draft, like the labels window.
  */
-export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps & { card: Card }) {
+export function LinkSection({ card, index, onLink, onUnlink, onOpen, onFilterParts }: LinkProps & { card: Card }) {
   const [type, setType] = useState<LinkType>("dependsOn");
   const [query, setQuery] = useState("");
   const self = index.get(card.id);
@@ -44,14 +46,35 @@ export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps
       setRefused(t(type === "blocks" ? "links.cycleBlocks" : "links.cycle", { other: (other && refOf(other.board, other.card)) ?? target.title }));
       return;
     }
+    // Nor one that would make a card part of itself (TOD-266).
+    if (createsPartCycle(card.id, type, target.id, parentsIn(index))) {
+      const other = index.get(target.id);
+      setRefused(t("parts.cycle", { other: (other && refOf(other.board, other.card)) ?? target.title }));
+      return;
+    }
     setRefused(null);
     onLink(type, target);
     setQuery("");
   };
 
+  const progress = partProgress(card, index);
+
   return (
     <>
       <h4>{t("field.links")}</h4>
+      {progress && (
+        <div className="parts-progress">
+          <span>{t("parts.progress", progress)}</span>
+          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={t("link.hasPart")}>
+            <div className="progress-bar" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
+          </div>
+          {onFilterParts && (
+            <button className="link" onClick={onFilterParts}>
+              {t("parts.filter")}
+            </button>
+          )}
+        </div>
+      )}
       {knownLinks(card).length > 0 && (
         <ul className="links">
           {LINK_TYPES.flatMap((kind) =>

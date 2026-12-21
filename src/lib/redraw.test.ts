@@ -9,7 +9,7 @@ describe("a column is only drawn again for its own cards (TOD-252)", () => {
   const cards = [card("1"), card("2")];
   type P = Parameters<typeof sameColumn>[0];
   const props = {
-    column: { id: "a", name: "A" }, cards, labels: [], priorities: [], blockers: new Map(), checklistDone: new Map(), comments: {}, attachments: {},
+    column: { id: "a", name: "A" }, cards, labels: [], priorities: [], blockers: new Map(), checklistDone: new Map(), parts: new Map(), comments: {}, attachments: {},
     unsavedIds: new Set<string>(), selectedIds: new Set<string>(), onOpen: () => {}, onSelect: () => {}, actions: {}, colorFor: () => null, total: 2,
   } as unknown as P;
 
@@ -21,7 +21,7 @@ describe("a column is only drawn again for its own cards (TOD-252)", () => {
   it("but for anything of its own", () => {
     const changes: Partial<P>[] = [
       { cards: [cards[0]] }, { total: 3 }, { column: { id: "a", name: "B" } }, { dragged: "1" }, { blockers: new Map([["1", ["x"]]]) },
-      { checklistDone: new Map([["2", 1]]) }, { comments: { "1": [1] } }, { attachments: { "2": [1] } }, { unsavedIds: new Set(["1"]) }, { selectedIds: new Set(["2"]) },
+      { checklistDone: new Map([["2", 1]]) }, { parts: new Map([["1", { done: 1, total: 2 }]]) }, { comments: { "1": [1] } }, { attachments: { "2": [1] } }, { unsavedIds: new Set(["1"]) }, { selectedIds: new Set(["2"]) },
     ];
     for (const change of changes) expect(sameColumn(props, { ...props, ...change }), Object.keys(change)[0]).toBe(false);
   });

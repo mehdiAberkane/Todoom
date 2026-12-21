@@ -613,20 +613,23 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         search: z.string().optional().describe("Only cards whose title or description contains this text"),
         archived: z.boolean().optional().describe("List archived cards instead of the ones on the board"),
         waiting: z.boolean().optional().describe("List the routines' next cards still waiting off the board instead (their wakeOn day is to come)"),
+        parent: z.string().optional().describe("Only this parent card (short id) and the cards that are part of it (partOf links)"),
         ...paging(100),
       },
       annotations: readOnly,
     },
-    ({ board: boardName, column, search, archived, waiting, limit, cursor }) =>
+    ({ board: boardName, column, search, archived, waiting, parent, limit, cursor }) =>
       runPage(() => {
         const board = store.board(boardName);
         const columnId = column ? store.column(board, column).id : undefined;
         const q = search ? normalize(search) : "";
+        const group = parent ? store.inGroupOf(parent) : () => true;
         // In the board's order: column by column, each as the app shows it (store.cards).
         return (archived ? store.archivedCards(board) : store.cards(board))
           .filter((c) => listed(c, { archived, waiting }))
           .filter((c) => !columnId || c.columnId === columnId)
           .filter((c) => !q || normalize(`${c.title}\n${c.description}`).includes(q))
+          .filter(group)
           .map((c) => {
             const v = store.view(c, board);
             return {
@@ -674,11 +677,12 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         priority: z.string().optional().describe("Priority level name, e.g. P1; see list_boards"),
         due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Due date, YYYY-MM-DD"),
         template: z.string().optional().describe("Card template by name (list_card_templates); description and priority given here win over its own"),
+        parent: z.string().optional().describe("A card (short id, any board) the new card is part of: linked partOf / hasPart, as link_cards does"),
       },
       annotations: writes,
     },
-    ({ board, title, column, description, labels, createLabels, priority, due, template }) =>
-      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due, template })),
+    ({ board, title, column, description, labels, createLabels, priority, due, template, parent }) =>
+      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due, template, parent })),
   );
 
   server.registerTool(
@@ -1094,7 +1098,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     ({ board, column }) => run(() => store.next(board, { column })),
   );
 
-  const linkType = z.enum(["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"]);
+  const linkType = z.enum(["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo", "partOf", "hasPart"]);
   server.registerTool(
     "link_cards",
     {

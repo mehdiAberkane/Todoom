@@ -5,7 +5,7 @@ import type { Attachment, Board, Card, Column, CardComment, HistoryEvent, LinkTy
 import { cardProblem, attachmentProblem, commentProblem, historyProblem } from "../../src/lib/validate";
 import { nextUpdatedAt, uid } from "../../src/lib/ids";
 import { prioritiesOf } from "../../src/lib/priority";
-import { blocksNoMore, inverseOf, isFinished, isLinkType, withLink, withoutLink } from "../../src/lib/links";
+import { blocksNoMore, createsPartCycle, inGroup, inverseOf, isClosed, isFinished, isLinkType, parentsIn, withLink, withoutLink } from "../../src/lib/links";
 import { archivedNumber, nextNumber, numberLeft, refOf } from "../../src/lib/shortid";
 import { capped, commentPath } from "../../src/lib/activity";
 import { branchName, MR_STATES, safeBranch, webUrl } from "../../src/lib/dev";
@@ -64,6 +64,8 @@ export interface NewCard {
   due?: string | null;
   /** A card template by name, one of the user's or « bug », « feature », « audit » (TOD-192): the fields given win over it. */
   template?: string;
+  /** A card this one is part of (TOD-266), on any board: linked as soon as it is created. */
+  parent?: string;
 }
 
 /** The most cards or links one batch takes (TOD-164). */
@@ -105,10 +107,22 @@ export abstract class CardStore extends BoardStore {
 
   create(boardName: string, title: string, opts: Omit<NewCard, "title"> & { createLabels?: boolean } = {}): CardView {
     const board = this.boardForNewCards(boardName);
+    // The parent is found before anything is written: a wrong one creates nothing.
+    const parent = opts.parent ? this.card(opts.parent) : undefined;
+    if (parent?.card.archivedAt) throw new TodoomError(`La carte ${refOf(parent.board, parent.card) ?? parent.card.id} est archivée`);
     const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
     // Read once: on Google Drive each read of the folder costs.
     const card = this.newCard({ ...board, labels: [...board.labels, ...created] }, { ...opts, title }, this.cards(board));
-    return this.saveWithLabels(board, created, card);
+    const view = this.saveWithLabels(board, created, card);
+    if (!parent) return view;
+    this.link(card.id, "partOf", parent.card.id);
+    return this.view(this.card(card.id).card, this.card(card.id).board);
+  }
+
+  /** The cards of a board grouped under a parent card (TOD-266), the parent itself included when it is on it. */
+  inGroupOf(parentName: string): (card: Card) => boolean {
+    const parent = this.card(parentName).card;
+    return (card) => inGroup(card, parent.id);
   }
 
   /** Several cards at once, under one lock, all checked before any is written (TOD-164). */
@@ -399,6 +413,8 @@ export abstract class CardStore extends BoardStore {
           column: other.board.columns.find((c) => c.id === other.card.columnId)?.name ?? null,
           finished: isFinished(other.card, other.board),
           unblocked: blocksNoMore(other.card, other.board),
+          // Given up (an « abandoned » column): never done, out of a parent's count (TOD-266).
+          ...(l.type === "hasPart" && isClosed(other.card, other.board) && !isFinished(other.card, other.board) ? { closed: true } : {}),
         };
       } catch {
         return { type: l.type, cardId: l.cardId, missing: true };
@@ -414,6 +430,8 @@ export abstract class CardStore extends BoardStore {
         : {}),
       ...(cold ? { filedAway: true } : {}),
       links,
+      // A card that groups others (TOD-266): its finished parts out of all but those given up.
+      ...(card.links.some((l) => l.type === "hasPart") ? { parts: partCount(links) } : {}),
       comments: this.comments(board, card.id, cold),
       attachments,
       history: this.history(board, card.id, cold),
@@ -433,6 +451,7 @@ export abstract class CardStore extends BoardStore {
       const [first, then] = kind === "blocks" ? [a, b] : [b, a];
       throw new TodoomError(`Lien refusé : ${refOf(first.board, first.card) ?? first.card.id} dépend déjà, directement ou par d'autres cartes, de ${refOf(then.board, then.card) ?? then.card.id}. Les deux cartes s'attendraient l'une l'autre.`);
     }
+    if (createsPartCycle(a.card.id, kind, b.card.id, parentsIn(index))) throw partCycle(a, b);
     const saved = this.save(a.board, withLink(a.card, kind, b.card.id), a.card);
     this.save(b.board, withLink(b.card, inverseOf(kind), a.card.id), b.card);
     return this.detail(saved, a.board);
@@ -455,6 +474,7 @@ export abstract class CardStore extends BoardStore {
         });
         if (a.card.id === b.card.id) throw new TodoomError("Une carte ne peut pas être liée à elle-même");
         if (createsCycle(a.card.id, kind, b.card.id, dependsOnIn(index))) throw new TodoomError(`Lien refusé : ${refOf(a.board, a.card)} et ${refOf(b.board, b.card)} s'attendraient l'une l'autre`);
+        if (createsPartCycle(a.card.id, kind, b.card.id, parentsIn(index))) throw partCycle(a, b);
         index.set(a.card.id, { board: a.board, card: withLink(a.card, kind, b.card.id) });
         index.set(b.card.id, { board: b.board, card: withLink(b.card, inverseOf(kind), a.card.id) });
         return { card: refOf(a.board, a.card) ?? a.card.id, type: kind, other: refOf(b.board, b.card) ?? b.card.id };
@@ -839,12 +859,24 @@ function cardColorOf(color: string | null): string | null {
   return c;
 }
 
+/** How far the parts of a card are, from its links as get_card gives them (as partProgress in the app). */
+function partCount(links: ({ type: string; finished?: boolean; column?: string | null; missing?: boolean } & Record<string, unknown>)[]) {
+  const parts = links.filter((l) => l.type === "hasPart" && !l.missing && (l.finished || !l.closed));
+  return { done: parts.filter((l) => l.finished).length, total: parts.length };
+}
+
+/** A card can't be part of itself, even through others (TOD-266). */
+const partCycle = (a: { card: Card; board: Board }, b: { card: Card; board: Board }) =>
+  new TodoomError(`Lien refusé : ${refOf(a.board, a.card) ?? a.card.id} et ${refOf(b.board, b.card) ?? b.card.id} feraient partie l'une de l'autre (directement ou par d'autres cartes)`);
+
 const LINK_NAMES: Record<string, LinkType> = {
   "depends-on": "dependsOn",
   blocks: "blocks",
   "duplicate-of": "duplicateOf",
   "duplicated-by": "duplicatedBy",
   "relates-to": "relatesTo",
+  "part-of": "partOf",
+  "has-part": "hasPart",
 };
 
 /** A link type from its command name (depends-on…) or its stored name (dependsOn…). */

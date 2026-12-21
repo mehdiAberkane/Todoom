@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { blocksNoMore, checklistDone, columnRole, indexCards, inverseOf, isClosed, isFinished, isLinkType, knownLinks, openBlockers, roleByName, roleOfName, withLink, withoutLink } from "./links";
+import { blocksNoMore, checklistDone, createsPartCycle, inGroup, parentsIn, partProgress, columnRole, indexCards, inverseOf, isClosed, isFinished, isLinkType, knownLinks, openBlockers, roleByName, roleOfName, withLink, withoutLink } from "./links";
 import { cardProblem } from "./validate";
 
 const board = (id: string, columns: string[]): Board => ({
@@ -160,3 +160,44 @@ describe("a link of a type this version doesn't know (TOD-94)", () => {
     expect(knownLinks(linked)).toEqual([{ type: "dependsOn", cardId: "b" }]);
   });
 });
+
+describe("a card grouping others (TOD-266)", () => {
+  const b = board("b", ["À faire", "Terminé", "Abandonné"]);
+  const [todo, done, given] = b.columns.map((c) => c.id);
+  const epic = card("epic", "b", todo, { links: [{ type: "hasPart", cardId: "x" }, { type: "hasPart", cardId: "y" }, { type: "hasPart", cardId: "z" }, { type: "hasPart", cardId: "gone" }] });
+  const x = card("x", "b", done, { links: [{ type: "partOf", cardId: "epic" }] });
+  const y = card("y", "b", todo, { links: [{ type: "partOf", cardId: "epic" }] });
+  const z = card("z", "b", given, { links: [{ type: "partOf", cardId: "epic" }] });
+  const index = indexCards([b], { b: [epic, x, y, z] });
+
+  it("reverses part of / contains, and keeps both in the card's format", () => {
+    expect(inverseOf("partOf")).toBe("hasPart");
+    expect(inverseOf("hasPart")).toBe("partOf");
+    expect(isLinkType("partOf") && isLinkType("hasPart")).toBe(true);
+    expect(cardProblem(x)).toBeNull();
+  });
+
+  it("counts its finished cards out of all but those given up, and those found only", () => {
+    expect(partProgress(epic, index)).toEqual({ done: 1, total: 2 });
+    expect(partProgress(y, index)).toBeNull();
+  });
+
+  it("never blocks: a part isn't waited for", () => {
+    expect(openBlockers(y, index)).toEqual([]);
+    expect(openBlockers(epic, index)).toEqual([]);
+  });
+
+  it("refuses a link that would make a card part of itself, at any depth", () => {
+    const parents = parentsIn(index);
+    expect(createsPartCycle("epic", "partOf", "y", parents)).toBe(true);
+    expect(createsPartCycle("y", "hasPart", "epic", parents)).toBe(true);
+    expect(createsPartCycle("epic", "partOf", "epic", parents)).toBe(true);
+    expect(createsPartCycle("y", "partOf", "x", parents)).toBe(false);
+    expect(createsPartCycle("epic", "dependsOn", "y", parents)).toBe(false);
+  });
+
+  it("filters the board on the group: the parent and its cards", () => {
+    expect([epic, x, y, z, card("other", "b", todo)].filter((c) => inGroup(c, "epic")).map((c) => c.id)).toEqual(["epic", "x", "y", "z"]);
+  });
+});
+
