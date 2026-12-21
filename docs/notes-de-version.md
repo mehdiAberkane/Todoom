@@ -14,6 +14,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Un numéro de carte n'est plus réutilisé après un déplacement.** Quand la dernière carte d'un tableau (TOD-41) part vers un autre, la suivante prend TOD-42 : la branche, la PR et les textes qui citent TOD-41 ne désignent plus une autre carte.
 - **La commande `todoom` et le serveur MCP répondent deux à quatre fois plus vite.** Sur un dossier de 1 700 cartes, la recherche passe de 1,6 à 0,8 seconde et l'activité de 2,7 à 0,7. `todoom watch` et `wait_for_change` répondent dès qu'une carte bouge, au lieu de regarder toutes les 5 secondes. Les pages suivantes d'une recherche viennent de la même recherche. Une recherche dans les archives trouve aussi les commentaires des cartes rangées à part.
 - **Toutes les notifications passent par la petite fenêtre de Todoom.** Rappels, échéances du jour, tickets arrivés dans une colonne et idées de la boîte de réception s'affichent comme les PR/MR, en bas à droite de l'écran, même Todoom réduit. Un clic ouvre la carte. Un rappel reste affiché jusqu'à ce que tu le fermes. Elles n'apparaissent plus dans le centre de notifications de Windows, et ignorent « Ne pas déranger ».
+- **L'application reste plus fluide quand des cartes changent.** Après le changement d'une carte, seul ce qui la concerne est relu et recalculé, au lieu de tous les tableaux.
 
 ## v0.32.2
 

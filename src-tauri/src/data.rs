@@ -734,7 +734,15 @@ pub(crate) fn read_file(path: &Path) -> std::io::Result<String> {
 }
 
 #[tauri::command]
-pub(crate) async fn load_all(app: AppHandle, since: Option<String>) -> Result<Loaded, String> {
+pub(crate) async fn load_all(
+    app: AppHandle,
+    since: Option<String>,
+    took: Option<(u32, u32)>,
+) -> Result<Loaded, String> {
+    // Only the page knows how long the load before took there (TOD-247).
+    if let Some((received, drawn)) = took {
+        log::info!("page : fichiers reçus en {received} ms, relus et affichés en {drawn} ms");
+    }
     blocking(app, move |app| {
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
