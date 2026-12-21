@@ -142,6 +142,21 @@ ou la variable `TODOOM_AGENT` (le serveur MCP signe « Claude » par défaut), e
 `todoom serve [--port 8080] [--host 127.0.0.1]` sert l'interface sur le même dossier de
 données : voir « Todoom dans un navigateur » du README (jeton, proxy HTTPS, variables).
 
+Sur un téléphone, l'interface prend une mise en page étroite (liste des tableaux par ☰, une
+colonne par écran, fiche de carte en plein écran ; une carte se déplace par son champ
+« Colonne », ou en la tenant un instant puis en la glissant) et s'installe comme application
+(« Ajouter à l'écran d'accueil »).
+
+**Rappels par ntfy** (TOD-264) : avec `TODOOM_NTFY=https://ntfy.sh/<sujet>` (et
+`TODOOM_NTFY_TOKEN` si le sujet est protégé), `todoom serve` envoie à ce sujet les rappels des
+cartes à leur heure et, à partir de 8 h, les cartes dues le jour même, une fois chacun, même
+quand aucun ordinateur n'est ouvert. L'application ntfy du téléphone, abonnée au même sujet, les
+affiche. Ce réglage n'est que sur le serveur, jamais dans le dossier partagé : un écrivain du
+dossier ne peut pas envoyer les titres des cartes ailleurs. Les heures sont lues dans le fuseau du
+serveur (`TZ`, `Europe/Paris` par défaut dans `compose.yaml`). Au premier lancement, les rappels
+déjà passés ne sont pas renvoyés. Choisir un nom de sujet difficile à deviner : sur ntfy.sh,
+quiconque le connaît lit les messages.
+
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,

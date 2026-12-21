@@ -14,6 +14,12 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       TODOOM_TOKEN: ${TODOOM_TOKEN:?TODOOM_TOKEN manquant (16 caractères au moins), voir le README}
+      # Reminders and due dates to the phone by ntfy (TOD-264), when set in .env:
+      # TODOOM_NTFY=https://ntfy.sh/<a topic of yours>, TODOOM_NTFY_TOKEN if the topic is protected.
+      TODOOM_NTFY: ${TODOOM_NTFY:-}
+      TODOOM_NTFY_TOKEN: ${TODOOM_NTFY_TOKEN:-}
+      # The time reminders are read in (« 2026-12-21T10:00 » has no time zone).
+      TZ: ${TZ:-Europe/Paris}
     volumes:
       - type: bind
         source: ${TODOOM_DATA:?TODOOM_DATA manquant (le dossier de données Todoom), voir le README}

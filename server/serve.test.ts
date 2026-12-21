@@ -85,6 +85,8 @@ describe("todoom serve (TOD-144)", () => {
     const page = await raw(port, "/");
     expect(page.status).toBe(200);
     expect(page.body).toContain('<meta name="todoom-server" content="1" />');
+    // Installable from a phone (TOD-264): the manifest, fetched with the password.
+    expect(page.body).toContain('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />');
     expect(String(page.headers["content-security-policy"])).toContain("script-src 'self'");
     expect((await raw(port, "/assets/app.js")).headers["content-type"]).toContain("javascript");
   });

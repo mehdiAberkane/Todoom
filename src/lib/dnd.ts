@@ -5,7 +5,8 @@ import {
   getFirstCollision,
   KeyboardCode,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type Announcements,
@@ -78,6 +79,9 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
 // Constants: new options at each render would give new sensors, and dnd-kit would
 // then redraw every card (TOD-158).
 const POINTER = { activationConstraint: { distance: 5 } };
+// On a touch screen a finger that moves scrolls the columns (TOD-264): a card is taken
+// only once held still a moment.
+const TOUCH = { activationConstraint: { delay: 250, tolerance: 8 } };
 const KEYBOARD = {
   coordinateGetter: keyboardCoordinates,
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
@@ -89,5 +93,5 @@ const KEYBOARD = {
  * Enter drops, Escape cancels; Enter alone stays free to open a card.
  */
 export function useDragSensors() {
-  return useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD));
+  return useSensors(useSensor(MouseSensor, POINTER), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD));
 }

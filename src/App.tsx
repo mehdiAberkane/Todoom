@@ -432,6 +432,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     setBoardId(id);
     setPage(null);
   };
+  // The board list on a phone (TOD-264): closed once a board or a page is chosen.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => setNavOpen(false), [boardId, page]);
   // Sweep mode (TOD-142): off at each launch, on only when the user asks. One board stays a minute; when the user is
   // in the middle of something (typing, a window open, a drag) or on a page, the sweep looks again a few seconds later.
   const [sweeping, setSweeping] = useState(false);
@@ -514,7 +517,12 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 
   return (
-    <div className={`app ${background ? "has-bg" : ""}`} style={backgroundStyle}>
+    <div className={`app ${background ? "has-bg" : ""} ${navOpen ? "nav-open" : ""}`} style={backgroundStyle}>
+      {/* On a phone (TOD-264) the board list slides in from the left. */}
+      <button className="nav-toggle" onClick={() => setNavOpen((open) => !open)} aria-label={t("nav.toggle")} aria-expanded={navOpen}>
+        ☰
+      </button>
+      {navOpen && <button className="nav-backdrop" onClick={() => setNavOpen(false)} aria-label={t("nav.toggle")} tabIndex={-1} />}
       <Sidebar
         boards={activeBoards}
         trashed={trashedBoards}
