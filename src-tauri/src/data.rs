@@ -134,12 +134,20 @@ pub(crate) fn is_attachment(rel: &str) -> bool {
         ["boards", board, "attachments", card, file] if is_id(board) && is_id(card) && is_attachment_name(file))
 }
 
+/// The shared background image's file, at the top of the folder (TOD-254): isBackgroundFile of dataPaths.ts.
+fn is_background_file(file: &str) -> bool {
+    file.strip_prefix("background-")
+        .and_then(|f| f.strip_suffix(".json"))
+        .is_some_and(is_id)
+}
+
 pub(crate) fn allowed(rel: &str, access: Access) -> bool {
     let id = is_id;
     let json_id = |s: &str| s.strip_suffix(".json").is_some_and(id);
     let parts: Vec<&str> = rel.split('/').collect();
     match (access, parts.as_slice()) {
         (Access::Write, ["settings.json"]) => true,
+        (_, [file]) => is_background_file(file),
         (Access::Write, [".presence", file]) => json_id(file),
         (Access::Write, ["boards", board, "board.json"]) => id(board),
         // The board's project sheet (TOD-127): written by the todoom command, put back by a restore.
@@ -339,7 +347,7 @@ fn is_data_dir(rel: &str) -> bool {
 /// kindOf() of loadFolder.ts, plus the archive and the conflict copies put away.
 fn is_data_file(rel: &str) -> bool {
     match rel.split('/').collect::<Vec<_>>().as_slice() {
-        [file] => file.starts_with("settings"),
+        [file] => file.starts_with("settings") || is_background_file(file),
         [".presence", _] => true,
         ["boards", _, file] => file.starts_with("board") || file.starts_with("info"),
         ["boards", _, "cards" | "agents" | "conflicts", _] => true,
@@ -1625,6 +1633,7 @@ mod tests {
             "boards/mw0abc/cards/mw0xyz.json",
             "boards/mw0abc/comments/mw0xyz/mw1c.json",
             "boards/mw0abc/history/mw0xyz/PC-Main-cli.json",
+            "background-0a1b2c3d.json",
         ] {
             assert!(allowed(ok, Access::Write), "{ok}");
         }
@@ -1637,6 +1646,7 @@ mod tests {
             "boards/mw0abc/comments/mw0xyz/mw1c.json",
             "boards/mw0abc/comments/mw0xyz",
             "boards/mw0abc/history/mw0xyz",
+            "background-0a1b2c3d.json",
         ] {
             assert!(allowed(ok, Access::Remove), "{ok}");
         }
@@ -1654,6 +1664,10 @@ mod tests {
             "boards/b1/cards/sub/c1.json",
             ".presence/../settings.json",
             "settings.json.bak",
+            "background-.json",
+            "background.json",
+            "background-a (1).json",
+            "background-..json",
             "boards\\b1\\board.json",
             "boards/b1/comments/c1/../../board.json",
             "boards/b1/comments/c1/x/y.json",
