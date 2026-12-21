@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, BoardCategory } from "../types";
-import { addCategory, dropBoard, groupBoards, headerItem, moveCategory, nameProblem, removeCategory, renameCategory, sidebarItems, workLeftOf } from "./categories";
+import { addCategory, dropBoard, dropCategory, groupBoards, headerItem, moveCategory, nameProblem, removeCategory, renameCategory, sidebarItems, workLeftOf } from "./categories";
 import { boardProblem, settingsProblem } from "./validate";
 
 const board = (id: string, category?: string, order = 0): Board => ({
@@ -95,5 +95,39 @@ describe("board categories (TOD-203)", () => {
     expect(settingsProblem({ boardCategories: [app] })).toBeNull();
     expect(settingsProblem({ boardCategories: [app, { ...paused, id: "app" }] })).toEqual({ code: "bad_field", field: "boardCategories" });
     expect(settingsProblem({ boardCategories: [{ id: "a", name: "" }] })).toEqual({ code: "bad_field", field: "boardCategories" });
+  });
+
+  describe("dragging a category in the sidebar (TOD-269)", () => {
+    const later: BoardCategory = { id: "later", name: "Plus tard" };
+    const three = [app, paused, later];
+    const all = groupBoards([...boards, board("idea", "later", 5)], three);
+    const order = (list: BoardCategory[] | null) => list?.map((c) => c.id);
+
+    it("goes after the category it is dropped on when going down, before it when going up", () => {
+      expect(order(dropCategory(all, three, headerItem("app"), headerItem("later")))).toEqual(["paused", "later", "app"]);
+      expect(order(dropCategory(all, three, headerItem("later"), headerItem("app")))).toEqual(["later", "app", "paused"]);
+    });
+
+    it("takes the place of the category of the board it is dropped on", () => {
+      expect(order(dropCategory(all, three, headerItem("app"), "kanade"))).toEqual(["paused", "app", "later"]);
+      expect(order(dropCategory(all, three, headerItem("later"), "luna"))).toEqual(["later", "app", "paused"]);
+    });
+
+    it("stays under the boards of no category: dropped on one, it goes first", () => {
+      expect(order(dropCategory(all, three, headerItem("later"), "todoom"))).toEqual(["later", "app", "paused"]);
+    });
+
+    it("changes nothing dropped on itself, on its own board, or when it is unknown", () => {
+      expect(dropCategory(all, three, headerItem("app"), headerItem("app"))).toBeNull();
+      expect(dropCategory(all, three, headerItem("app"), "solaris")).toBeNull();
+      expect(dropCategory(all, three, headerItem("gone"), headerItem("app"))).toBeNull();
+      expect(dropCategory(all, three, "todoom", headerItem("app"))).toBeNull();
+    });
+
+    it("keeps every category once, so the shared settings stay valid", () => {
+      const next = dropCategory(all, three, headerItem("paused"), headerItem("app"))!;
+      expect(settingsProblem({ boardCategories: next })).toBeNull();
+      expect(new Set(order(next))).toEqual(new Set(["app", "paused", "later"]));
+    });
   });
 });

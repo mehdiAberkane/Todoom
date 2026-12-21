@@ -37,7 +37,9 @@ export const workLeftOf = (group: BoardGroup, counts: Record<string, number>) =>
 
 /** Items of the sidebar's sortable list: the board ids, and a header per category (a board id never holds « : »). */
 export const headerItem = (categoryId: string) => `category:${categoryId}`;
-const headerOf = (item: string) => (item.startsWith("category:") ? item.slice("category:".length) : null);
+
+/** The category of a header item, null for a board. */
+export const headerOf = (item: string) => (item.startsWith("category:") ? item.slice("category:".length) : null);
 
 /** The sidebar's list top to bottom: boards of no category, then each category's header and, unless folded, its boards. */
 export function sidebarItems({ loose, groups }: SidebarGroups, folded: ReadonlySet<string>): string[] {
@@ -75,6 +77,24 @@ export function dropBoard(groups: SidebarGroups, folded: ReadonlySet<string>, mo
   }
   const end = moved.findIndex((item, i) => i > at && headerOf(item));
   return { category, ids: moved.slice(start, end < 0 ? undefined : end) };
+}
+
+/**
+ * The categories' new order when one, dragged by its header, is dropped on another item of the
+ * list (TOD-269): in the place of the category that item belongs to, before it when going up,
+ * after it when going down. The boards of no category stay above every category: dropped on
+ * one of them, the category goes first. Null when nothing moves.
+ */
+export function dropCategory(groups: SidebarGroups, categories: BoardCategory[], movedItem: string, overId: string): BoardCategory[] | null {
+  const moved = headerOf(movedItem);
+  const from = categories.findIndex((c) => c.id === moved);
+  if (from < 0) return null;
+  const over = headerOf(overId) ?? groups.groups.find((g) => g.boards.some((b) => b.id === overId))?.category.id;
+  const to = over === undefined ? 0 : categories.findIndex((c) => c.id === over);
+  if (to < 0 || to === from) return null;
+  const next = [...categories];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 
 /** Why a name can't be a category's: empty, or another category's already. */
