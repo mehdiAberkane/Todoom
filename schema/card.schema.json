@@ -149,8 +149,9 @@
         "string",
         "null"
       ],
-      "description": "Git branch of the work on this card.",
-      "maxLength": 255
+      "description": "Git branch of the work on this card: letters, digits and _ . / - only, no leading dash nor « .. ». Another name reads as none.",
+      "maxLength": 255,
+      "pattern": "^(?!-)(?!.*\\.\\.)[\\p{L}\\p{M}\\p{N}_./-]+$"
     },
     "mergeRequest": {
       "type": [

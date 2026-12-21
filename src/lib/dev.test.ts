@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { branchName, branchUrl, mrLabel, slugOf, webUrl } from "./dev";
+import { branchName, branchUrl, mrLabel, safeBranch, slugOf, webUrl } from "./dev";
 import { cardProblem } from "./validate";
 
 describe("branch and merge request", () => {
@@ -27,6 +27,23 @@ describe("branch and merge request", () => {
   it("is checked when files are read", () => {
     expect(cardProblem({ id: "x", branch: "feature/a", mergeRequest: { url: "https://x/-/merge_requests/1", state: "merged" } })).toBeNull();
     expect(cardProblem({ id: "x", mergeRequest: { url: "https://x", state: "done" } })).toEqual({ code: "bad_field", field: "mergeRequest" });
+  });
+});
+
+describe("branch names that can go on a command line (TOD-233)", () => {
+  it("keeps plain names, trimmed", () => {
+    for (const name of ["feat/TOD-51-x", "dependabot/npm_and_yarn/a-1.2", "corrigé/é"]) expect(safeBranch(` ${name} `)).toBe(name);
+  });
+  it("refuses options, spaces, shell characters and « .. »", () => {
+    for (const name of ["-x", "--discard-changes", "x --discard-changes", "a..b", "a;b", "a$(b)", "a`b`", "a\nb", "", " ", "a".repeat(256), null, 3]) {
+      expect(safeBranch(name), String(name)).toBeNull();
+    }
+  });
+  it("never proposes a name it would refuse, whatever the board's format", () => {
+    for (const f of ["{type};rm -rf/{slug}", "--{slug}", "a..{slug}", "$({slug})", "{slug}'\"&|<>"]) {
+      const name = branchName({ id: "c1234567", title: "Un", labels: [] } as unknown as Card, { labels: [] } as unknown as Board, f);
+      expect(safeBranch(name), name).toBe(name);
+    }
   });
 });
 
