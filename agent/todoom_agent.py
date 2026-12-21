@@ -496,7 +496,8 @@ def ignored():
     always named one by one, with their size and date: a changed one counts as new.
     """
     listed = ("ls-files", "--others", "--ignored", "--exclude-standard", "-z")
-    names = {name: None for name in git(*listed, "--directory", check=False).split("\0") if name}
+    names = {name: None for name in git(*listed, "--directory", check=False).split("\0")
+             if name and name.casefold() != ".claude/"}  # its files are listed just below
     for name in git(*listed, "--", ":(icase).claude", ":(icase).mcp.json", check=False).split("\0"):
         if name:
             with suppress(OSError):
