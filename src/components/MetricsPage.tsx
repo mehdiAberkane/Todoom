@@ -22,7 +22,12 @@ interface Props {
 /** Figures for one board, or for every board: what is open, what got done, how long it takes. */
 export function MetricsPage({ boards, cards, history, scope, categories = [], onScope, onOpenCard }: Props) {
   const category = categories.find((c) => scope === `category:${c.id}`);
-  const shown = useMemo(() => (category ? boards.filter((b) => b.category === category.id) : boards), [boards, category]);
+  // A single board: only its own figures are worked out (TOD-252).
+  const shown = useMemo(() => {
+    if (category) return boards.filter((b) => b.category === category.id);
+    const single = boards.filter((b) => b.id === scope);
+    return single.length ? single : boards;
+  }, [boards, category, scope]);
   const all = useMemo(
     () => shown.map((b) => boardMetrics(b, cards[b.id] ?? [], (id) => mergedHistory(history[id]))),
     [shown, cards, history],
@@ -38,7 +43,7 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
     <div className="metrics">
       <header className="metrics-head">
         <h1>{t("metrics.title")}</h1>
-        <select className="settings-select" value={one || category ? scope : "all"} onChange={(e) => onScope(e.target.value)}>
+        <select aria-label={t("metrics.scope")} className="settings-select" value={one || category ? scope : "all"} onChange={(e) => onScope(e.target.value)}>
           <option value="all">{t("metrics.allBoards")}</option>
           {categories.length > 0 && (
             <optgroup label={t("metrics.categories")}>
@@ -143,8 +148,12 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
                 {all.map((m) => {
                   const a = mean(m.cycleTimes);
                   return (
-                    <tr key={m.board.id} onClick={() => onScope(m.board.id)} className="clickable">
-                      <td>{m.board.name}</td>
+                    <tr key={m.board.id} className="clickable">
+                      <td>
+                        <button className="row-open" onClick={() => onScope(m.board.id)}>
+                          {m.board.name}
+                        </button>
+                      </td>
                       <td>{m.open}</td>
                       <td className={m.overdue ? "warn" : ""}>{m.overdue}</td>
                       <td>{m.weekly.reduce((n, w) => n + w.count, 0)}</td>
@@ -185,9 +194,11 @@ function OldestList({ cards, showBoard, onOpen }: { cards: OpenCard[]; showBoard
         const ref = refOf(board, card);
         const column = board.columns.find((c) => c.id === card.columnId)?.name;
         return (
-          <li key={card.id} onClick={() => onOpen(board.id, card.id)}>
+          <li key={card.id}>
             {ref && <span className="card-ref">{ref}</span>}
-            <span className="oldest-title">{card.title}</span>
+            <button className="oldest-title row-open" onClick={() => onOpen(board.id, card.id)}>
+              {card.title}
+            </button>
             <span className="muted">
               {showBoard ? `${board.name} · ` : ""}
               {column}

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
-import { checkSnapshot, restorePlan, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
+import { checkSnapshot, restorePlan, snapshotOf, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
 import { createHttpBackend, downloadExport } from "./httpBackend";
@@ -38,7 +38,8 @@ export interface Backend {
   pickFolder(): Promise<string | null>;
   hostname(): Promise<string>;
   /** Every data file; given the last revision read, only the heartbeats when nothing else changed since. */
-  loadAll(since?: string): Promise<Loaded>;
+  /** `took`: how long the load before took in the page (received, then read and drawn), for the log. */
+  loadAll(since?: string, took?: [number, number]): Promise<Loaded>;
   /**
    * Writes a data file. With `expected` (the updatedAt of the version the content was
    * made from), writes only if the file still has it, else gives back what it holds.
@@ -78,16 +79,22 @@ export interface Backend {
   /** The open pull/merge requests of a repository, as gh or glab print them (see reviews.ts). */
   /** The open and recently merged PR/MR of a repository, as gh's or glab's GraphQL answer. */
   listReviews(forge: string, host: string, path: string): Promise<string>;
+  /** Writes how long a look at the repositories took in the app's log (TOD-251). */
+  logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
   forgeHosts(): Promise<Record<string, boolean>>;
   setForgeHost(host: string, allowed: boolean): Promise<void>;
+  /** Repositories allowed (true) or refused (false) on this computer, by repoKey (TOD-244); null: never asked yet. */
+  forgeRepos(): Promise<Record<string, boolean> | null>;
+  setForgeRepos(repos: string[], allowed: boolean): Promise<void>;
   /** The settings changed on this computer only, as its own file holds them (see localSettings.ts); null when it has none. */
   localSettings(): Promise<string | null>;
   /** Writes that file whole: a JSON object. */
   saveLocalSettings(content: string): Promise<void>;
   /** Snapshots of the data folder, kept on this computer (see snapshots.ts), newest first. */
   listSnapshots(): Promise<SnapshotInfo[]>;
-  saveSnapshot(name: string, content: string): Promise<void>;
+  /** Copies the data files into a snapshot, on the disk's side (TOD-253). False: some aren't downloaded yet, none made. */
+  takeSnapshot(name: string): Promise<boolean>;
   deleteSnapshot(name: string): Promise<void>;
   /** A dry run of a restore (TOD-259): rejects with the reason when the snapshot would be refused. */
   checkSnapshot(name: string): Promise<SnapshotCheck>;
@@ -117,7 +124,7 @@ const tauriBackend: Backend = {
   // save path can only be one the user chose, never one made up by the page.
   pickFolder: () => invoke<string | null>("pick_data_dir", { title: t("setup.pickTitle") }),
   hostname: () => invoke<string>("hostname"),
-  loadAll: (since) => invoke<Loaded>("load_all", { since: since ?? null }),
+  loadAll: (since, took) => invoke<Loaded>("load_all", { since: since ?? null, took: took ?? null }),
   write: (path, content, expected) => invoke("write_file", { path, content, expected }),
   remove: (path, trash) => invoke("remove_path", { path, trash: trash ?? null }),
   listLocalTrash: () => invoke("list_local_trash"),
@@ -138,12 +145,15 @@ const tauriBackend: Backend = {
   readInbox: (name) => invoke<string>("read_inbox", { name }),
   removeInbox: (name) => invoke("remove_inbox", { name }),
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
+  logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
+  forgeRepos: () => invoke<Record<string, boolean> | null>("forge_repos"),
+  setForgeRepos: (repos, allowed) => invoke("set_forge_repos", { repos, allowed }),
   localSettings: () => invoke<string | null>("local_settings"),
   saveLocalSettings: (content) => invoke("save_local_settings", { content }),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
-  saveSnapshot: (name, content) => invoke("save_snapshot", { name, content }),
+  takeSnapshot: (name) => invoke<boolean>("take_snapshot", { name }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
   checkSnapshot: (name) => invoke<SnapshotCheck>("check_snapshot", { name }),
   restoreSnapshot: (name) => invoke<Restored>("restore_snapshot", { name }),
@@ -172,6 +182,15 @@ const readForgeHosts = (): Record<string, boolean> => {
     return JSON.parse(localStorage.getItem(FORGE_HOSTS_KEY) ?? "{}");
   } catch {
     return {};
+  }
+};
+
+const FORGE_REPOS_KEY = "todoom-forge-repos";
+const readForgeRepos = (): Record<string, boolean> | null => {
+  try {
+    return JSON.parse(localStorage.getItem(FORGE_REPOS_KEY) ?? "null");
+  } catch {
+    return null;
   }
 };
 
@@ -376,10 +395,14 @@ const browserBackend: Backend = {
     localStorage.setItem(INBOX_KEY, JSON.stringify(all));
   },
   // No gh or glab in a browser: a test puts their output in localStorage, by "forge:host/path".
+  logReviewPass: async () => {},
   listReviews: async (forge, host, path) => {
     // The same rule as the app: a host other than the default ones is asked first.
     const choice = readForgeHosts()[host];
     if (!["github.com", "gitlab.com"].includes(host) && choice !== true) throw new Error(`${choice === false ? "refused" : "unapproved"}:${host}`);
+    const repo = `${host}/${path}`.toLowerCase();
+    const repoChoice = readForgeRepos()?.[`${forge}:${repo}`];
+    if (repoChoice !== true) throw new Error(`${repoChoice === false ? "refusedrepo" : "unapprovedrepo"}:${repo}`);
     const all = JSON.parse(localStorage.getItem("todoom-reviews") ?? "{}") as Record<string, string>;
     const output = all[`${forge}:${host}/${path}`];
     if (output === undefined) throw new Error("desktop");
@@ -388,6 +411,9 @@ const browserBackend: Backend = {
   },
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
+  forgeRepos: async () => readForgeRepos(),
+  setForgeRepos: async (repos, allowed) =>
+    localStorage.setItem(FORGE_REPOS_KEY, JSON.stringify({ ...readForgeRepos(), ...Object.fromEntries(repos.map((r) => [r, allowed])) })),
   localSettings: async () => localStorage.getItem(LOCAL_SETTINGS_KEY),
   saveLocalSettings: async (content) => {
     const parsed = JSON.parse(content);
@@ -398,7 +424,11 @@ const browserBackend: Backend = {
     Object.entries(readSnapshots())
       .map(([name, content]) => ({ name, size: content.length }))
       .sort((a, b) => b.name.localeCompare(a.name)),
-  saveSnapshot: async (name, content) => writeSnapshots({ ...readSnapshots(), [name]: content }),
+  takeSnapshot: async (name) => {
+    const files = Object.entries(readFs()).map(([path, content]) => ({ path, content }));
+    writeSnapshots({ ...readSnapshots(), [name]: JSON.stringify(snapshotOf(files, "navigateur")) });
+    return true;
+  },
   checkSnapshot: async (name) => {
     const raw = readSnapshots()[name];
     if (raw === undefined) throw new Error(`${name} introuvable`);

@@ -86,6 +86,12 @@ export function MyWork({
   const summaries = useMemo(() => projectSummaries(boards, cards, reviews, releases), [boards, cards, reviews, releases]);
   const columns = useMemo(() => workColumns(boards, cards, chosen, only), [boards, cards, chosen, only]);
   const total = columns.reduce((n, c) => n + c.items.length, 0);
+  // The same lists while nothing moved: a new one would draw each card again.
+  const levels = useMemo(() => new Map(boards.map((b) => [b.id, prioritiesOf(b)])), [boards]);
+  const blockers = useMemo(
+    () => new Map(columns.flatMap((c) => c.items.map(({ card }) => [card.id, openBlockers(card, index).map((b) => b.card.title)] as const))),
+    [columns, index],
+  );
   const now = Date.now();
 
   // Every column name used on a board, once, so any of them can be picked.
@@ -183,7 +189,7 @@ export function MyWork({
       <div className="my-work-columns" title={t("myWork.columnsTitle")}>
         <span className="muted">{t("myWork.columns")}</span>
         {allNames.map((name) => (
-          <button key={name} className={`filter-chip ${isChosen(name) ? "on" : ""}`} onClick={() => toggle(name)}>
+          <button key={name} aria-pressed={isChosen(name)} className={`filter-chip ${isChosen(name) ? "on" : ""}`} onClick={() => toggle(name)}>
             {name}
           </button>
         ))}
@@ -213,8 +219,8 @@ export function MyWork({
                       card={card}
                       cardRef={refOf(board, card)}
                       labels={board.labels}
-                      priorities={prioritiesOf(board)}
-                      blockers={openBlockers(card, index).map((b) => b.card.title)}
+                      priorities={levels.get(board.id)!}
+                      blockers={blockers.get(card.id)}
                       commentCount={comments[card.id]?.length ?? 0}
                     />
                     <div className="my-work-origin">

@@ -1,0 +1,23 @@
+# Looks each week for known vulnerabilities in the Docker image people run, the one the
+# latest release published (TOD-242): found after its release, a flaw shows nowhere else.
+# Red: raise the base image's digest in the Dockerfile, then release.
+name: Image scan
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ghcr.io/mehdiaberkane/todoom:latest
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

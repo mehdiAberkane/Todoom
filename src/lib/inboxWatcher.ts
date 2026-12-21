@@ -89,7 +89,7 @@ export function useInbox(
         }
         setIssues(found);
         if (added.length && notifySettings(settings).enabled) {
-          show([{ title: t("inbox.notifyTitle"), body: added.length === 1 ? added[0] : t("inbox.notifyMany", { n: added.length }) }]).catch(() => {});
+          show([{ tone: "info", title: t("inbox.notifyTitle"), body: added.length === 1 ? added[0] : t("inbox.notifyMany", { n: added.length }) }]).catch(() => {});
         }
       } catch (e) {
         console.warn("boîte de réception", e);

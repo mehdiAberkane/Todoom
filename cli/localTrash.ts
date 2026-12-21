@@ -4,9 +4,10 @@
 // src/lib/localTrash.ts.
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BilingualError } from "../src/lib/bilingual";
 import { clipLabel, isTrashName, isTrashPath, kindOfPaths, parseTrashEntry, trashKindOf, trashName, trashToPrune, type TrashEntry } from "../src/lib/localTrash";
 
-export class TrashError extends Error {}
+export class TrashError extends BilingualError {}
 
 /** Copies a file or a folder, links neither followed nor copied; gives the bytes copied. */
 function copyTree(from: string, to: string): number {
@@ -66,7 +67,7 @@ export class LocalTrash {
   keep(root: string, paths: string[], opts: { label: string; by: TrashWho; group?: string; now?: Date }): string | null {
     const wanted = paths.filter((p) => existsSync(join(root, ...p.split("/"))));
     if (!wanted.length) return null;
-    for (const p of wanted) if (!isTrashPath(p)) throw new TrashError(`Corbeille locale : ${p} n'est pas un chemin de tableau.`);
+    for (const p of wanted) if (!isTrashPath(p)) throw new TrashError(`Corbeille locale : ${p} n'est pas un chemin de tableau.`, `Local trash: ${p} is not a path of a board.`);
     const name = opts.group && isTrashName(opts.group) ? opts.group : trashName(opts.now);
     const before = this.read(name);
     let size = before?.size ?? 0;
@@ -118,7 +119,7 @@ export class LocalTrash {
     const entry = isTrashName(name.trim()) ? this.read(name.trim()) : null;
     if (!entry) {
       const names = this.list().map((e) => e.name);
-      throw new TrashError(`« ${name} » n'est pas dans la corbeille locale${names.length ? ` (${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""})` : " : elle est vide"}.`);
+      throw new TrashError(`« ${name} » n'est pas dans la corbeille locale${names.length ? ` (${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""})` : " : elle est vide"}.`, `“${name}” is not in the local trash.`);
     }
     return entry;
   }
@@ -135,7 +136,7 @@ export class LocalTrash {
     for (const rel of files) {
       const target = join(root, ...rel.split("/"));
       this.refuse(target);
-      if (existsSync(target)) throw new TrashError(`Restauration refusée : ${rel} existe déjà dans le dossier Todoom, rien n'a été remis.`);
+      if (existsSync(target)) throw new TrashError(`Restauration refusée : ${rel} existe déjà dans le dossier Todoom, rien n'a été remis.`, `Restore refused: ${rel} already exists in the Todoom folder, nothing was put back.`);
     }
     for (const rel of files) {
       const target = join(root, ...rel.split("/"));

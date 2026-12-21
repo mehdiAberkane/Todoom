@@ -1,8 +1,14 @@
-import { ask } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./backend";
 import { webUrl } from "./dev";
 import { t } from "./i18n";
+
+/**
+ * A question of the desktop app, in a window of the system over its own; without
+ * buttons named, yes or no. False when it could not be asked.
+ */
+export const askUser = (message: string, buttons: { ok?: string; cancel?: string } = {}) =>
+  invoke<boolean>("ask_user", { message, ...buttons }).catch(() => false);
 
 /**
  * Opens a web address in the system's browser, never inside the app's window.
@@ -15,6 +21,6 @@ export async function openExternal(text: string) {
     window.open(url, "_blank", "noopener,noreferrer");
     return;
   }
-  if (url.startsWith("http:") && !(await ask(t("link.insecure", { url: url.slice(0, 200) }), { title: "Todoom", kind: "warning" }).catch(() => false))) return;
-  await openUrl(url).catch(() => {});
+  if (url.startsWith("http:") && !(await askUser(t("link.insecure", { url: url.slice(0, 200) })))) return;
+  await invoke("open_web_address", { url }).catch(() => {});
 }

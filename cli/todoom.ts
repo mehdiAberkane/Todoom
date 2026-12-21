@@ -8,7 +8,7 @@ import { findDataDir, identity, listed, normalize, Store, TodoomError, type Boar
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
-import { createTodoomServer, defaultStateDir, isLoopback } from "../server/serve";
+import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
@@ -150,7 +150,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom branch <carte> [--save]              nom de la branche du ticket (texte seul), celui
                                               de la carte ou celui proposé par le format du
                                               tableau ; --save l'enregistre sur la carte.
-                                              Ex. : git switch -c $(todoom branch SOL-42 --save)
+                                              Ex. : git switch -c "$(todoom branch SOL-42 --save)"
   todoom comment <carte> <texte>              commentaire daté et signé (PC, TODOOM_AGENT)
   todoom comment edit <carte> <id> <texte>    corrige un de ses commentaires
   todoom comment delete <carte> <id> [--force]
@@ -339,7 +339,9 @@ export async function main(argv: string[]): Promise<number> {
   const need = (n: number, usage: string) => {
     if (rest.length < n) throw new TodoomError(`Usage : todoom ${usage}`);
   };
-  const store = () => new Store(findDataDir(o.dir), identity("cli", o.as));
+  // One for the whole command: warm() leaves in it what the operation then uses.
+  let opened: Store | undefined;
+  const store = () => (opened ??= new Store(findDataDir(o.dir), identity("cli", o.as)));
   // Run by an agent (no terminal, TODOOM_AGENT, --as): the MCP server's guards (TOD-231).
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
@@ -368,7 +370,10 @@ export async function main(argv: string[]): Promise<number> {
       await new Promise<void>((ready, fail) => server.once("error", fail).listen(port, host, ready));
       console.error(`Todoom : http://${host.includes(":") ? `[${host}]` : host}:${port} (dossier ${dataDir})`);
       if (!isLoopback(host)) console.error("Ouvert au réseau : sans proxy HTTPS devant, le jeton passe en clair.");
-      await new Promise((done) => server.once("close", done));
+      // docker stop, systemd or Ctrl+C: stopped here rather than killed after ten seconds (TOD-242).
+      const closed = new Promise((done) => server.once("close", done));
+      for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void stopServer(server));
+      await closed;
       return 0;
     }
 
@@ -594,10 +599,12 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "search":
+      await store().warm({ comments: true });
       out(store().search(rest.join(" "), { archived: o.archived, label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
       return 0;
 
     case "doctor":
+      await store().warmFolder();
       out(o.fix ? store().repairFolder() : store().checkFolder());
       return 0;
 
@@ -645,6 +652,7 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "activity":
+      await store().warmActivity(o.period);
       out(store().activity({ period: o.period, board: o.board, who: o.who, kind: o.kind, limit: whole(o.limit, "--limit") }));
       return 0;
 
@@ -658,6 +666,7 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "metrics":
+      await store().warm({ history: true, board: rest.join(" ") });
       out(rest.length ? store().metrics(rest.join(" ")) : store().allMetrics());
       return 0;
 
@@ -871,6 +880,8 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
   process.exit(0);
 });
 
+// Files are read many at once (Store.warm): more threads than the 4 by default.
+process.env.UV_THREADPOOL_SIZE ??= "16";
 main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;

@@ -19,6 +19,9 @@ export function Markdown({ text, onToggleTask }: { text: string; onToggleTask?: 
   );
 }
 
+/** The words of a line, without its formatting: what its checkbox is called. */
+const textOf = (nodes: Inline[]): string => nodes.map((n) => ("c" in n ? textOf(n.c) : n.v)).join("");
+
 function BlockView({ block, onToggleTask }: { block: Block; onToggleTask?: (line: number) => void }) {
   switch (block.t) {
     case "h": {
@@ -57,7 +60,7 @@ function BlockView({ block, onToggleTask }: { block: Block; onToggleTask?: (line
           {block.items.map((item) => (
             <li key={item.line} className={item.task !== null ? "md-task" : undefined} style={item.level ? { marginLeft: item.level * 18 } : undefined}>
               {item.task !== null && (
-                <input
+                <input aria-label={textOf(item.c)}
                   type="checkbox"
                   checked={item.task}
                   disabled={!onToggleTask}
@@ -143,6 +146,8 @@ function Inlines({ nodes }: { nodes: Inline[] }) {
 /** Read view of a text with a button to edit it; a click on the text (not on a link or box) edits it too. */
 export function MarkdownView({ text, onEdit, onToggleTask }: { text: string; onEdit: () => void; onToggleTask?: (line: number) => void }) {
   return (
+    // A shortcut of the mouse: from the keyboard, the « Modifier » button above does the same.
+    // eslint-disable-next-line no-restricted-syntax
     <div className="md-view" onClick={(e) => (e.target as HTMLElement).closest("a, input") || onEdit()} title={t("md.clickToEdit")}>
       <Markdown text={text} onToggleTask={onToggleTask} />
     </div>

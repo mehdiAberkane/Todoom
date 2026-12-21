@@ -1,3 +1,4 @@
+import { colorName } from "../lib/colorNames";
 import { useState } from "react";
 import type { Board, Label } from "../types";
 import { LABEL_COLORS, uid } from "../lib/utils";
@@ -85,7 +86,7 @@ function ItemList({
         {items.map((l, index) => (
           <li key={l.id}>
             <ColorPicker value={l.color} onChange={(c) => patch(l.id, { color: c })} />
-            <input
+            <input aria-label={t("labels.name")}
               defaultValue={l.name}
               maxLength={LIMITS.name}
               onBlur={(e) => e.target.value.trim() && e.target.value !== l.name && patch(l.id, { name: e.target.value.trim() })}
@@ -100,7 +101,7 @@ function ItemList({
       </ul>
       <div className="label-new">
         <ColorPicker value={color} onChange={setColor} />
-        <input placeholder={placeholder} value={name} maxLength={LIMITS.name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <input aria-label={placeholder} placeholder={placeholder} value={name} maxLength={LIMITS.name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
         <button className="btn-primary" onClick={add}>
           {t("common.create")}
         </button>
@@ -113,7 +114,7 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (c: string)
   const [open, setOpen] = useState(false);
   return (
     <div className="color-picker">
-      <button className="swatch" style={{ background: value }} onClick={() => setOpen((o) => !o)} title={t("labels.color")} />
+      <button className="swatch" style={{ background: value }} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`${t("labels.color")} : ${colorName(value)}`} title={t("labels.color")} />
       {open && (
         <div className="swatches">
           {LABEL_COLORS.map((c) => (
@@ -121,6 +122,9 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (c: string)
               key={c}
               className={`swatch ${c === value ? "on" : ""}`}
               style={{ background: c }}
+              aria-pressed={c === value}
+              aria-label={colorName(c)}
+              title={colorName(c)}
               onClick={() => {
                 onChange(c);
                 setOpen(false);

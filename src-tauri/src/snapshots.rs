@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 // ---- Snapshots -------------------------------------------------------------
 // A dated copy of the data files, kept on this computer, outside the synced
@@ -98,18 +99,77 @@ pub(crate) async fn list_snapshots(app: AppHandle) -> Result<Vec<SnapshotInfo>, 
     .await
 }
 
+/// A snapshot as it is written, the same as snapshotOf in snapshots.ts (snapshot.cases.json).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Snapshot {
+    version: u8,
+    created_at: String,
+    host: String,
+    files: BTreeMap<String, String>,
+}
+
+/// The files a restore may write back, the presence files apart. Not the agent's state,
+/// the conflict copies, nor a file with a name Todoom doesn't write (TOD-216).
+pub(crate) fn restorable(rel: &str) -> bool {
+    allowed(rel, Access::Write) && !rel.starts_with(".presence/")
+}
+
+/// A snapshot of the files read; those that aren't valid JSON are left out: they would
+/// be restored broken, and the last good copy is in an earlier snapshot.
+pub(crate) fn snapshot_of(files: Vec<FileEntry>, host: String, now: SystemTime) -> Snapshot {
+    let files = files
+        .into_iter()
+        .map(FileEntry::into_parts)
+        .filter(|(rel, content)| {
+            restorable(rel) && serde_json::from_str::<serde::de::IgnoredAny>(content).is_ok()
+        })
+        .collect();
+    Snapshot {
+        version: 1,
+        created_at: iso(now),
+        host,
+        files,
+    }
+}
+
+/// Copies the data files into a snapshot, straight from the folder and the cache: the
+/// page never holds them (TOD-253). False when some aren't downloaded yet, as the copy
+/// would miss them. The archive kept apart is in it too (TOD-122): refused, over the caps
+/// of a load, the snapshot fails and says why rather than leaving it out unseen.
 #[tauri::command]
-pub(crate) async fn save_snapshot(
-    app: AppHandle,
-    name: String,
-    content: String,
-) -> Result<(), String> {
-    blocking(app, move |app| {
+pub(crate) async fn take_snapshot(app: AppHandle, name: String) -> Result<bool, String> {
+    let what = format!("instantané {name}");
+    let result = blocking(app, move |app| {
+        let started = Instant::now();
+        let path = snapshot_path(app, &name)?;
+        let state = app.state::<AppState>();
+        let root = data_root(&state)?;
+        let loaded = load_files_since(
+            &root,
+            &state.files,
+            &state.reading,
+            LOAD_DEADLINE,
+            read_file,
+            None,
+        )?;
+        let Some(mut files) = loaded.whole() else {
+            return Ok(false);
+        };
+        files.extend(read_archive_files(&root, None)?);
+        let snapshot = snapshot_of(files, hostname(), SystemTime::now());
+        let content = serde_json::to_string(&snapshot).map_err(|e| e.to_string())?;
         check_snapshot_size(content.len() as u64)?;
-        serde_json::from_str::<serde_json::Value>(&content).map_err(|e| e.to_string())?;
-        write_atomic(&snapshot_path(app, &name)?, &content)
+        write_atomic(&path, &content)?;
+        log::info!(
+            "instantané {name} : {} fichiers en {} ms",
+            snapshot.files.len(),
+            started.elapsed().as_millis()
+        );
+        Ok(true)
     })
-    .await
+    .await;
+    logged(what, result)
 }
 
 #[tauri::command]
@@ -135,7 +195,6 @@ pub(crate) struct Restored {
 /// written, so this alone is the dry run made after each snapshot (TOD-259).
 #[allow(clippy::type_complexity)]
 fn checked(snapshot: &SnapshotFile) -> Result<(Vec<(&String, &String)>, Vec<String>), String> {
-    let restorable = |rel: &str| allowed(rel, Access::Write) && !rel.starts_with(".presence/");
     let stays_inside = |rel: &str| {
         rel.split('/')
             .all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains(['\\', ':']))
@@ -377,6 +436,34 @@ mod tests {
         assert!(root.join("boards/b1/cards/old.json").exists());
         assert!(root.join("boards/b1/board.json").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The same cases as src/lib/snapshots.test.ts: a snapshot of the app is the command's
+    /// and the other way round, and each restores it (TOD-253).
+    #[test]
+    fn a_snapshot_is_the_same_as_the_commands_and_restores() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/lib/snapshot.cases.json")).unwrap();
+        let folder = cases["folder"].as_array().unwrap().iter().map(|f| {
+            let text = |key: &str| f[key].as_str().unwrap().to_string();
+            FileEntry::new(text("path"), text("content"))
+        });
+        // 2026-11-22T08:00:00Z
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_334_400);
+        let made = snapshot_of(folder.collect(), "PC".into(), at);
+        assert_eq!(serde_json::to_value(&made).unwrap(), cases["snapshot"]);
+
+        let root =
+            std::env::temp_dir().join(format!("todoom-restore-cases-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let theirs: SnapshotFile = serde_json::from_value(cases["snapshot"].clone()).unwrap();
+        let restored = restore_into(&root, &theirs).unwrap();
+        assert_eq!((restored.written, restored.skipped.len()), (9, 0));
+        for (rel, content) in &theirs.files {
+            assert_eq!(&fs::read_to_string(root.join(rel)).unwrap(), content);
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

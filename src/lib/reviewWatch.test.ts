@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "./reviews";
-import { allowed, AWAY_LONG_MS, freshOutcomes, isBot, MAX_POPUPS, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
+import { allowed, AWAY_LONG_MS, boardRepos, freshOutcomes, isBot, MAX_POPUPS, MAX_WATCHED, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
 import { SETTLE_GAP_MS, SETTLE_MS, type Settling } from "./settling";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
@@ -137,11 +137,20 @@ describe("what is shown", () => {
 
   it("only watches a host other than github.com and gitlab.com once allowed on this computer", () => {
     const boards = [{ id: "a", repo: "https://evil.test/g/p" }, { id: "b", repo: "https://git.example.fr/g/p" }, { id: "c", repo: "https://gitlab.com/g/p" }] as Board[];
-    expect(watchedRepos(boards).map((w) => w.board.id)).toEqual(["c"]);
-    expect(watchedRepos(boards, { "evil.test": false, "git.example.fr": true }).map((w) => w.board.id)).toEqual(["b", "c"]);
+    const all = Object.fromEntries(boardRepos(boards).map((w) => [w.key, true]));
+    expect(watchedRepos(boards, {}, all).map((w) => w.board.id)).toEqual(["c"]);
+    expect(watchedRepos(boards, { "evil.test": false, "git.example.fr": true }, all).map((w) => w.board.id)).toEqual(["b", "c"]);
   });
 
-  it("watches each repository once, not those of boards in the trash", () => {
+  it("only watches a repository allowed on this computer, and a limited number (TOD-244)", () => {
+    const boards = Array.from({ length: 300 }, (_, i) => ({ id: `b${i}`, repo: `https://github.com/o/r${i}` })) as Board[];
+    expect(watchedRepos(boards, {}, {})).toEqual([]);
+    expect(watchedRepos(boards, {}, { "github:github.com/o/r7": true, "github:github.com/o/r8": false }).map((w) => w.board.id)).toEqual(["b7"]);
+    const all = Object.fromEntries(boardRepos(boards).map((w) => [w.key, true]));
+    expect(watchedRepos(boards, {}, all)).toHaveLength(MAX_WATCHED);
+  });
+
+  it("names each repository once, not those of boards in the trash", () => {
     const boards = [
       { id: "a", repo: "https://github.com/o/r" },
       { id: "b", repo: "git@github.com:o/r.git" },
@@ -149,7 +158,7 @@ describe("what is shown", () => {
       { id: "c", repo: "https://gitlab.com/g/p", archivedAt: "x" },
       { id: "d" },
     ] as Board[];
-    expect(watchedRepos(boards).map((w) => [w.key, w.board.id])).toEqual([["github:github.com/o/r", "a"]]);
+    expect(boardRepos(boards).map((w) => [w.key, w.board.id])).toEqual([["github:github.com/o/r", "a"]]);
   });
 });
 

@@ -130,6 +130,16 @@ export function archivedNumber(board: Pick<Board, "archivedNumber">, cards: Pick
 }
 
 /**
+ * The number a board must keep once `card` has left for another board (TOD-228), when it
+ * was its highest: the next card would take it, and the branch, PR and texts naming
+ * « TOD-41 » would then mean another card. Null when there is nothing to keep.
+ */
+export function numberLeft(board: Pick<Board, "archivedNumber">, card: Pick<Card, "id" | "number">, cards: Pick<Card, "id" | "number">[]): number | null {
+  const next = nextNumber(cards.filter((c) => c.id !== card.id), board.archivedNumber);
+  return validNumber(card.number) && card.number >= next ? card.number : null;
+}
+
+/**
  * Number for a new card of a board: one more than the highest, archived cards included,
  * and above `floor`, the board's archivedNumber.
  */

@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Board, BoardCategory, Card, CustomTemplate } from "./types";
 
-import "./App.css";
-import "./themes.css";
 import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
@@ -12,25 +10,20 @@ import { useUpdater } from "./lib/updater";
 import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
 import { useSettingsLayers } from "./lib/settingsLayers";
-import { getLang, setLang, systemLang, t } from "./lib/i18n";
+import { getLang, systemLang, t } from "./lib/i18n";
+import { useLanguage } from "./lib/useLanguage";
 import { localGet, localSet, toISODate } from "./lib/utils";
 import { Sidebar } from "./components/Sidebar";
 import { SWEEP_MS, SWEEP_RETRY_MS, nextSweepBoard, sweepBusy } from "./lib/sweep";
 import { BoardView } from "./components/BoardView";
 import { Setup } from "./components/Setup";
-import { HealthSection } from "./components/HealthSection";
-import { SettingsPage } from "./components/SettingsPage";
 import { defaultTemplate } from "./lib/templates";
 import { useAppearance } from "./lib/theme";
 import { veilOf } from "./lib/appearance";
-import { MetricsPage } from "./components/MetricsPage";
-import { CategoryPage } from "./components/CategoryPage";
 import { addCategory, moveCategory, removeCategory, renameCategory } from "./lib/categories";
 import { uid } from "./lib/ids";
-import { CalendarPage } from "./components/CalendarPage";
 import { UndoToast } from "./components/UndoToast";
 import { RefusedToast } from "./components/RefusedToast";
-import { ActivityPage } from "./components/ActivityPage";
 import { ViewPage } from "./components/ViewPage";
 import { rescheduled } from "./lib/calendar";
 import { filterFor, loadViews, saveViews, type SavedView } from "./lib/views";
@@ -44,9 +37,11 @@ import { dailySnapshot, snapshotHealth, takeSnapshot } from "./lib/snapshotter";
 import type { SnapshotHealth } from "./lib/snapshots";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
+import { usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
+import { mayShowImage } from "./lib/imageSize";
 import { agenda, dueCards } from "./lib/calendar";
 import { nextOfRoutine, pendingRepeats } from "./lib/recurring";
 import { workLeftByBoard } from "./lib/workLeft";
@@ -62,6 +57,14 @@ import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
 
 /** One empty list, so a board is not drawn again for nothing. */
+// Pages read when they are first shown (TOD-252).
+const SettingsPage = lazy(() => import("./components/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const HealthSection = lazy(() => import("./components/HealthSection").then((m) => ({ default: m.HealthSection })));
+const MetricsPage = lazy(() => import("./components/MetricsPage").then((m) => ({ default: m.MetricsPage })));
+const CategoryPage = lazy(() => import("./components/CategoryPage").then((m) => ({ default: m.CategoryPage })));
+const CalendarPage = lazy(() => import("./components/CalendarPage").then((m) => ({ default: m.CalendarPage })));
+const ActivityPage = lazy(() => import("./components/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+
 const NO_TEMPLATES: CustomTemplate[] = [];
 const NO_CATEGORIES: BoardCategory[] = [];
 
@@ -120,10 +123,16 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const incomplete = status === "loading" || pending.length > 0;
   // The shared settings, under those changed on this computer (TOD-121).
   const layers = useSettingsLayers(backend, data.settings, actions.saveSettings);
+  // An image still inside settings.json goes to its own file (TOD-254).
+  const inlineImage = !!data.settings.background && !data.settings.backgroundFile;
+  useEffect(() => {
+    if (inlineImage && !data.settings.backgroundFile) actions.saveSettings(data.settings);
+    // Once per image found there, not at each change of the settings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inlineImage]);
   const appSettings = layers.settings;
   // Before the settings are read, keep the language last used here rather than flicker.
-  const language = status === "loading" ? getLang() : (appSettings.language ?? systemLang());
-  setLang(language);
+  const language = useLanguage(status === "loading" ? getLang() : (appSettings.language ?? systemLang()));
   useEffect(() => {
     backend.setLanguage(language).catch(() => {});
   }, [language]);
@@ -444,9 +453,11 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     return () => window.clearTimeout(timer);
     // The effect starts again on each board shown, by the sweep or by hand: a minute for each.
   }, [sweeping, board?.id]);
-  const { background, backgroundDim } = appSettings;
+  const { backgroundDim } = appSettings;
+  // Its file is shared: a picture declaring a huge size is left out rather than decoded (TOD-245).
+  const background = useMemo(() => (appSettings.background && mayShowImage(appSettings.background) ? appSettings.background : null), [appSettings.background]);
   useAppearance(appSettings);
-  const backgroundStyle = background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined;
+  const backgroundStyle = useMemo(() => (background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined), [background, backgroundDim]);
 
   useEffect(() => {
     if (board) localSet("todoom-board", board.id);
@@ -459,6 +470,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     openBoard(id);
     setLinkedCard(cardId);
   };
+  // A click on a card's notice in the popup (TOD-212).
+  usePopup(openElsewhere);
   // The board read it when it mounted; don't open it again on a later visit.
   useEffect(() => {
     if (linkedCard) setLinkedCard(null);
@@ -580,6 +593,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             </button>
           </div>
         )}
+        <Suspense fallback={null}>
         {shownCategory ? (
           <CategoryPage
             category={shownCategory}
@@ -704,6 +718,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             </button>
           </div>
         )}
+        </Suspense>
       </main>
       {showPalette && (
         <CommandPalette

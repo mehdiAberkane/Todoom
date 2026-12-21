@@ -1,5 +1,5 @@
 // The data folder as the server reads and writes it, with the rules of the desktop
-// app (data.rs, attachments.rs, reading.rs, inbox.rs, snapshots.rs, archive.rs):
+// app (paths.rs, load.rs, data.rs, attachments.rs, reading.rs, inbox.rs, snapshots.rs, archive.rs):
 // only Todoom's own files, never through a link, never over a file that couldn't
 // be read, atomically. The page is not trusted any more than in the app.
 
@@ -12,9 +12,10 @@ import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
 import { LocalTrash, TrashError } from "../cli/localTrash";
+import { BilingualError } from "../src/lib/bilingual";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
-import { MAX_SNAPSHOT_BYTES, openSnapshot, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
+import { MAX_SNAPSHOT_BYTES, openSnapshot, snapshotOf, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
 import { conflictDestination } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
@@ -25,17 +26,13 @@ export { MAX_SNAPSHOT_BYTES };
 const FOLLOWERS = ["comments", "history", "attachments"];
 
 /** A request the rules refuse: its reason, written by Todoom, is shown to the user. */
-export class Refused extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
-  }
-}
+export class Refused extends BilingualError {}
 
 function noLink(root: string, path: string) {
   try {
     refuseLinks(root, path);
   } catch {
-    throw new Refused(`${path.slice(root.length + 1).split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`);
+    throw new Refused(`${path.slice(root.length + 1).split(sep).join("/")} passe par un lien : refusé, il pourrait mener hors du dossier Todoom.`, `${path.slice(root.length + 1).split(sep).join("/")} goes through a link: refused, it could lead outside the Todoom folder.`);
   }
 }
 
@@ -60,7 +57,7 @@ const sizeOf = (path: string): number | null => {
 /** Joins a relative path to the data folder, refusing anything that could escape it. */
 export function resolve(root: string, rel: string): string {
   const parts = rel.split("/");
-  if (!rel || parts.some((x) => !x || x === "." || x === ".." || x.includes("\\") || x.includes(":") || x.includes("\0"))) throw new Refused(`Chemin invalide : ${rel}`);
+  if (!rel || parts.some((x) => !x || x === "." || x === ".." || x.includes("\\") || x.includes(":") || x.includes("\0"))) throw new Refused(`Chemin invalide : ${rel}`, `Invalid path: ${rel}`);
   const target = join(root, ...parts);
   noLink(root, target);
   return target;
@@ -89,7 +86,7 @@ export function writeAtomic(target: string, content: string) {
   if (!renamed) {
     // Some virtual drives refuse renames over existing files.
     rmSync(tmp, { force: true });
-    if (isLink(target)) throw new Refused(`${target} passe par un lien : refusé.`);
+    if (isLink(target)) throw new Refused(`${target} passe par un lien : refusé.`, `${target} goes through a link: refused.`);
     writeFileSync(target, content);
   }
 }
@@ -105,17 +102,17 @@ const isJson = (text: string) => {
 
 /** Writes a data file; with `expected`, only over the version of that updatedAt, else gives back the one there ("" when it is gone). */
 export function writeData(root: string, rel: string, content: string, expected?: string): string | null {
-  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} dépasserait 5 Mo : pas écrit.`);
-  if (!allowed(rel, "write")) throw new Refused(`Écriture refusée : ${rel} n'est pas un fichier de données Todoom.`);
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} dépasserait 5 Mo : pas écrit.`, `${rel} would be over 5 MB: not written.`);
+  if (!allowed(rel, "write")) throw new Refused(`Écriture refusée : ${rel} n'est pas un fichier de données Todoom.`, `Write refused: ${rel} is not a Todoom data file.`);
   const target = resolve(root, rel);
   mkdirSync(dirname(target), { recursive: true });
   const size = sizeOf(target);
   // A file with a date was expected and is gone: writing would bring it back (TOD-224).
   if (size === null && expected) return "";
   if (size !== null) {
-    if (size > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} est trop gros (plus de 5 Mo) : il n'est ni lu ni écrasé. Vérifie-le à la main.`);
+    if (size > MAX_DATA_FILE_BYTES) throw new Refused(`${rel} est trop gros (plus de 5 Mo) : il n'est ni lu ni écrasé. Vérifie-le à la main.`, `${rel} is too large (over 5 MB): it is neither read nor overwritten. Check it by hand.`);
     const current = readFileSync(target, "utf8");
-    if (!isJson(current)) throw new Refused(`${rel} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main.`);
+    if (!isJson(current)) throw new Refused(`${rel} est illisible (JSON invalide) : il n'est pas écrasé. Répare-le ou supprime-le à la main.`, `${rel} is unreadable (invalid JSON): it is not overwritten. Repair or delete it by hand.`);
     if (expected !== undefined && updatedAt(current) !== expected) return current;
   }
   writeAtomic(target, content);
@@ -139,20 +136,20 @@ export interface TrashTagIn {
 const trashTag = (v: unknown): TrashTagIn | undefined => {
   if (v === null || v === undefined) return undefined;
   const t = v as Record<string, unknown>;
-  if (typeof t.group !== "string" || typeof t.label !== "string") throw new Refused("Argument invalide");
+  if (typeof t.group !== "string" || typeof t.label !== "string") throw new Refused("Argument invalide", "Invalid argument");
   return { group: t.group, label: t.label };
 };
 
 export function removeData(root: string, rel: string, trash?: unknown, state?: string, host = "serveur") {
-  if (!allowed(rel, "remove")) throw new Refused(`Suppression refusée : ${rel} n'est pas une carte ni un tableau Todoom.`);
+  if (!allowed(rel, "remove")) throw new Refused(`Suppression refusée : ${rel} n'est pas une carte ni un tableau Todoom.`, `Deletion refused: ${rel} is neither a Todoom card nor a board.`);
   const target = resolve(root, rel);
-  if (isLink(target)) throw new Refused(`${rel} passe par un lien : refusé.`);
+  if (isLink(target)) throw new Refused(`${rel} passe par un lien : refusé.`, `${rel} goes through a link: refused.`);
   const tag = trashTag(trash);
   if (tag && state) {
     try {
       localTrash(root, state).keep(root, [rel], { label: tag.label, group: tag.group, by: { host } });
     } catch (e) {
-      throw new Refused(`Copie dans la corbeille locale impossible, rien n'est supprimé : ${e instanceof Error ? e.message : e}`);
+      throw new Refused(`Copie dans la corbeille locale impossible, rien n'est supprimé : ${e instanceof Error ? e.message : e}`, `The copy to the local trash failed, nothing is deleted: ${e instanceof BilingualError ? e.en : e instanceof Error ? e.message : e}`);
     }
   }
   rmSync(target, { recursive: true, force: true });
@@ -162,7 +159,7 @@ export function restoreLocalTrash(root: string, state: string, name: string) {
   try {
     return localTrash(root, state).restore(root, name);
   } catch (e) {
-    if (e instanceof TrashError) throw new Refused(e.message);
+    if (e instanceof TrashError) throw new Refused(e.message, e.en);
     throw e;
   }
 }
@@ -171,7 +168,7 @@ export function emptyLocalTrash(root: string, state: string, name?: string) {
   try {
     localTrash(root, state).empty(name);
   } catch (e) {
-    if (e instanceof TrashError) throw new Refused(e.message);
+    if (e instanceof TrashError) throw new Refused(e.message, e.en);
     throw e;
   }
 }
@@ -185,11 +182,11 @@ interface Listed {
   size: number;
 }
 
-/** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of data.rs): past it, it is refused with a message. */
+/** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of load.rs): past it, it is refused with a message. */
 export const MAX_DATA_FILES = 100_000;
 const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
 
-/** A folder that can hold Todoom's files (is_data_dir of data.rs): the others are not entered, whatever they hold. */
+/** A folder that can hold Todoom's files (is_data_dir of paths.rs): the others are not entered, whatever they hold. */
 function isDataDir(rel: string): boolean {
   const p = rel.split("/");
   if (p.length === 1) return p[0] === ".presence" || p[0] === "boards";
@@ -201,7 +198,7 @@ function isDataDir(rel: string): boolean {
   return p.length === 5 && p[2] === "archive" && FOLLOWERS.includes(p[4]);
 }
 
-/** A .json file Todoom knows, conflict copies included (is_data_file of data.rs). */
+/** A .json file Todoom knows, conflict copies included (is_data_file of paths.rs). */
 const isDataFile = (rel: string) => {
   const p = rel.split("/");
   return kindOf(p) !== null || (p[0] === "boards" && ((p[2] === "conflicts" && p.length === 4) || (p[2] === "archive" && (p.length === 5 || p.length === 6))));
@@ -234,7 +231,7 @@ function list(root: string, dir = root, out: Listed[] = [], max = Infinity): Lis
   return out;
 }
 
-/** Rewritten every minute whatever happens: left out of the revision (is_heartbeat of data.rs). */
+/** Rewritten every minute whatever happens: left out of the revision (is_heartbeat of paths.rs). */
 export function isHeartbeat(rel: string): boolean {
   const p = rel.split("/");
   return (p.length === 2 && p[0] === ".presence") || (p.length === 4 && p[0] === "boards" && p[2] === "agents");
@@ -284,7 +281,7 @@ export function createLoader(root: string, deadlineMs = 15_000, read: (path: str
       const all = list(root, root, [], maxFiles);
       const listed = all.filter((l) => l.size <= MAX_DATA_FILE_BYTES);
       if (all.length > maxFiles || listed.reduce((n, l) => n + l.size, 0) > maxBytes)
-        throw new Refused(`Dossier de données trop gros (au plus ${maxFiles} fichiers et ${Math.floor(maxBytes / 1024 / 1024)} Mo de JSON dans « boards »). Rien n'est chargé ni modifié : retire ce qui n'est pas à Todoom.`);
+        throw new Refused(`Dossier de données trop gros (au plus ${maxFiles} fichiers et ${Math.floor(maxBytes / 1024 / 1024)} Mo de JSON dans « boards »). Rien n'est chargé ni modifié : retire ce qui n'est pas à Todoom.`, `Data folder too large (at most ${maxFiles} files and ${Math.floor(maxBytes / 1024 / 1024)} MB of JSON in "boards"). Nothing is loaded nor changed: remove what isn't Todoom's.`);
       const tooBig = all.filter((l) => l.size > MAX_DATA_FILE_BYTES).map((l) => ({ path: l.rel, size: l.size }));
       const reads = listed
         .filter((l) => !fresh(l))
@@ -315,16 +312,16 @@ export function createLoader(root: string, deadlineMs = 15_000, read: (path: str
 // ---- Attachments ----------------------------------------------------------------
 
 function attachmentTarget(root: string, rel: string): string {
-  if (!isAttachment(rel)) throw new Refused(`Pièce jointe refusée : ${rel}`);
+  if (!isAttachment(rel)) throw new Refused(`Pièce jointe refusée : ${rel}`, `Attachment refused: ${rel}`);
   return resolve(root, rel);
 }
 
 export function writeAttachment(root: string, rel: string, base64: string) {
   const target = attachmentTarget(root, rel);
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) throw new Refused("Pièce jointe refusée : contenu invalide.");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) throw new Refused("Pièce jointe refusée : contenu invalide.", "Attachment refused: invalid content.");
   const bytes = Buffer.from(base64, "base64");
-  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Refused("Fichier trop gros (10 Mo au plus)");
-  if (existsSync(target)) throw new Refused(`${rel} existe déjà`);
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Refused("Fichier trop gros (10 Mo au plus)", "File too large (10 MB at most)");
+  if (existsSync(target)) throw new Refused(`${rel} existe déjà`, `${rel} already exists`);
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.part`;
   writeNew(tmp, bytes);
@@ -334,7 +331,7 @@ export function writeAttachment(root: string, rel: string, base64: string) {
 /** Moves a conflict copy into its conflicts/ folder (conflictDestination), never over a file there (TOD-151, TOD-227). */
 export function putAwayConflict(root: string, rel: string) {
   const away = conflictDestination(rel, Date.now());
-  if (!away) throw new Refused(`${rel} n'est pas une copie de conflit`);
+  if (!away) throw new Refused(`${rel} n'est pas une copie de conflit`, `${rel} is not a conflict copy`);
   const source = resolve(root, rel);
   if (sizeOf(source) === null) return; // already gone
   const target = resolve(root, away);
@@ -349,8 +346,8 @@ export function hasAttachment(root: string, rel: string): boolean {
 export function readAttachment(root: string, rel: string): string {
   const target = attachmentTarget(root, rel);
   const size = sizeOf(target);
-  if (size === null) throw new Refused(`${rel} introuvable`);
-  if (size > MAX_ATTACHMENT_BYTES) throw new Refused(`${rel} est trop gros pour être affiché`);
+  if (size === null) throw new Refused(`${rel} introuvable`, `${rel} not found`);
+  if (size > MAX_ATTACHMENT_BYTES) throw new Refused(`${rel} est trop gros pour être affiché`, `${rel} is too large to be shown`);
   return readFileSync(target).toString("base64");
 }
 
@@ -363,7 +360,7 @@ const isReadingName = (n: string) => n.length <= 160 && n.length > 3 && n.endsWi
 const isInboxName = (n: string) => n.length > 0 && n.length <= 255 && !n.startsWith(".") && !CONTROL.test(n) && !/[/\\:]/.test(n);
 
 function subFile(root: string, dir: string, name: string, valid: (n: string) => boolean): string {
-  if (!valid(name)) throw new Refused(`Fichier refusé : ${name}`);
+  if (!valid(name)) throw new Refused(`Fichier refusé : ${name}`, `File refused: ${name}`);
   const target = join(root, dir, name);
   noLink(root, target);
   return target;
@@ -381,7 +378,7 @@ export const listReading = (root: string) => names(join(root, READING_DIR)).filt
 
 export function writeReading(root: string, name: string, content: string) {
   const target = subFile(root, READING_DIR, name, isReadingName);
-  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`Résumé trop gros, non écrit : ${name}`);
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`Résumé trop gros, non écrit : ${name}`, `Summary too large, not written: ${name}`);
   mkdirSync(dirname(target), { recursive: true });
   writeAtomic(target, content);
 }
@@ -407,8 +404,8 @@ export function listInbox(root: string, create = true): InboxFile[] {
 export function readInbox(root: string, name: string): string {
   const path = subFile(root, INBOX_DIR, name, isInboxName);
   const size = sizeOf(path);
-  if (size === null) throw new Refused(`${name} introuvable`);
-  if (size > INBOX_MAX_BYTES) throw new Refused(`${name} est trop gros`);
+  if (size === null) throw new Refused(`${name} introuvable`, `${name} not found`);
+  if (size > INBOX_MAX_BYTES) throw new Refused(`${name} est trop gros`, `${name} is too large`);
   return readFileSync(path, "utf8");
 }
 
@@ -417,10 +414,12 @@ export function removeInbox(root: string, name: string) {
   if (existsSync(path) && statSync(path).isFile()) rmSync(path);
 }
 
+export type Loader = ReturnType<typeof createLoader>;
+
 // ---- The server's own state, outside the data folder: snapshots and settings -----
 
 function snapshotPath(state: string, name: string): string {
-  if (!name || name.length > 80 || name.startsWith(".") || !/^[A-Za-z0-9_-]+$/.test(name)) throw new Refused(`Nom d'instantané invalide : ${name}`);
+  if (!name || name.length > 80 || name.startsWith(".") || !/^[A-Za-z0-9_-]+$/.test(name)) throw new Refused(`Nom d'instantané invalide : ${name}`, `Invalid snapshot name: ${name}`);
   const dir = join(state, "snapshots");
   mkdirSync(dir, { recursive: true });
   return join(dir, `${name}.json`);
@@ -433,11 +432,22 @@ export function listSnapshots(state: string): SnapshotInfo[] {
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
-export function saveSnapshot(state: string, name: string, content: string) {
-  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
-  if (!isJson(content)) throw new Refused("Instantané refusé : JSON invalide.");
-  writeAtomic(snapshotPath(state, name), content);
+/** Copies the data files into a snapshot, as the app does (snapshots.rs). False: some are still being read. */
+export async function takeSnapshot(root: string, state: string, loader: Loader, name: string, host: string): Promise<boolean> {
+  const path = snapshotPath(state, name);
+  const { files, pending } = await loader.load();
+  if (pending.length) return false;
+  // The archive kept apart too (TOD-122): refused over the caps of a load, the snapshot fails rather than leaving it out.
+  writeSnapshot(path, JSON.stringify(snapshotOf([...files, ...readArchive(root)], host)));
+  return true;
 }
+
+function writeSnapshot(path: string, content: string) {
+  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
+  writeAtomic(path, content);
+}
+
+const tooBigSnapshot = () => new Refused("Instantané refusé : plus de 200 Mo.", "Snapshot refused: over 200 MB.");
 
 export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
 
@@ -445,12 +455,12 @@ export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPa
 function openStored(state: string, name: string) {
   const path = snapshotPath(state, name);
   const size = sizeOf(path);
-  if (size === null) throw new Refused(`${name} introuvable`);
-  if (size > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
+  if (size === null) throw new Refused(`${name} introuvable`, `${name} not found`);
+  if (size > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
   try {
     return openSnapshot(readFileSync(path, "utf8"));
   } catch (e) {
-    if (e instanceof SnapshotRefused) throw new Refused(e.message);
+    if (e instanceof SnapshotRefused) throw new Refused(e.message, e.en);
     throw e;
   }
 }
@@ -483,14 +493,14 @@ export function readLocalSettings(state: string): string | null {
   const path = join(state, "settings.json");
   const size = sizeOf(path);
   if (size === null) return null;
-  if (size > MAX_DATA_FILE_BYTES) throw new Refused("Les réglages font plus de 5 Mo : ils ne sont ni lus ni écrits.");
+  if (size > MAX_DATA_FILE_BYTES) throw new Refused("Les réglages font plus de 5 Mo : ils ne sont ni lus ni écrits.", "The settings are over 5 MB: they are neither read nor written.");
   return readFileSync(path, "utf8");
 }
 
 export function saveLocalSettings(state: string, content: string) {
-  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused("Les réglages font plus de 5 Mo : ils ne sont ni lus ni écrits.");
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused("Les réglages font plus de 5 Mo : ils ne sont ni lus ni écrits.", "The settings are over 5 MB: they are neither read nor written.");
   const parsed: unknown = isJson(content) ? JSON.parse(content) : null;
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Refused("Les réglages doivent être un objet JSON.");
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Refused("Les réglages doivent être un objet JSON.", "The settings must be a JSON object.");
   mkdirSync(state, { recursive: true });
   writeAtomic(join(state, "settings.json"), content);
 }
@@ -498,7 +508,7 @@ export function saveLocalSettings(state: string, content: string) {
 // ---- The archive kept apart (archive.rs) -------------------------------------------
 
 export function readArchive(root: string, boardId?: string, maxFiles = MAX_DATA_FILES, maxBytes = MAX_TOTAL_BYTES): FileEntry[] {
-  if (boardId !== undefined && !isId(boardId)) throw new Refused(`Identifiant invalide : ${boardId}`);
+  if (boardId !== undefined && !isId(boardId)) throw new Refused(`Identifiant invalide : ${boardId}`, `Invalid identifier: ${boardId}`);
   return readBoardFolders(root, "archive", boardId, maxFiles, maxBytes);
 }
 
@@ -521,13 +531,13 @@ function readBoardFolders(root: string, folder: "archive" | "conflicts", boardId
   }
   const bytes = listed.filter((l) => l.size <= MAX_DATA_FILE_BYTES).reduce((n, l) => n + l.size, 0);
   if (listed.length > maxFiles || bytes > maxBytes)
-    throw new Refused(`${folder === "archive" ? "L'archive" : "Les copies de conflit"} des tableaux dépasse ${maxFiles} fichiers ou ${Math.floor(maxBytes / 1024 / 1024)} Mo : rien n'en est lu. Retire de « boards/…/${folder} » ce qui n'est pas à Todoom.`);
+    throw new Refused(`${folder === "archive" ? "L'archive" : "Les copies de conflit"} des tableaux dépasse ${maxFiles} fichiers ou ${Math.floor(maxBytes / 1024 / 1024)} Mo : rien n'en est lu. Retire de « boards/…/${folder} » ce qui n'est pas à Todoom.`, `The boards' ${folder === "archive" ? "archive" : "conflict copies"} are over ${maxFiles} files or ${Math.floor(maxBytes / 1024 / 1024)} MB: none is read. Remove from "boards/…/${folder}" what isn't Todoom's.`);
   return listed.filter((l) => l.size <= MAX_DATA_FILE_BYTES).map((l) => ({ path: l.rel, content: readFileSync(l.path, "utf8") }));
 }
 
 /** Moves one file, never through a link; a file already at `to` is replaced. */
 function moveFile(from: string, to: string) {
-  if (isLink(from) || isLink(to)) throw new Refused(`${from} passe par un lien : refusé.`);
+  if (isLink(from) || isLink(to)) throw new Refused(`${from} passe par un lien : refusé.`, `${from} goes through a link: refused.`);
   try {
     renameSync(from, to);
   } catch {
@@ -539,7 +549,7 @@ function moveFile(from: string, to: string) {
 
 function moveFiles(from: string, to: string) {
   if (!existsSync(from)) return;
-  if (isLink(from)) throw new Refused(`${from} passe par un lien : refusé.`);
+  if (isLink(from)) throw new Refused(`${from} passe par un lien : refusé.`, `${from} goes through a link: refused.`);
   if (!statSync(from).isDirectory()) return;
   const entries = readdirSync(from, { withFileTypes: true });
   if (entries.length) mkdirSync(to, { recursive: true });
@@ -554,7 +564,7 @@ function moveFiles(from: string, to: string) {
 
 /** Puts an archived card in its board's archive, or brings it back. The card itself moves last. */
 export function archiveCardFiles(root: string, boardId: string, cardId: string, back: boolean) {
-  for (const id of [boardId, cardId]) if (!isId(id)) throw new Refused(`Identifiant invalide : ${id}`);
+  for (const id of [boardId, cardId]) if (!isId(id)) throw new Refused(`Identifiant invalide : ${id}`, `Invalid identifier: ${id}`);
   const cold = resolve(root, `boards/${boardId}/archive/${cardId}`);
   const live = resolve(root, `boards/${boardId}/cards/${cardId}.json`);
   const coldCard = join(cold, "card.json");
@@ -578,14 +588,14 @@ export function archiveCardFiles(root: string, boardId: string, cardId: string, 
   }
   if (!existsSync(live)) {
     if (existsSync(coldCard)) return;
-    throw new Refused(`Carte ${cardId} introuvable`);
+    throw new Refused(`Carte ${cardId} introuvable`, `Card ${cardId} not found`);
   }
   let card: { id?: unknown; archivedAt?: unknown } = {};
   if ((sizeOf(live) ?? 0) <= MAX_DATA_FILE_BYTES) {
     const text = readFileSync(live, "utf8");
     if (isJson(text)) card = JSON.parse(text) ?? {};
   }
-  if (card.id !== cardId || typeof card.archivedAt !== "string" || !card.archivedAt) throw new Refused(`La carte ${cardId} n'est pas archivée : elle reste sur le tableau.`);
+  if (card.id !== cardId || typeof card.archivedAt !== "string" || !card.archivedAt) throw new Refused(`La carte ${cardId} n'est pas archivée : elle reste sur le tableau.`, `Card ${cardId} is not archived: it stays on the board.`);
   for (const [on, away] of followers) moveFiles(on, away);
   mkdirSync(cold, { recursive: true });
   moveFile(live, coldCard);
@@ -598,19 +608,19 @@ export function archiveCardFiles(root: string, boardId: string, cardId: string, 
  * moves. Done again, it finishes an interrupted move.
  */
 export function moveCardToBoard(root: string, from: string, to: string, cardId: string, content: string, expected: string): string | null {
-  for (const id of [from, to, cardId]) if (!isId(id)) throw new Refused(`Identifiant invalide : ${id}`);
-  if (from === to) throw new Refused(`Identifiant invalide : ${to}`);
+  for (const id of [from, to, cardId]) if (!isId(id)) throw new Refused(`Identifiant invalide : ${id}`, `Invalid identifier: ${id}`);
+  if (from === to) throw new Refused(`Identifiant invalide : ${to}`, `Invalid identifier: ${to}`);
   const card = (isJson(content) ? JSON.parse(content) : null) as { id?: unknown; boardId?: unknown } | null;
-  if (card?.id !== cardId || (card.boardId !== undefined && card.boardId !== to)) throw new Refused(`Identifiant invalide : ${cardId}`);
-  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`La carte ${cardId} dépasserait 5 Mo : pas déplacée.`);
+  if (card?.id !== cardId || (card.boardId !== undefined && card.boardId !== to)) throw new Refused(`Identifiant invalide : ${cardId}`, `Invalid identifier: ${cardId}`);
+  if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`La carte ${cardId} dépasserait 5 Mo : pas déplacée.`, `Card ${cardId} would be over 5 MB: not moved.`);
   const src = resolve(root, `boards/${from}/cards/${cardId}.json`);
   const dst = resolve(root, `boards/${to}/cards/${cardId}.json`);
   if (existsSync(src)) {
     const current = readFileSync(src, "utf8");
-    if (!isJson(current)) throw new Refused(`La carte ${cardId} est illisible (JSON invalide) : elle n'est pas déplacée.`);
+    if (!isJson(current)) throw new Refused(`La carte ${cardId} est illisible (JSON invalide) : elle n'est pas déplacée.`, `Card ${cardId} is unreadable (invalid JSON): it is not moved.`);
     if (updatedAt(current) !== expected) return current;
     writeData(root, `boards/${to}/cards/${cardId}.json`, content);
-  } else if (!existsSync(dst)) throw new Refused(`Carte ${cardId} introuvable`);
+  } else if (!existsSync(dst)) throw new Refused(`Carte ${cardId} introuvable`, `Card ${cardId} not found`);
   for (const kind of FOLLOWERS) moveFiles(resolve(root, `boards/${from}/${kind}/${cardId}`), resolve(root, `boards/${to}/${kind}/${cardId}`));
   if (existsSync(src)) rmSync(src);
   return null;

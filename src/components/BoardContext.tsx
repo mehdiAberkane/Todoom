@@ -5,7 +5,8 @@ import { CharCount, LimitBanner, Modal } from "./ui";
 import { LIMITS } from "../lib/validate";
 import { Markdown } from "./Markdown";
 import { branchName, DEFAULT_BRANCH_FORMAT } from "../lib/dev";
-import { parseRepo } from "../lib/reviews";
+import { parseRepo, repoKey } from "../lib/reviews";
+import { backend } from "../lib/backend";
 import { mergeSetting, type MergeAction } from "../lib/reviewWatch";
 import { isClosedColumn } from "../lib/links";
 
@@ -42,6 +43,9 @@ export function BoardContext({
     // The default format is not written: the board keeps following it if it changes.
     const branchFormat = format.trim() && format.trim() !== DEFAULT_BRANCH_FORMAT ? format.trim() : undefined;
     const repoValue = repo.trim() || undefined;
+    // Typed here by the user: this computer may read it, no question to ask (TOD-244).
+    const typed = repoValue !== board.repo ? parseRepo(repoValue) : null;
+    if (typed) backend.setForgeRepos([repoKey(typed)], true).catch(() => {});
     // The default (offer, to « A verifier ») is not written.
     const onMerge = mergeAction === "propose" && !mergeColumn ? undefined : { action: mergeAction, ...(mergeColumn ? { columnId: mergeColumn } : {}) };
     const mergeChanged = JSON.stringify(onMerge ?? null) !== JSON.stringify(board.onMerge ?? null);
@@ -90,7 +94,7 @@ export function BoardContext({
           <Markdown text={text} />
         </div>
       ) : (
-        <textarea className="context-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("context.placeholder")} autoFocus />
+        <textarea aria-label={t("context.placeholder")} className="context-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("context.placeholder")} autoFocus />
       )}
       <CharCount value={text} max={LIMITS.text} />
       <div className="branch-format">

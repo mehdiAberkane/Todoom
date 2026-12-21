@@ -4,14 +4,52 @@ Gestionnaire de tickets façon kanban, pour Windows, macOS et Linux (Tauri 2 + R
 Les données sont des petits fichiers JSON dans un dossier Google Drive synchronisé,
 ce qui permet de retrouver ses tableaux sur tous ses PC.
 
-## Lancer
+![Un tableau Todoom : colonnes, étiquettes, priorités, checklists](docs/images/tableau.png)
+
+## Ce que fait Todoom
+
+- **Tableaux kanban** : colonnes libres, glisser-déposer (souris ou clavier), étiquettes, priorités,
+  échéances, rappels, estimations, checklists, pièces jointes, commentaires, historique.
+- **Cartes liées** : une carte qui dépend d'une autre est « Bloquée » jusqu'à sa fin ; la vue
+  « ⇢ Dépendances » dessine le graphe d'un tableau.
+- **Plusieurs vues** : tableau, calendrier, métriques, activité, « Mon travail » sur tous les tableaux.
+- **Suivi du code** : PR/MR de GitHub et GitLab et leur CI à côté du tableau, branche par carte, carte
+  déplacée quand sa PR est fusionnée.
+- **Sans serveur ni compte** : un dossier synchronisé, un instantané par jour sur chaque ordinateur,
+  une corbeille, un résumé lisible sur le téléphone et une boîte de réception pour ses idées.
+- **Ouvert aux scripts et aux agents** : la commande `todoom`, un serveur MCP, un agent Python.
+- **Au clavier** : `Ctrl+K` cherche une carte ou une action, `?` donne tous les raccourcis.
+
+![Une carte ouverte : description, checklist, liens, commentaires](docs/images/carte.png)
+
+![Le graphe des dépendances d'un tableau](docs/images/dependances.png)
+
+Installer : prends l'installeur de la [dernière version](https://github.com/mehdiAberkane/Todoom/releases/latest)
+(`.msi` ou `.exe` pour Windows, `.dmg` pour Mac, [Linux plus bas](#installer-sur-linux)), ouvre Todoom, et
+choisis où ranger les données. L'application se met ensuite à jour elle-même.
+
+## Développer
+
+Prérequis :
+
+| | Version | Pour |
+|---|---|---|
+| [Node.js](https://nodejs.org) | 22 ou plus | l'interface, la commande `todoom`, `todoom serve` |
+| [Rust](https://rustup.rs) | stable à jour | l'application de bureau (avec les [outils de Tauri](https://v2.tauri.app/start/prerequisites/) : sur Windows, les « Build Tools » C++ de Visual Studio) |
+| [Python](https://www.python.org) | 3.10 ou plus | seulement l'agent ([agent/README.md](agent/README.md)) |
+| `gh` ou `glab`, connecté | | seulement le panneau PR/MR |
 
 ```bash
-npm install
-npm run tauri dev      # l'app de bureau (nécessite Rust)
-npm run dev            # l'interface seule dans le navigateur, données en localStorage
-npm run tauri build    # installeur (.msi/.exe sur Windows, .dmg/.app sur macOS, .AppImage/.deb sur Linux)
+npm ci --ignore-scripts   # comme la CI : aucun script d'installation lancé
+npm run dev               # l'interface seule sur http://localhost:1420, données dans le navigateur
+npm run tauri dev         # l'application de bureau, avec des données à elle
+npm run tauri build       # installeur (.msi/.exe sur Windows, .dmg/.app sur macOS, .AppImage/.deb sur Linux)
 ```
+
+`npm run tauri dev` ouvre « Todoom (dev) », une application à part : elle a ses propres réglages et range ses
+données dans son dossier local (`%LOCALAPPDATA%\fr.devsecopsforce.todoom.dev\Todoom` sur Windows), jamais
+dans le dossier de l'application installée. Un autre dossier : la variable `TODOOM_DEV_DIR`. Les
+vérifications à passer avant une PR sont dans [AGENTS.md](AGENTS.md#vérifier-avant-de-livrer).
 
 L'installeur macOS doit être construit sur un Mac, celui de Linux sur Linux (la release
 le fait). Sur Linux il faut les bibliothèques de Tauri (Debian/Ubuntu) :
@@ -134,6 +172,7 @@ mot de passe : celui de `TODOOM_TOKEN`, avec n'importe quel nom d'utilisateur. L
   dans le volume `todoom-state`.
 - **La commande `todoom`** marche aussi dans le conteneur, par exemple
   `docker compose exec todoom node /app/todoom.mjs boards`.
+- **Limites** : 1 Go de mémoire et 200 processus (`mem_limit`, `pids_limit` dans `compose.yaml`).
 - **Sécurité** : publié sur 127.0.0.1 seulement ; conteneur sans privilège, système de fichiers en
   lecture seule, utilisateur non root. Pour y accéder depuis le réseau, garde ce port et mets un
   proxy HTTPS devant, avec son nom public dans `TODOOM_HOSTS`.

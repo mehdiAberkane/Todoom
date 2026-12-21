@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { importFile, ImportError, type ImportedBoard } from "../lib/importer";
 import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
-import { useDragSensors } from "../lib/dnd";
+import { useDragAccessibility, useDragSensors, translate } from "../lib/dnd";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Board, BoardCategory, Card, Presence } from "../types";
 import { dropBoard, groupBoards, headerItem, loadFolded, nameProblem, saveFolded, sidebarItems, workLeftOf, type BoardGroup } from "../lib/categories";
 import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
@@ -155,6 +154,11 @@ export function Sidebar(props: Props) {
     if (drop) onMove(String(active.id), drop.ids, drop.category);
   };
 
+  const dragTexts = useDragAccessibility((id) => {
+    const category = groups.groups.find((g) => headerItem(g.category.id) === id);
+    return category ? t("drag.category", { name: category.category.name }) : t("drag.board", { name: boards.find((b) => b.id === id)?.name ?? "" });
+  });
+
   // null: the default template from the settings, until another one is picked for this board.
   const [picked, setTemplate] = useState<string | null>(null);
   const template = picked ?? props.defaultTemplate;
@@ -207,7 +211,7 @@ export function Sidebar(props: Props) {
           </>
         )}
         <div className="section-title">{t("sidebar.boards")}</div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} accessibility={dragTexts} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={items} strategy={verticalListSortingStrategy}>
             {groups.loose.map((b) => (
               <BoardLink
@@ -244,7 +248,7 @@ export function Sidebar(props: Props) {
             ))}
           </SortableContext>
         </DndContext>
-        <input
+        <input aria-label={t("sidebar.newBoard")}
           className="new-board"
           placeholder={t("sidebar.newBoard")}
           maxLength={LIMITS.name}
@@ -254,7 +258,7 @@ export function Sidebar(props: Props) {
         />
         {name.trim() && (
           <div className="new-board-options">
-            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+            <select aria-label={t("sidebar.template")} value={template} onChange={(e) => setTemplate(e.target.value)}>
               <option value="simple">{t("tpl.simple")}</option>
               <option value="dev">{t("tpl.dev")}</option>
               {boards.map((b) => (
@@ -511,7 +515,7 @@ function CategoryHead({ group, count, folded, active, holdsCurrent, onToggle, on
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: translate(transform), transition }}
       className={`category-head ${done ? "done" : ""} ${active ? "active" : ""} ${folded && holdsCurrent ? "holds-current" : ""} ${isOver ? "drop-over" : ""}`}
     >
       <button className="category-fold" onClick={onToggle} aria-expanded={!folded} title={t(folded ? "category.unfold" : "category.fold", { name })}>
@@ -548,7 +552,7 @@ function NewCategory({ categories, onCreate }: { categories: BoardCategory[]; on
   };
   return (
     <div className="new-category">
-      <input
+      <input aria-label={t("category.namePlaceholder")}
         className="new-board"
         autoFocus
         placeholder={t("category.namePlaceholder")}
@@ -572,12 +576,12 @@ function NewCategory({ categories, onCreate }: { categories: BoardCategory[]; on
 
 /** A board of the list, with the work left on it; dimmed when everything is done (TOD-174). */
 function BoardLink({ board, active, count, onSelect, inCategory = false }: { board: Board; active: boolean; count: number; onSelect: () => void; inCategory?: boolean }) {
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: board.id });
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: board.id, attributes: { roleDescription: t("drag.role") } });
 
   return (
     <button
       ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: translate(transform), transition }}
       className={`board-link ${count ? "" : "done"} ${active ? "active" : ""} ${isDragging ? "dragging" : ""} ${inCategory ? "in-category" : ""}`}
       {...attributes}
       {...listeners}

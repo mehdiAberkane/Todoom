@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { LIMITS } from "../lib/validate";
 import {
   closestCenter,
@@ -25,13 +25,12 @@ import type { CardComment, HistoryEvent } from "../types";
 import { cleanKey, nextNumber, refOf, withKey } from "../lib/shortid";
 import { viewOf, type SavedView } from "../lib/views";
 import { SaveView } from "./SaveView";
-import { useDragSensors } from "../lib/dnd";
+import { useDragAccessibility, useDragSensors } from "../lib/dnd";
 import { t, tn } from "../lib/i18n";
 import { TRASH_DAYS } from "../lib/store";
-import { ColumnPreview, ColumnView } from "./ColumnView";
+import { ColumnPreview, ColumnView, type ColumnActions } from "./ColumnView";
 import { CardBody, colorOf } from "./CardTile";
 import { ExportMenu } from "./ExportMenu";
-import { DependencyGraph } from "./DependencyGraph";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { CardModal } from "./CardModal";
 import { LabelManager } from "./LabelManager";
@@ -50,13 +49,16 @@ import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
 import { ReviewsPanel } from "./ReviewsPanel";
-import { ProjectSheet } from "./ProjectSheet";
-import { useStable } from "../lib/useStable";
+import { useStable, useStableActions } from "../lib/useStable";
 import { sameItems } from "../lib/same";
 import { projectLife } from "../lib/sheetFields";
 import type { BoardInfo } from "../lib/boardInfo";
 
 type Lists = Record<string, string[]>;
+
+// Read when they are first shown (TOD-252).
+const DependencyGraph = lazy(() => import("./DependencyGraph").then((m) => ({ default: m.DependencyGraph })));
+const ProjectSheet = lazy(() => import("./ProjectSheet").then((m) => ({ default: m.ProjectSheet })));
 
 const COL = "col:";
 const CARD = "card:";
@@ -192,6 +194,13 @@ export function BoardView({
   }, [heldBelow]);
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+  // How many cards each column holds, filters aside.
+  const totals = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of cards) counts.set(c.columnId, (counts.get(c.columnId) ?? 0) + 1);
+    return counts;
+  }, [cards]);
+  const colorFor = useCallback((card: Card) => cardColor(board, card), [board]);
 
   const doneItems = useMemo(() => new Map(cards.map((c) => [c.id, checklistDone(c, index)])), [cards, index]);
 
@@ -474,9 +483,6 @@ export function BoardView({
   const updateColumn = (columnId: string, patch: Partial<Column>) =>
     actions.saveBoard({ ...board, columns: board.columns.map((c) => (c.id === columnId ? { ...c, ...patch } : c)) });
 
-  const renameColumn = (columnId: string, name: string) =>
-    actions.saveBoard({ ...board, columns: board.columns.map((c) => (c.id === columnId ? { ...c, name } : c)) });
-
   // A column's sort. Back to « by hand »: the cards keep the place they had, their order rewritten to it.
   const setColumnSort = (column: (typeof board.columns)[number], sort: ColumnSort) => {
     if (sort === "manual" && columnSort(column) !== "manual") {
@@ -486,6 +492,14 @@ export function BoardView({
     }
     updateColumn(column.id, { sort });
   };
+
+  // The same object at every render: a column is only drawn again for its own cards (TOD-252).
+  const columnActions = useStableActions<ColumnActions>({
+    add: addCard,
+    update: updateColumn,
+    sort: setColumnSort,
+    remove: (columnId) => actions.deleteColumn(board, columnId, cards),
+  });
 
   const togglePriority = (id: string) =>
     setPriorityFilter((f) => (f.includes(id) ? f.filter((p) => p !== id) : [...f, id]));
@@ -594,6 +608,11 @@ export function BoardView({
   const openCard = openCardId
     ? (cardById.get(openCardId) ?? waiting.find((c) => c.id === openCardId) ?? archived.find((c) => c.id === openCardId))
     : undefined;
+  const dragTexts = useDragAccessibility((id) => {
+    const card = id.startsWith(CARD) ? cardById.get(id.slice(CARD.length)) : undefined;
+    if (card) return t("drag.card", { title: card.title });
+    return t("drag.column", { name: board.columns.find((c) => id === `${COL}${c.id}`)?.name ?? "" });
+  });
   const activeCard = activeId?.startsWith(CARD) ? cardById.get(activeId.slice(CARD.length)) : undefined;
   // How many cards the drag carries: more than one when the dragged card is in the selection.
   const dragGroup = activeCard && selection.has(activeCard.id) ? selection.size : 0;
@@ -609,10 +628,10 @@ export function BoardView({
     <div className={`board ${dragGroup > 1 ? "group-drag" : ""}`}>
       <header className="board-head">
         <div className="board-title-row">
-          <InlineEdit value={board.name} onSave={(name) => actions.saveBoard({ ...board, name })} className="board-title" />
+          <InlineEdit value={board.name} onSave={(name) => actions.saveBoard({ ...board, name })} className="board-title" label={t("ui.boardName")} />
           {board.key && (
             <span className={`board-key ${keyError ? "invalid" : ""}`} title={keyError ? t("board.keyInvalid") : t("board.keyTitle", { key: board.key })}>
-              <InlineEdit value={board.key} onSave={saveKey} />
+              <InlineEdit value={board.key} onSave={saveKey} label={t("ui.boardKey")} />
             </span>
           )}
           <span className="board-stats" title={t("card.selectHint")}>
@@ -639,13 +658,13 @@ export function BoardView({
           <button className="btn-primary" onClick={startCard} disabled={!board.columns.length} title={t("board.newCardTitle")}>
             {t("board.newCard")}
           </button>
-          <input
+          <input aria-label={t("board.search")}
             className="search"
             placeholder={t("board.search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select className={`due-filter ${laneMode ? "on" : ""}`} value={laneMode} onChange={(e) => changeLaneMode(e.target.value as LaneMode)}>
+          <select aria-label={t("lanes.pick")} className={`due-filter ${laneMode ? "on" : ""}`} value={laneMode} onChange={(e) => changeLaneMode(e.target.value as LaneMode)}>
             <option value="">{t("lanes.none")}</option>
             <option value="priority">{t("lanes.priority")}</option>
             <option value="label">{t("lanes.label")}</option>
@@ -667,6 +686,7 @@ export function BoardView({
             {priorities.map((p) => (
               <button
                 key={p.id}
+                aria-pressed={priorityFilter.includes(p.id)}
                 className={`filter-chip priority-chip ${priorityFilter.includes(p.id) ? "on" : ""}`}
                 style={{ "--chip": p.color } as React.CSSProperties}
                 onClick={() => togglePriority(p.id)}
@@ -679,6 +699,7 @@ export function BoardView({
             {board.labels.map((l) => (
               <button
                 key={l.id}
+                aria-pressed={labelFilter.includes(l.id)}
                 className={`filter-chip ${labelFilter.includes(l.id) ? "on" : ""}`}
                 style={{ "--chip": l.color } as React.CSSProperties}
                 onClick={() => toggleFilter(l.id)}
@@ -736,6 +757,7 @@ export function BoardView({
 
       <div className="board-body">
       {showSheet ? (
+        <Suspense fallback={null}>
         <ProjectSheet
           board={board}
           boards={allBoards}
@@ -745,6 +767,7 @@ export function BoardView({
           onOpenContext={() => setShowContext(true)}
           onShowReviews={() => !showReviews && toggleReviews()}
         />
+        </Suspense>
       ) : laneMode ? (
         <LanesView
           board={board}
@@ -760,6 +783,7 @@ export function BoardView({
       ) : (
       <DndContext
         sensors={sensors}
+        accessibility={dragTexts}
         collisionDetection={collision}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
@@ -784,18 +808,15 @@ export function BoardView({
                 onOpen={openFromBoard}
                 selectedIds={selection}
                 onSelect={selectCard}
-                onAdd={(title) => addCard(col.id, title)}
-                onRename={(name) => renameColumn(col.id, name)}
-                onDelete={() => actions.deleteColumn(board, col.id, cards)}
-                onSort={(sort) => setColumnSort(col, sort)}
-                colorFor={(card) => cardColor(board, card)}
-                total={cards.filter((c) => c.columnId === col.id).length}
-                onUpdate={(patch) => updateColumn(col.id, patch)}
+                actions={columnActions}
+                colorFor={colorFor}
+                total={totals.get(col.id) ?? 0}
+                dragged={activeCard?.id}
               />
             ))}
           </SortableContext>
           <div className="add-column">
-            <input
+            <input aria-label={t("board.newColumn")}
               placeholder={t("board.newColumn")}
               value={newColumn}
               onChange={(e) => setNewColumn(e.target.value)}
@@ -930,7 +951,11 @@ export function BoardView({
         </div>
       )}
       {showLabels && <LabelManager board={newCard ? newCardBoard : board} onSave={actions.saveBoard} onClose={() => setShowLabels(false)} />}
-      {showGraph && <DependencyGraph board={board} index={index} onOpen={openLinked} onClose={() => setShowGraph(false)} />}
+      {showGraph && (
+        <Suspense fallback={null}>
+          <DependencyGraph board={board} index={index} onOpen={openLinked} onClose={() => setShowGraph(false)} />
+        </Suspense>
+      )}
       {showArchive && (
         <ArchiveModal
           board={board}

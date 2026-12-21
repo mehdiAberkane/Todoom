@@ -1,5 +1,5 @@
 // The paths of the data folder Todoom itself may write or remove: allowed() of
-// src-tauri/src/data.rs, kept the same here for the command, `todoom serve` and the
+// src-tauri/src/paths.rs, kept the same here for the command, `todoom serve` and the
 // snapshots. A rule changed on one side is changed on the other.
 
 import { isId } from "./validate";
@@ -7,6 +7,9 @@ import { isId } from "./validate";
 const FOLLOWERS = ["comments", "history", "attachments"];
 
 export type Access = "write" | "remove";
+
+/** The shared background image's file (TOD-254), at the top of the folder. */
+export const isBackgroundFile = (f: string) => f.startsWith("background-") && f.endsWith(".json") && isId(f.slice("background-".length, -5));
 
 const jsonId = (f: string) => f.endsWith(".json") && isId(f.slice(0, -5));
 
@@ -20,11 +23,11 @@ export function isAttachment(rel: string): boolean {
   return p.length === 5 && p[0] === "boards" && isId(p[1]) && p[2] === "attachments" && isId(p[3]) && isAttachmentName(p[4]);
 }
 
-/** The only paths the page may write or remove (allowed() of data.rs). */
+/** The only paths the page may write or remove (allowed() of paths.rs), checked on both sides against allowed.cases.json. */
 export function allowed(rel: string, access: Access): boolean {
   const p = rel.split("/");
   const write = access === "write";
-  if (p.length === 1) return write && p[0] === "settings.json";
+  if (p.length === 1) return (write && p[0] === "settings.json") || isBackgroundFile(p[0]);
   if (p.length === 2) {
     if (p[0] === ".presence") return write && jsonId(p[1]);
     return !write && p[0] === "boards" && isId(p[1]);

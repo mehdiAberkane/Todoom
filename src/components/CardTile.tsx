@@ -1,10 +1,10 @@
 import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Card, Label, MergeRequestState, Priority } from "../types";
 import { dueStatus, formatDue } from "../lib/utils";
 import { locale, t } from "../lib/i18n";
 import { mrLabel, webUrl } from "../lib/dev";
+import { translate } from "../lib/dnd";
 import { openExternal } from "../lib/open";
 import { claimLabel } from "../lib/claim";
 import { knownLinks } from "../lib/links";
@@ -206,12 +206,13 @@ export const CardTile = memo(function CardTile({
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `card:${card.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
   return (
     <article
       ref={setNodeRef}
-      style={{ ...colorOf(color).style, transform: CSS.Translate.toString(transform), transition }}
+      style={{ ...colorOf(color).style, transform: translate(transform), transition }}
       className={`card ${colorOf(color).className} ${isDragging ? "ghost" : ""} ${unsaved ? "unsaved" : ""} ${selected ? "selected" : ""} ${card.claimedBy ? "claimed" : ""}`}
       aria-selected={selected}
       data-card-id={card.id}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { CardComment, HistoryEvent } from "../types";
 import { authorLabel } from "../lib/activity";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
@@ -47,10 +47,15 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
     setEditing(null);
   };
 
-  const entries: Entry[] = [
-    ...comments.map((comment) => ({ at: comment.createdAt, comment })),
-    ...(showHistory ? history.map((event) => ({ at: event.at, event })) : []),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+  // Not sorted again at each key typed.
+  const entries = useMemo<Entry[]>(
+    () =>
+      [
+        ...comments.map((comment) => ({ at: comment.createdAt, comment })),
+        ...(showHistory ? history.map((event) => ({ at: event.at, event })) : []),
+      ].sort((a, b) => b.at.localeCompare(a.at)),
+    [comments, history, showHistory],
+  );
 
   return (
     <>
@@ -69,7 +74,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
         </label>
       </h4>
       <div className="comment-new">
-        <textarea
+        <textarea aria-label={t("activity.placeholder")}
           rows={2}
           placeholder={t("activity.placeholder")}
           value={text}
@@ -109,7 +114,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
               </div>
               {editing?.id === e.comment.id ? (
                 <div className="comment-new">
-                  <textarea
+                  <textarea aria-label={t("activity.placeholder")}
                     rows={3}
                     autoFocus
                     value={editing.text}
