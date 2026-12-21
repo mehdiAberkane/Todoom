@@ -116,7 +116,8 @@ const cell = (value: string | number, sep: string) => {
  */
 export function timeCsv(list: { board: Board; cards: Card[] }[], from: string, to: string, sep = ";", now = new Date()): string {
   const header = ["date", "board", "ref", "title", "labels", "start", "end", "minutes", "hours", "who", "kind"].map((k) => t(`time.csv.${k}` as "time.csv.date"));
-  const rows: (string | number)[][] = [];
+  // Each row with its start, to sort by time: the clock shown (« 02:00 PM ») doesn't sort.
+  const rows: { start: string; cells: (string | number)[] }[] = [];
   const day = (iso: string) => {
     const d = new Date(iso);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -130,12 +131,12 @@ export function timeCsv(list: { board: Board; cards: Card[] }[], from: string, t
         const ms = lengthOf(e, now.getTime());
         const labels = card.labels.map((id) => board.labels.find((l) => l.id === id)?.name).filter(Boolean).join(", ");
         const kind = e.by.agent ? t("time.kindAgent") : e.manual ? t("time.kindManual") : t("time.kindTimer");
-        rows.push([date, board.name, refOf(board, card) ?? "", card.title, labels, clock(e.start), e.end ? clock(e.end) : t("time.running"), Math.round(ms / MINUTE), hoursOf(ms).toLocaleString(locale()), e.by.agent ? `${e.by.agent} (${e.by.host})` : e.by.host, kind]);
+        rows.push({ start: e.start, cells: [date, board.name, refOf(board, card) ?? "", card.title, labels, clock(e.start), e.end ? clock(e.end) : t("time.running"), Math.round(ms / MINUTE), hoursOf(ms).toLocaleString(locale()), e.by.agent ? `${e.by.agent} (${e.by.host})` : e.by.host, kind] });
       }
     }
   }
-  rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[5]).localeCompare(String(b[5])));
-  return "\ufeff" + [header, ...rows].map((r) => r.map((v) => cell(v, sep)).join(sep)).join("\r\n") + "\r\n";
+  rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  return "\ufeff" + [header, ...rows.map((r) => r.cells)].map((r) => r.map((v) => cell(v, sep)).join(sep)).join("\r\n") + "\r\n";
 }
 
 /** A file name for the time of a period: todoom-temps-2026-12-01-2026-12-31.csv. */

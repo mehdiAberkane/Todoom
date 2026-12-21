@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { addManual, byAgent, estimateGap, estimateGapByLabel, formatSpent, isRunning, removeEntry, runningElsewhere, spentMs, startTimer, stopTimer, timeCsv, timerStarted } from "./timeTracking";
 import { cardProblem } from "./validate";
+import { setLang } from "./i18n";
 
 const board: Board = { id: "b", name: "Todoom", key: "TOD", columns: [{ id: "c", name: "À faire" }], labels: [{ id: "l", name: "Bug", color: "#f00" }], createdAt: "", updatedAt: "" };
 const card = (id: string, patch: Partial<Card> = {}): Card => ({
@@ -83,5 +84,12 @@ describe("time worked on a card (TOD-267)", () => {
     expect(lines[1]).toContain("2026-12-21;Todoom;TOD-1;'=HYPERLINK(1);Bug");
     expect(lines[1]).toContain(";30;");
     expect(lines[2]).toContain("Claude (PC)");
+    // In English too, where the clock shown (« 02:00 PM ») would sort before « 10:00 AM ».
+    setLang("en");
+    try {
+      expect(timeCsv([{ board, cards: [c] }], "2026-12-01", "2026-12-31", ";").trim().split("\r\n")[1]).toContain(";30;");
+    } finally {
+      setLang("fr");
+    }
   });
 });
