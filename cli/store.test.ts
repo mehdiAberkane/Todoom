@@ -269,6 +269,17 @@ describe("writes", () => {
     expect(store.branch(a.id, { save: true })).toBe("hotfix/theme");
   });
 
+  it("gives the suggested name when the card's own can't go on a command line, and refuses to record one (TOD-233)", () => {
+    const a = store.create("Todoom", "Thème clair");
+    for (const bad of ["x --discard-changes", "--discard-changes", "a..b", "a;b"]) {
+      writeFileSync(join(cardsDir(), `${a.id}.json`), JSON.stringify({ ...onDisk(a.id), branch: bad }));
+      expect(store.branch(a.id), bad).toBe("feat/TOD-1-theme-clair");
+      expect(() => store.update(a.id, { branch: bad }), bad).toThrow(/Nom de branche refusé/);
+    }
+    // Emptied, it is removed as before.
+    expect(store.update(a.id, { branch: "  " }).branch).toBeNull();
+  });
+
   it("sets the branch and the merge request, which keeps its state when its address changes", () => {
     const a = store.create("Todoom", "Un");
     const url = "https://gitlab.com/g/p/-/merge_requests/4";

@@ -16,7 +16,7 @@ import { toggleTask } from "../lib/markdown";
 import { applyTemplate, CARD_TEMPLATES, checkTemplates, putTemplate, templateOf } from "../lib/templates";
 import { SaveAsTemplate } from "./CardTemplatesSection";
 import { AttachmentsSection, filesOf, type AttachmentProps } from "./AttachmentsSection";
-import { branchName, branchUrl, MR_STATES, webUrl } from "../lib/dev";
+import { branchName, branchUrl, MR_STATES, safeBranch, webUrl } from "../lib/dev";
 import { CARD_COLORS, toISODate } from "../lib/utils";
 import { isAsleep, nextDue, REPEATS, type Repeat } from "../lib/recurring";
 import { claimLabel } from "../lib/claim";
@@ -163,14 +163,15 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
     [createIndex, draft, board],
   );
 
-  // A merge request whose address isn't a web address is dropped rather than saved.
+  // A merge request whose address isn't a web address, or a branch name no command line should get, is dropped rather than saved.
   const cleaned = () => ({
     ...draft,
     title: draft.title.trim() || base.title || t("cardModal.untitled"),
-    branch: draft.branch?.trim() || null,
+    branch: safeBranch(draft.branch),
     mergeRequest: draft.mergeRequest && webUrl(draft.mergeRequest.url) ? { ...draft.mergeRequest, url: webUrl(draft.mergeRequest.url)! } : null,
   });
   const mrUrlOk = !draft.mergeRequest?.url.trim() || !!webUrl(draft.mergeRequest.url);
+  const branchOk = !draft.branch?.trim() || !!safeBranch(draft.branch);
   // The name a branch for this card gets (board format), offered while the field is empty.
   const suggestedBranch = branchName(draft, board);
   const branchLink = branchUrl(draft.branch, draft.mergeRequest && webUrl(draft.mergeRequest.url) ? draft.mergeRequest : null);
@@ -703,13 +704,15 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           <h4>{t("field.branch")}</h4>
           <div className="git-row">
             <input
+              className={branchOk ? "" : "invalid"}
+              title={branchOk ? undefined : t("git.badBranch")}
               value={draft.branch ?? ""}
               placeholder={suggestedBranch}
               spellCheck={false}
               onChange={(e) => set({ branch: e.target.value || null })}
             />
             {draft.branch?.trim() ? (
-              <CopyButton value={`git switch -c ${draft.branch.trim()}`} title={t("git.copyCommand")} />
+              branchOk && <CopyButton value={`git switch -c ${draft.branch.trim()}`} title={t("git.copyCommand")} />
             ) : (
               <button className="icon-btn" onClick={() => set({ branch: suggestedBranch })} title={t("git.useSuggested", { name: suggestedBranch })}>
                 ↵
@@ -721,6 +724,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               </button>
             )}
           </div>
+          {!branchOk && <p className="hint">{t("git.badBranch")}</p>}
           <CharCount value={draft.branch ?? ""} max={LIMITS.branch} />
 
           <h4>{t("field.mergeRequest")}</h4>
