@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
+import { createInterface } from "node:readline/promises";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
@@ -123,6 +124,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom doctor [--fix]                       ce qui cloche dans le dossier ; --fix fusionne les
                                               copies de conflit et enlève les temporaires
   todoom unstick <carte>                      rend une carte restée prise ou dans « Agent »
+  todoom agent approve <carte>                l'agent Python de ce PC peut prendre la carte telle qu'elle est
+                                              (question au clavier, dans un terminal ; refusé à un agent)
+  todoom agent revoke|status <carte>          retire l'approbation, ou dit si elle tient encore
   todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
         [--since <date>]                      sans --timeout)
   todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
@@ -647,6 +651,37 @@ export async function main(argv: string[]): Promise<number> {
     case "mine":
       out(store().mine({ conversation: o.conversation }));
       return 0;
+
+    case "agent": {
+      // Cards the Python agent may take on this computer (TOD-261).
+      const [action, ref] = rest;
+      if (!ref || !["approve", "revoke", "status"].includes(action)) throw new TodoomError("Usage : todoom agent approve|revoke|status <carte>");
+      if (action === "status") {
+        const { context, description, ...seen } = await store().approvalOf(ref);
+        void context;
+        void description;
+        out(seen);
+        return 0;
+      }
+      if (action === "revoke") {
+        out(await store().setApproval(ref, false));
+        return 0;
+      }
+      // Only from the user's own terminal, answered at the keyboard: an agent (no terminal) can't approve a ticket.
+      if (!process.stdin.isTTY || !process.stdout.isTTY)
+        throw new TodoomError("Refusé : une carte s'approuve au clavier, dans un terminal (ou par le bouton de la carte dans l'application). Un agent ne peut pas approuver un ticket.");
+      const seen = await store().approvalOf(ref);
+      console.log(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`);
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const answer = await rl.question("L'agent Python de cet ordinateur peut-il prendre cette carte telle qu'elle est ? (o/N) ");
+      rl.close();
+      if (!["o", "oui", "y", "yes"].includes(answer.trim().toLowerCase())) {
+        console.log("Non approuvée.");
+        return 1;
+      }
+      out(await store().setApproval(ref, true));
+      return 0;
+    }
 
     case "settings": {
       const [action, key, ...value] = rest;

@@ -38,10 +38,21 @@ La merge request passe par les options de push de GitLab : aucun token n'est né
 
 À qui l'agent fait confiance, donc :
 
-- **toute personne ou tout programme qui peut écrire dans le dossier Todoom sur Drive** : créer ou modifier un ticket dans « En cours » suffit ;
+- **toute personne ou tout programme qui peut écrire dans le dossier Todoom sur Drive** : créer ou modifier un ticket dans « En cours » suffisait ; il faut désormais que la carte soit approuvée sur cet ordinateur (voir ci-dessous), mais le texte d'une carte approuvée reste le leur ;
 - **tout texte qui finit dans un ticket** : copier un message d'erreur, une issue ou une page web dans une description ou un commentaire, c'est le donner en instruction à Claude.
 
 Sans isolation, ce code tourne **avec tes droits** : tes fichiers, ton navigateur, tes clés SSH (`~/.ssh`) et ce qu'elles ouvrent, tes autres dépôts. L'agent ne passe déjà à Claude que les variables d'environnement nécessaires (système, Go, Rust, et sa propre connexion `ANTHROPIC_*` / `CLAUDE_*`), plus celles nommées dans `env_keep` : un jeton, un mot de passe, `DATABASE_URL` ou `KUBECONFIG` ne lui parviennent pas. Mais les fichiers que ton compte peut lire, si. Au démarrage, `agent.log` le rappelle tant qu'aucune isolation n'est configurée.
+
+### Seulement les cartes approuvées sur cet ordinateur (TOD-261)
+
+Une carte forgée dans le dossier partagé ne doit pas être prise. L'agent ne prend donc une carte de « En cours » qu'une fois **approuvée sur cet ordinateur, telle qu'elle est** :
+
+- dans l'application : bouton « 🤖 Approuver pour l'agent » de la carte (dans « En cours ») ;
+- ou dans un terminal : `todoom agent approve TOD-12`, qui montre la carte et le contexte du tableau et demande ton accord au clavier. Sans terminal (un agent, un script), c'est refusé. `todoom agent status TOD-12` dit si l'approbation tient, `todoom agent revoke TOD-12` la retire.
+
+L'approbation est l'empreinte du titre, de la description et du contexte du tableau, gardée dans `agent-approvals.json`, à côté des réglages de l'application sur cet ordinateur (hors de Drive ; `TODOOM_APPROVALS_FILE` change l'endroit, pour l'application en mode commande et pour l'agent). Si l'un des trois change, l'agent ne la prend plus. Une carte non approuvée reste dans « En cours », et l'agent écrit une fois sur la carte pourquoi il ne la prend pas. C'est la seule barrière qu'un écrivain du dossier ne peut pas forger.
+
+`"card_approval": false` dans `config.json` (lui aussi hors de Drive) coupe ce contrôle sur cet ordinateur ; le journal le rappelle au démarrage.
 
 ### Le contexte du tableau, seulement approuvé (TOD-232)
 
@@ -130,6 +141,7 @@ Copier `config.example.json` en `config.json` et le remplir :
 | `base_branch` | branche de départ de chaque ticket et cible des merge requests |
 | `remote` | dépôt distant où pousser (`origin` par défaut) |
 | `poll_seconds`, `ticket_timeout_minutes` | rythme de surveillance et durée maximale d'un ticket |
+| `card_approval` | `true` par défaut : l'agent ne prend que les cartes approuvées sur cet ordinateur ([Sécurité](#seulement-les-cartes-approuvées-sur-cet-ordinateur-tod-261)) ; `false` le coupe |
 | `max_attempts` | échecs de suite sur une carte avant que l'agent la laisse dans « Echec » avec un commentaire (3 par défaut, 0 : sans limite) ; un commentaire écrit à la main relance le compte |
 | `sandbox` | commande qui fait tourner Claude isolé, par exemple dans un conteneur (vide par défaut, voir [Sécurité](#sécurité)) ; `{repo}` y devient le chemin du dépôt, `{name}` le nom de l'appel |
 | `sandbox_stop` | commande qui arrête le bac à sable d'un ticket interrompu, `{name}` y devenant son nom. Vide par défaut : `docker rm --force {name}` (ou podman) si `sandbox` a `{name}` |

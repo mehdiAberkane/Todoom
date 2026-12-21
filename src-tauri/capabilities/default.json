@@ -51,6 +51,8 @@
     "allow-set-forge-repos",
     "allow-local-settings",
     "allow-save-local-settings",
+    "allow-agent-approvals",
+    "allow-save-agent-approvals",
     "allow-update-note",
     "allow-save-update-note",
     "allow-restart-app",
