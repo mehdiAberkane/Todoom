@@ -172,6 +172,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom snapshot                             en fait un maintenant (« à la main »)
   todoom snapshot restore <nom>               remet tout le dossier comme dans cet instantané,
                                               après en avoir fait un de l'état actuel
+  todoom local-trash                          corbeille locale : ce qui a été supprimé pour de bon
+                                              (tableau purgé, carte, commentaire, pièce jointe),
+                                              gardé 30 jours sur cet ordinateur, hors de Drive
+  todoom local-trash restore <nom>            le remet dans le dossier (refusé si un fichier y est)
+  todoom local-trash empty [<nom>]            le supprime définitivement (tout, sans nom)
   todoom mcp [--read-only] [--no-destructive]  serveur MCP : lecture seule, ou sans suppression,
                                               restauration, import, force ni réglages partagés
   todoom mcp [--board <tableau>] [--attach-from <dossier>]...
@@ -838,6 +843,22 @@ export async function main(argv: string[]): Promise<number> {
       if (rest[0] !== "restore" || rest.length !== 2) throw new TodoomError("Usage : todoom snapshot [restore <nom>]");
       out(store().restoreSnapshot(rest[1]));
       return 0;
+
+    case "local-trash":
+      if (!rest.length) {
+        out(store().localTrashList());
+        return 0;
+      }
+      if (rest[0] === "restore" && rest.length === 2) {
+        out(store().localTrashRestore(rest[1]));
+        return 0;
+      }
+      if (rest[0] === "empty" && rest.length <= 2) {
+        if (byAgent) throw new TodoomError("Vider la corbeille locale est réservé à l'utilisateur.");
+        out(store().localTrashEmpty(rest[1]));
+        return 0;
+      }
+      throw new TodoomError("Usage : todoom local-trash [restore <nom> | empty [<nom>]]");
 
     default:
       throw new TodoomError(`Commande inconnue : ${command}. Voir todoom --help`);

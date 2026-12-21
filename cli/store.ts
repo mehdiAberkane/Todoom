@@ -55,6 +55,8 @@ import { boardMetrics, columnAverages, combined, mean, median, oldest, type Open
 import { isAsleep, REPEATS, type Repeat } from "../src/lib/recurring";
 import { CARD_COLORS, LABEL_COLORS, reorder, toISODate, validDue } from "../src/lib/utils";
 import { acquireLock, type LockOptions, abandonedLock } from "./lock";
+import { LocalTrash, TrashError } from "./localTrash";
+import { TRASH_KEEP_DAYS, trashExpiry } from "../src/lib/localTrash";
 
 export class TodoomError extends Error {}
 
@@ -1414,8 +1416,9 @@ export class Store {
     const dir = this.boardDir(board.id);
     refuseLinks(this.dir, dir);
     const cards = this.cards(board).length;
+    const kept = this.keepInTrash([`boards/${board.id}`], `Tableau « ${board.name} »`);
     rmSync(dir, { recursive: true, force: true });
-    return { purged: board.name, id: board.id, cards };
+    return { purged: board.name, id: board.id, cards, localTrash: kept };
   }
 
   /**
@@ -2825,8 +2828,9 @@ export class Store {
     }
     const path = join(this.dir, commentPath(comment, board.id));
     refuseLinks(this.dir, path);
+    const kept = this.keepInTrash([commentPath(comment, board.id)], `${refOf(board, card) ?? card.id} : commentaire de ${[comment.author.host, comment.author.agent].filter(Boolean).join(" / ")}`);
     rmSync(path, { force: true });
-    return { deleted: comment.id, ref: refOf(board, card), comments: this.comments(board, card.id) };
+    return { deleted: comment.id, ref: refOf(board, card), comments: this.comments(board, card.id), localTrash: kept };
   }
 
   /**
@@ -2870,8 +2874,9 @@ export class Store {
       // Filed away (TOD-122): its folder in the archive holds all that goes with it.
       const dir = join(this.dir, archiveDir(found.board.id, found.card.id));
       refuseLinks(this.dir, dir);
+      const kept = this.keepInTrash([archiveDir(found.board.id, found.card.id)], `${refOf(found.board, found.card) ?? found.card.id} « ${found.card.title} »`);
       rmSync(dir, { recursive: true, force: true });
-      return { deleted: found.card.id, ref: refOf(found.board, found.card), title: found.card.title };
+      return { deleted: found.card.id, ref: refOf(found.board, found.card), title: found.card.title, localTrash: kept };
     }
     const { card, board } = found;
     if (!card.archivedAt) throw new TodoomError(`${refOf(board, card) ?? card.id} n'est pas archivée : archive-la d'abord (todoom archive / archive_card), puis supprime-la.`);
@@ -2882,10 +2887,14 @@ export class Store {
     if (this.stamp(board, card.id) !== card.updatedAt) throw new StaleCard(`La carte ${card.id} a changé pendant la suppression : réessaie.`);
     // A copy left behind would bring the card back.
     this.putAwayCopies(board, card.id);
+    const kept = this.keepInTrash(
+      [`boards/${board.id}/cards/${card.id}.json`, ...["comments", "history", "attachments"].map((kind) => `boards/${board.id}/${kind}/${card.id}`)],
+      `${refOf(board, card) ?? card.id} « ${card.title} »`,
+    );
     // The card last: until then it is still listed, and the command can be run again.
     for (const f of folders) rmSync(f, { recursive: true, force: true });
     rmSync(path, { force: true });
-    return { deleted: card.id, ref: refOf(board, card), title: card.title };
+    return { deleted: card.id, ref: refOf(board, card), title: card.title, localTrash: kept };
   }
 
   /** The files attached to a card, with where each one is on this computer (to read it). */
@@ -2957,12 +2966,13 @@ export class Store {
       throw new TodoomError(`Pièce jointe « ${wanted} » ${found.length ? "ambiguë" : "introuvable"}. Choix : ${names}`);
     }
     const a = found[0];
+    const kept = this.keepInTrash([attachmentFilePath(a, board.id), attachmentMetaPath(a, board.id)], `${refOf(board, card) ?? card.id} : pièce jointe « ${a.name} »`);
     // The file first, then its description: a failure in between leaves a description the app shows as missing.
     for (const path of [attachmentFilePath(a, board.id), attachmentMetaPath(a, board.id)]) {
       refuseLinks(this.dir, join(this.dir, path));
       rmSync(join(this.dir, path), { force: true });
     }
-    return { removed: a.name, ref: refOf(board, card), attachments: this.attachments(card.id) };
+    return { removed: a.name, ref: refOf(board, card), attachments: this.attachments(card.id), localTrash: kept };
   }
 
   /**
@@ -3043,6 +3053,25 @@ export class Store {
    * folder, so each computer only sees its own. TODOOM_SNAPSHOT_DIR changes it.
    */
   snapshotDir = process.env.TODOOM_SNAPSHOT_DIR || defaultSnapshotDir();
+
+  /**
+   * The local trash (TOD-260): what is deleted for good is copied there first, next
+   * to the snapshots, out of Drive, and kept 30 days. TODOOM_TRASH_DIR changes it.
+   */
+  get localTrash(): LocalTrash {
+    return new LocalTrash(process.env.TODOOM_TRASH_DIR || join(dirname(this.snapshotDir), "trash"), (p) => refuseLinks(this.dir, p));
+  }
+
+  /** Copies paths of the data folder into the local trash before they are removed. */
+  private keepInTrash(paths: string[], label: string) {
+    const { host, agent } = this.who.author;
+    try {
+      return this.localTrash.keep(this.dir, paths, { label, by: agent ? { host, agent } : { host } });
+    } catch (e) {
+      // Not copied: nothing is deleted.
+      throw new TodoomError(`Copie dans la corbeille locale impossible, rien n'est supprimé : ${e instanceof Error ? e.message : e}`);
+    }
+  }
 
   /** This computer's own settings (TOD-121), next to its snapshots, as the app keeps them. TODOOM_LOCAL_SETTINGS changes it. */
   localSettingsPath = process.env.TODOOM_LOCAL_SETTINGS || join(dirname(defaultSnapshotDir()), "settings.json");
@@ -3153,6 +3182,43 @@ export class Store {
       if (column) next = { ...next, columnId: column.id, order: this.position(board, column.id, "bottom", card.id) };
     }
     return this.view(this.save(board, next, card), board);
+  }
+
+  /** What the local trash keeps (TOD-260), newest first, with the day each one leaves it. */
+  localTrashList() {
+    const trash = this.localTrash;
+    const entries = trash.list().filter((e) => !this.scope || e.boardId === this.scope);
+    return { dir: trash.dir, keepDays: TRASH_KEEP_DAYS, entries: entries.map((e) => ({ ...e, expires: trashExpiry(e.deletedAt).toISOString() })) };
+  }
+
+  /** A deletion of the local trash, as a TodoomError when it isn't there or belongs to another board than the one this Store is limited to. */
+  private trashEntry(name: string) {
+    try {
+      const entry = this.localTrash.find(name);
+      if (this.scope && entry.boardId !== this.scope) throw new TodoomError("Limité à un tableau (--board) : cette suppression est celle d'un autre tableau.");
+      return entry;
+    } catch (e) {
+      if (e instanceof TrashError) throw new TodoomError(e.message);
+      throw e;
+    }
+  }
+
+  /** Puts a deletion of the local trash back in the data folder; refused when one of its files is there again. */
+  localTrashRestore(name: string) {
+    const entry = this.trashEntry(name);
+    try {
+      return this.localTrash.restore(this.dir, entry.name);
+    } catch (e) {
+      if (e instanceof TrashError) throw new TodoomError(e.message);
+      throw e;
+    }
+  }
+
+  /** Deletes for good one deletion of the local trash, or all of them (the user's « Vider »). */
+  localTrashEmpty(name?: string) {
+    if (name) return this.localTrash.empty(this.trashEntry(name).name);
+    if (this.scope) throw new TodoomError("Limité à un tableau (--board) : vider la corbeille locale vaut pour tous les tableaux.");
+    return this.localTrash.empty();
   }
 
   /** This computer's snapshots, newest first, as the app's Settings page lists them. */

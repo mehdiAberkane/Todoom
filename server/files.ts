@@ -11,6 +11,7 @@ import { allowed, isAttachment, isRestorable } from "../src/lib/dataPaths";
 import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
+import { LocalTrash, TrashError } from "../cli/localTrash";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
 import { MAX_SNAPSHOT_BYTES, openSnapshot, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
@@ -126,11 +127,53 @@ const updatedAt = (json: string): string => {
   return typeof value === "string" ? value : "";
 };
 
-export function removeData(root: string, rel: string) {
+/** The local trash of the server (TOD-260), in its state folder, next to its snapshots. */
+export const localTrash = (root: string, state: string) => new LocalTrash(join(state, "trash"), (p) => refuseLinks(root, p));
+
+/** The name and group the page gives a deletion copied into the local trash. */
+export interface TrashTagIn {
+  group: string;
+  label: string;
+}
+
+const trashTag = (v: unknown): TrashTagIn | undefined => {
+  if (v === null || v === undefined) return undefined;
+  const t = v as Record<string, unknown>;
+  if (typeof t.group !== "string" || typeof t.label !== "string") throw new Refused("Argument invalide");
+  return { group: t.group, label: t.label };
+};
+
+export function removeData(root: string, rel: string, trash?: unknown, state?: string, host = "serveur") {
   if (!allowed(rel, "remove")) throw new Refused(`Suppression refusée : ${rel} n'est pas une carte ni un tableau Todoom.`);
   const target = resolve(root, rel);
   if (isLink(target)) throw new Refused(`${rel} passe par un lien : refusé.`);
+  const tag = trashTag(trash);
+  if (tag && state) {
+    try {
+      localTrash(root, state).keep(root, [rel], { label: tag.label, group: tag.group, by: { host } });
+    } catch (e) {
+      throw new Refused(`Copie dans la corbeille locale impossible, rien n'est supprimé : ${e instanceof Error ? e.message : e}`);
+    }
+  }
   rmSync(target, { recursive: true, force: true });
+}
+
+export function restoreLocalTrash(root: string, state: string, name: string) {
+  try {
+    return localTrash(root, state).restore(root, name);
+  } catch (e) {
+    if (e instanceof TrashError) throw new Refused(e.message);
+    throw e;
+  }
+}
+
+export function emptyLocalTrash(root: string, state: string, name?: string) {
+  try {
+    localTrash(root, state).empty(name);
+  } catch (e) {
+    if (e instanceof TrashError) throw new Refused(e.message);
+    throw e;
+  }
 }
 
 // ---- Loading ------------------------------------------------------------------

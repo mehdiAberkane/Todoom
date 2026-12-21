@@ -112,6 +112,9 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne ; `restore` ramène aussi une carte rangée à part (archivée depuis plus de 14 jours) avec ses commentaires et son historique |
 | `todoom export <tableau> [--csv] [--details]` | le tableau en rapport, comme l'export de l'application, en texte sur la sortie standard : Markdown (un titre par colonne, une ligne par carte ; `--details` ajoute descriptions et checklists, puis la fiche projet) ou CSV pour un tableur (`;` entre les cellules). Les cartes archivées n'y sont pas. Ex. : `todoom export Todoom --csv > todoom.csv` |
 | `todoom import <fichier> [--name <nom>]` | nouveau tableau depuis un export Trello (JSON) ou des tickets GitLab (CSV « Export as CSV », ou JSON de l'API), comme « Importer » de l'application : colonnes, étiquettes, cartes, checklists et commentaires. 20 Mo au plus ; refusé si une carte ne passe pas les vérifications (rien n'est écrit) ou si le nom est pris |
+| `todoom local-trash` | la corbeille locale (TOD-260) : ce qui a été supprimé pour de bon (tableau purgé, carte, commentaire, pièce jointe), par l'application, la commande ou un agent, gardé 30 jours **sur cet ordinateur**, hors du dossier Drive, fichiers joints compris (`…\fr.devsecopsforce.todoom\trash`, à côté des instantanés ; `TODOOM_TRASH_DIR` pour un autre) |
+| `todoom local-trash restore <nom>` | remet ces fichiers dans le dossier Todoom, là où ils étaient ; refusé, sans rien écrire, si l'un d'eux y est de nouveau |
+| `todoom local-trash empty [<nom>]` | les efface définitivement (tout, sans nom) ; refusé à un agent |
 | `todoom snapshots` | les instantanés que l'application garde **sur cet ordinateur**, hors du dossier Drive (`%LOCALAPPDATA%\fr.devsecopsforce.todoom\snapshots` sur Windows, `~/Library/Application Support/fr.devsecopsforce.todoom/snapshots` sur Mac ; `TODOOM_SNAPSHOT_DIR` pour un autre) : du jour, à la main, avant restauration |
 | `todoom snapshot` | en fait un maintenant, comme « Faire un instantané » ; les plus anciens au-delà du réglage `snapshotKeep` sont supprimés |
 | `todoom snapshot restore <nom>` | remet tout le dossier comme dans l'instantané (tableaux, cartes, commentaires, historique, réglages ; pas les fichiers joints eux-mêmes), pour tous les ordinateurs, et supprime ce qui a été fait depuis. Fait d'abord un instantané « avant restauration », qui permet de revenir en arrière. Un fichier de l'instantané dont Todoom n'écrit pas le nom (copie Drive « board (1).json »…) est laissé de côté et listé (`skipped`) |
@@ -150,8 +153,9 @@ section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sh
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
 `create_cards`, `wait_for_change`, `check_folder`, `repair_folder`, `unstick_card`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
 `remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
-`take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ; avec `--board`,
-l'import, les instantanés, `update_settings` et le changement des modèles de carte sont refusés (ils valent pour tout le dossier).
+`take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ;
+`list_local_trash` et `restore_local_trash` lisent et restaurent la corbeille locale (avec `--board`, seulement ce qui
+vient de ce tableau) ; avec `--board`, l'import, les instantanés, `update_settings` et le changement des modèles de carte sont refusés (ils valent pour tout le dossier).
 
 **Modèles de carte** : `list_card_templates`, `save_card_template` (créer, modifier, renommer, ou partir d'une carte avec `from`) et
 `delete_card_template` ; `template` dans `create_card` et `create_cards` part d'un modèle. Une étiquette ou une priorité absente du

@@ -53,7 +53,10 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     hostname: () => call<string>("hostname"),
     loadAll: (since) => call<Loaded>("loadAll", since ?? null),
     write: (path, content, expected) => call("write", path, content, expected ?? null),
-    remove: (path) => call("remove", path),
+    remove: (path, trash) => call("remove", path, trash ?? null),
+    listLocalTrash: () => call("listLocalTrash"),
+    restoreLocalTrash: (name) => call("restoreLocalTrash", name),
+    emptyLocalTrash: (name) => call("emptyLocalTrash", name ?? null),
     onChange: async (cb) => {
       const source = deps.events(`/api/events?client=${encodeURIComponent(deps.clientId)}`);
       source.onmessage = () => cb();

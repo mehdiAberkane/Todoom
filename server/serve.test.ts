@@ -137,6 +137,22 @@ describe("todoom serve (TOD-144)", () => {
     expect(existsSync(join(dataDir, "boards", "b1"))).toBe(false);
   });
 
+  it("copies what is deleted for good into its local trash, and puts it back (TOD-260)", async () => {
+    const b = backendFor(port, "a");
+    await b.write("boards/b1/board.json", '{"id":"b1"}');
+    await b.write("boards/b1/cards/c1.json", '{"id":"c1"}');
+    const trash = { group: "2026-12-21_10-00-00_g1", label: "TOD-1 « Carte »" };
+    await b.remove("boards/b1/cards/c1.json", trash);
+    const [entry] = await b.listLocalTrash();
+    expect(entry).toMatchObject({ name: trash.group, kind: "card", label: trash.label, by: { host: "pc-web" } });
+    expect((await b.loadAll()).files.map((f) => f.path)).not.toContain("boards/b1/cards/c1.json");
+    await b.restoreLocalTrash(entry!.name);
+    expect((await b.loadAll()).files.map((f) => f.path)).toContain("boards/b1/cards/c1.json");
+    await b.remove("boards/b1", { group: "2026-12-21_10-00-01_g2", label: "x" });
+    await b.emptyLocalTrash();
+    expect(await b.listLocalTrash()).toEqual([]);
+  });
+
   it("refuses paths that are not Todoom's, and never overwrites an unreadable file", async () => {
     const b = backendFor(port, "a");
     for (const path of ["../secret.json", "boards/../settings.json", "boards/b1/other.json", "C:/x.json", "boards\\b1\\board.json"]) {

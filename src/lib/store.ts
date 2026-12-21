@@ -14,7 +14,9 @@ import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard
 import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, movedTo } from "./transfer";
-import { deriveKey, nextNumber, reservedKeys } from "./shortid";
+import { deriveKey, nextNumber, refOf, reservedKeys } from "./shortid";
+import { trashName } from "./localTrash";
+import type { TrashTag } from "./backend";
 import { SETTLE_MS } from "./settling";
 import { SETTINGS_PATH, WriteQueue, droppedWithMove, relocatePath, waits, type PendingOp, type WriteFailure } from "./writeQueue";
 import { oneAtATime } from "./oneAtATime";
@@ -291,7 +293,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   useEffect(() => {
     if (swept.current || status !== "synced" || pending.length) return;
     swept.current = true;
-    for (const { boardId, cardId } of takeDeleted(data.cards)) enqueue(attachmentsDir(boardId, cardId), { kind: "remove" });
+    for (const { boardId, cardId } of takeDeleted(data.cards))
+      enqueue(attachmentsDir(boardId, cardId), { kind: "remove", trash: { group: trashName(), label: t("localTrash.label.attachments", { card: cardId }) } });
   }, [status, pending, data.cards, enqueue]);
 
   useEffect(() => {
@@ -346,7 +349,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       enqueue(path, { kind: "write", content: JSON.stringify(value, null, 2), base: before === undefined ? undefined : JSON.stringify(before) }),
     [enqueue],
   );
-  const removePath = useCallback((path: string, after?: string[]) => enqueue(path, { kind: "remove", after }), [enqueue]);
+  /** `trash`: what the deletion is called in the local trash, where a copy goes first (TOD-260). */
+  const removePath = useCallback((path: string, trash?: TrashTag) => enqueue(path, { kind: "remove", trash }), [enqueue]);
+  /** A card's name in the local trash: its short id and title. */
+  const cardLabel = useCallback((card: Card) => {
+    const board = dataRef.current.boards.find((b) => b.id === card.boardId);
+    return `${(board && refOf(board, card)) ?? card.id} « ${card.title} »`;
+  }, []);
 
   const actions = useMemo(() => {
     /** Adds what changed to this computer's history file of the card; `agent` signs what the app did on its own. */
@@ -381,7 +390,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const forget = (group: UndoGroup) => {
       for (const e of group.entries) {
         if (e.kind !== "card" || e.after || !e.before) continue;
-        removePath(attachmentsDir(e.before.boardId, e.id));
+        removePath(attachmentsDir(e.before.boardId, e.id), { group: trashName(), label: t("localTrash.label.attachments", { card: cardLabel(e.before) }) });
         forgetDeleted(e.id);
       }
     };
@@ -455,12 +464,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         ...s,
         cards: { ...s.cards, [card.boardId]: (s.cards[card.boardId] ?? []).filter((c) => c.id !== card.id) },
       }));
-      removePath(cardPath(card));
-      removePath(commentsDir(card.boardId, card.id));
-      removePath(historyDir(card.boardId, card.id));
+      const trash = { group: trashName(), label: cardLabel(card) };
+      removePath(cardPath(card), trash);
+      removePath(commentsDir(card.boardId, card.id), trash);
+      removePath(historyDir(card.boardId, card.id), trash);
       // Attached files can't be written back from memory: kept until the deletion can't be undone.
       if (undoable) rememberDeleted(card.boardId, card.id);
-      else removePath(attachmentsDir(card.boardId, card.id));
+      else removePath(attachmentsDir(card.boardId, card.id), trash);
     };
 
     /** Writes a deleted card back, with its comments and history, as it was. */
@@ -789,7 +799,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           delete cards[boardId];
           return { ...d, boards: d.boards.filter((b) => b.id !== boardId), cards };
         });
-        removePath(boardDir(boardId));
+        const name = dataRef.current.boards.find((b) => b.id === boardId)?.name ?? boardId;
+        removePath(boardDir(boardId), { group: trashName(), label: t("localTrash.label.board", { name }) });
       },
 
 /**
@@ -820,8 +831,10 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           ...d,
           attachments: { ...d.attachments, [attachment.cardId]: (d.attachments[attachment.cardId] ?? []).filter((a) => a.id !== attachment.id) },
         }));
-        removePath(attachmentMetaPath(attachment, boardId));
-        removePath(attachmentFilePath(attachment, boardId));
+        const card = (dataRef.current.cards[boardId] ?? []).find((c) => c.id === attachment.cardId);
+        const trash = { group: trashName(), label: t("localTrash.label.attachment", { card: card ? cardLabel(card) : attachment.cardId, name: attachment.name }) };
+        removePath(attachmentMetaPath(attachment, boardId), trash);
+        removePath(attachmentFilePath(attachment, boardId), trash);
       },
 
 /** A copy of the card at the bottom of its column, with the board's next number. */
@@ -883,7 +896,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
           ...d,
           comments: { ...d.comments, [comment.cardId]: (d.comments[comment.cardId] ?? []).filter((c) => c.id !== comment.id) },
         }));
-        removePath(commentPath(comment, boardId));
+        const card = (dataRef.current.cards[boardId] ?? []).find((c) => c.id === comment.cardId);
+        removePath(commentPath(comment, boardId), { group: trashName(), label: t("localTrash.label.comment", { card: card ? cardLabel(card) : comment.cardId }) });
       },
 
       /** Links two cards, writing the link on both, each in its own direction. */
@@ -963,7 +977,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
       /** Deletes for good a card of the archive, with all that went with it. */
       deleteColdCard(card: Card) {
-        removePath(archiveDir(card.boardId, card.id));
+        removePath(archiveDir(card.boardId, card.id), { group: trashName(), label: cardLabel(card) });
       },
 
       /** The column's cards are archived, not deleted, so they can still be restored. */
@@ -982,7 +996,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** A card not written yet, for the editor to fill in before the first save. */
       draftCard: blankCard,
     };
-  }, [writeJson, removePath, enqueue, backend, writes.ops]);
+  }, [writeJson, removePath, cardLabel, enqueue, backend, writes.ops]);
 
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);

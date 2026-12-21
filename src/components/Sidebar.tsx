@@ -310,7 +310,7 @@ export function Sidebar(props: Props) {
         )}
         {props.backups?.last && (
           <button className="data-dir" onClick={props.onOpenSettings} title={backupText(props.backups)}>
-            💾 <span>{t("backups.last", { date: formatDateTime(props.backups.last.at) })}</span>
+            💾 <span>{t("backups.short", { date: formatDateTime(props.backups.last.at) })}</span>
           </button>
         )}
         <button className="data-dir" onClick={onSettings} title={t(backend.kind === "http" ? "settings.dataDirServed" : "sidebar.changeDataDir")}>

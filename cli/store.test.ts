@@ -2060,3 +2060,60 @@ describe("the backups' state (TOD-259)", () => {
     rmSync(snaps, { recursive: true, force: true });
   });
 });
+
+describe("the local trash (TOD-260)", () => {
+  beforeEach(() => store.localTrashEmpty());
+  const agent = () => new Store(dir, { ...store.who, author: { host: store.who.author.host, agent: "Claude" } });
+
+  it("keeps a purged board, attached files included, and puts it back as it was", () => {
+    const card = store.create("Todoom", "Avec fichier");
+    const file = join(dir, "plan.txt");
+    writeFileSync(file, "le plan");
+    store.attach(card.id, file);
+    rmSync(file);
+    store.trashBoard("Todoom");
+    const { localTrash } = store.purgeBoard("Todoom", { minAgeMs: 0 });
+    expect(existsSync(join(dir, "boards", "b1"))).toBe(false);
+    const [entry] = store.localTrashList().entries;
+    expect(entry).toMatchObject({ name: localTrash, kind: "board", label: "Tableau « Todoom »", boardId: "b1" });
+    expect(store.localTrashRestore(localTrash!)).toMatchObject({ label: "Tableau « Todoom »" });
+    const back = readdirSync(join(dir, "boards", "b1", "attachments", card.id)).find((n) => n.endsWith("plan.txt"))!;
+    expect(readFileSync(join(dir, "boards", "b1", "attachments", card.id, back), "utf8")).toBe("le plan");
+    expect(store.localTrashList().entries).toEqual([]);
+  });
+
+  it("gives back a comment and an attachment removed by an agent", () => {
+    const card = store.create("Todoom", "x");
+    const mine = agent().comment(card.id, "À garder");
+    const file = join(dir, "note.txt");
+    writeFileSync(file, "note");
+    agent().attach(card.id, file);
+    rmSync(file);
+    const c = agent().deleteComment(card.id, mine.id);
+    const a = agent().detach(card.id, "note.txt");
+    expect(store.localTrashList().entries.map((e) => [e.kind, e.by.agent])).toEqual([["attachment", "Claude"], ["comment", "Claude"]]);
+    store.localTrashRestore(c.localTrash!);
+    store.localTrashRestore(a.localTrash!);
+    expect(store.comments(store.board("Todoom"), card.id).map((x) => x.text)).toEqual(["À garder"]);
+    expect(store.attachments(card.id).map((x) => x.name)).toEqual(["note.txt"]);
+  });
+
+  it("keeps a deleted card with its comments as one deletion, and never writes over a file there again", () => {
+    const card = store.create("Todoom", "Jetée");
+    store.comment(card.id, "Un mot");
+    store.archive(card.id);
+    const { localTrash } = store.deleteCard(card.id);
+    expect(existsSync(join(cardsDir(), `${card.id}.json`))).toBe(false);
+    const [entry] = store.localTrashList().entries;
+    expect(entry.kind).toBe("card");
+    expect(entry.label).toContain("Jetée");
+    writeFileSync(join(cardsDir(), `${card.id}.json`), "{}");
+    expect(() => store.localTrashRestore(localTrash!)).toThrow(/existe déjà/);
+    expect(readFileSync(join(cardsDir(), `${card.id}.json`), "utf8")).toBe("{}");
+    rmSync(join(cardsDir(), `${card.id}.json`));
+    expect(store.localTrashRestore(localTrash!).files).toBeGreaterThanOrEqual(2);
+    expect(onDisk(card.id).title).toBe("Jetée");
+    expect(() => store.localTrashRestore("inconnu")).toThrow(/corbeille locale/);
+    store.localTrashEmpty();
+  });
+});

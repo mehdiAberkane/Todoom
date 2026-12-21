@@ -71,7 +71,7 @@ lui passer `--by-hand`, réservé à l'utilisateur.
 - `list_cards`, `get_card`, `create_card`, `create_cards` (en lot, tout ou rien), `update_card`, `move_card` (aussi avant / après une carte) ;
 - `list_card_templates`, `save_card_template`, `delete_card_template` : modèles de carte de l'utilisateur, communs à tous les tableaux (`cardTemplates` de `settings.json`), en plus de `bug`, `feature` et `audit` ; `template` dans `create_card` / `create_cards` part de l'un d'eux. Les créer, changer ou supprimer : seulement si l'utilisateur le demande ;
 - `next_card` (la carte à prendre), `search_cards` (tous les tableaux, aussi dans les commentaires et checklists, avec filtres), `my_cards` (cartes prises ici) ;
-- `check_folder` (ce qui cloche dans le dossier, sans rien changer), `repair_folder` et `unstick_card` (seulement si l'utilisateur le demande) ;
+- `check_folder` (ce qui cloche dans le dossier, et l'état des instantanés de cet ordinateur dans `backups`, sans rien changer), `repair_folder` et `unstick_card` (seulement si l'utilisateur le demande) ;
 - `wait_for_change` : attendre qu'une carte d'un tableau bouge, au lieu de relire en boucle ;
 - `get_settings`, `update_settings` : réglages (langue, notifications, popups PR/MR, résumés, boîte de réception…). Ils viennent de la base partagée (`settings.json` dans Drive), sous ceux changés sur cet ordinateur, gardés hors de Drive ; `get_settings` donne l'origine de chacun (`computer`, `shared`, `default`). `update_settings` change cet ordinateur, la base avec `shared: true`, et `reset` revient à la base. `readingCopy`, `weeklySummary` et `inbox` valent pour tout le dossier : toujours dans la base ;
 - en lecture, les pages de l'application : `activity` (qui a fait quoi, prises oubliées), `dependency_graph` (cartes prêtes, chaîne, cycles), `due_cards` (en retard, à venir), `board_metrics` ;
@@ -83,7 +83,8 @@ lui passer `--by-hand`, réservé à l'utilisateur.
 - `link_cards` (une paire, ou une liste `links`), `unlink_cards` ;
 - `archive_card`, `restore_card` ;
 - `export_board` (Markdown ou CSV, comme l'export de l'application), `import_board` (export Trello ou GitLab, à la demande de l'utilisateur seulement) ;
-- `list_snapshots`, `take_snapshot`, `restore_snapshot` : les instantanés que l'application garde sur cet ordinateur.
+- `list_snapshots`, `take_snapshot`, `restore_snapshot` : les instantanés que l'application garde sur cet ordinateur ;
+- `list_local_trash`, `restore_local_trash` : la corbeille locale, où va d'abord ce qui est supprimé pour de bon (30 jours, sur cet ordinateur, pièces jointes comprises) ; restaurer : seulement si l'utilisateur le demande.
 
 Tableaux, colonnes, étiquettes et priorités se désignent par leur nom (casse et accents
 ignorés, un début unique suffit), les cartes par `TOD-12`.
@@ -152,8 +153,8 @@ En bref :
   l'utilisateur le demande.
 - **Suppressions définitives** (`purge_board`, `delete_card`, `delete_label`,
   `delete_comment` avec `force`) : seulement à la demande de l'utilisateur, pour ce
-  tableau ou cette carte-là. Rien ne les annule : un tableau doit d'abord être dans la
-  corbeille, une carte archivée.
+  tableau ou cette carte-là. Seule la corbeille locale de cet ordinateur les rattrape,
+  30 jours : un tableau doit d'abord être dans la corbeille, une carte archivée.
 - `restore_snapshot` remet **tout le dossier** comme dans l'instantané, pour tous les
   ordinateurs : seulement si l'utilisateur demande cet instantané-là. L'état d'avant est
   gardé dans un instantané « avant restauration », qui l'annule.

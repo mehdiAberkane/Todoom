@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-empty-local-trash"
+description = "Enables the empty_local_trash command without any pre-configured scope."
+commands.allow = ["empty_local_trash"]
+
+[[permission]]
+identifier = "deny-empty-local-trash"
+description = "Denies the empty_local_trash command without any pre-configured scope."
+commands.deny = ["empty_local_trash"]
