@@ -156,7 +156,7 @@ export interface McpOptions {
 }
 
 /** The tools --no-destructive takes away (TOD-163). */
-const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template", "create_category", "update_category", "delete_category"];
+const DESTRUCTIVE_TOOLS = ["purge_board", "delete_card", "delete_label", "delete_comment", "remove_attachment", "restore_snapshot", "restore_local_trash", "import_board", "repair_folder", "unstick_card", "save_card_template", "delete_card_template", "create_category", "update_category", "delete_category"];
 
 /** The parameters it takes away from the others: forcing, and what holds for every computer or prunes snapshots. */
 const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
@@ -1312,6 +1312,30 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       annotations: { ...writes, destructiveHint: true },
     },
     ({ name }) => run(() => store.restoreSnapshot(name)),
+  );
+
+  server.registerTool(
+    "list_local_trash",
+    {
+      title: "List the local trash",
+      description:
+        "What was deleted for good from the data folder (a purged board, a deleted card, comment or attachment), kept on this computer for 30 days outside the shared folder, attached files included, newest first: name, what it was, who deleted it, when it expires.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => run(() => store.localTrashList()),
+  );
+
+  server.registerTool(
+    "restore_local_trash",
+    {
+      title: "Restore from the local trash",
+      description:
+        "Puts a deletion of the local trash (list_local_trash) back in the data folder, files and all, then drops it from the trash. Refused, with nothing written, when one of its files is there again. Only when the user asks for this deletion to be restored.",
+      inputSchema: { name: z.string().describe("The deletion's name, as list_local_trash gives it (2026-12-21_14-03-09_k3x9qa)") },
+      annotations: writes,
+    },
+    ({ name }) => run(() => store.localTrashRestore(name)),
   );
 
   if (withheld.size) refuseWithheld(server, withheld);

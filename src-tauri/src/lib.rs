@@ -25,6 +25,7 @@ mod export;
 mod folder;
 mod inbox;
 mod local_settings;
+mod local_trash;
 mod reading;
 mod reviews;
 mod snapshots;
@@ -38,6 +39,7 @@ use export::*;
 use folder::*;
 use inbox::*;
 use local_settings::*;
+use local_trash::*;
 use reading::*;
 use reviews::*;
 use snapshots::*;
@@ -249,6 +251,9 @@ pub fn run() {
             save_snapshot,
             delete_snapshot,
             restore_snapshot,
+            list_local_trash,
+            restore_local_trash,
+            empty_local_trash,
             save_export,
             list_reading,
             write_reading,

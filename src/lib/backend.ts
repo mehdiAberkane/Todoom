@@ -8,6 +8,7 @@ import type { InboxFile } from "./inbox";
 import { createHttpBackend, downloadExport } from "./httpBackend";
 
 import type { FileEntry, Loaded } from "../types";
+import { clipLabel, isTrashPath, kindOfPaths, parseTrashEntry, trashKindOf, trashToPrune, type TrashEntry } from "./localTrash";
 export type { FileEntry, Loaded };
 
 /** What a restore did; skipped: the snapshot's files with a name Todoom doesn't write, left out (TOD-216). */
@@ -15,6 +16,18 @@ export interface Restored {
   written: number;
   removed: number;
   skipped: string[];
+}
+
+/** What a deletion copied into the local trash is called, and the deletion it belongs to (a card and its comments are one). */
+export interface TrashTag {
+  group: string;
+  label: string;
+}
+
+export interface TrashRestored {
+  restored: string;
+  label: string;
+  files: number;
 }
 
 export interface Backend {
@@ -31,7 +44,14 @@ export interface Backend {
    * made from), writes only if the file still has it, else gives back what it holds.
    */
   write(path: string, content: string, expected?: string): Promise<string | null | void>;
-  remove(path: string): Promise<void>;
+  /** Removes a data file or folder; with `trash`, a copy goes to this computer's local trash first (TOD-260). */
+  remove(path: string, trash?: TrashTag): Promise<void>;
+  /** The local trash (TOD-260): what was deleted for good, kept 30 days on this computer, newest first. */
+  listLocalTrash(): Promise<TrashEntry[]>;
+  /** Puts a deletion back in the data folder; refused when one of its files is there again. */
+  restoreLocalTrash(name: string): Promise<TrashRestored>;
+  /** Deletes one deletion of the local trash for good, or all of them. */
+  emptyLocalTrash(name?: string): Promise<void>;
   /** Fires when another machine changed the data folder. */
   onChange(cb: () => void): Promise<() => void>;
   /** Writes an attached file once (base64), next to its card. */
@@ -97,7 +117,10 @@ const tauriBackend: Backend = {
   hostname: () => invoke<string>("hostname"),
   loadAll: (since) => invoke<Loaded>("load_all", { since: since ?? null }),
   write: (path, content, expected) => invoke("write_file", { path, content, expected }),
-  remove: (path) => invoke("remove_path", { path }),
+  remove: (path, trash) => invoke("remove_path", { path, trash: trash ?? null }),
+  listLocalTrash: () => invoke("list_local_trash"),
+  restoreLocalTrash: (name) => invoke("restore_local_trash", { name }),
+  emptyLocalTrash: (name) => invoke("empty_local_trash", { name: name ?? null }),
   onChange: (cb) => listen("todoom://changed", () => cb()),
   setLanguage: (lang) => invoke("set_language", { lang }),
   writeAttachment: (path, data) => invoke("write_attachment", { path, data }),
@@ -183,6 +206,50 @@ const readSnapshots = (): Record<string, string> => {
 };
 const writeSnapshots = (all: Record<string, string>) => localStorage.setItem(SNAP_KEY, JSON.stringify(all));
 
+// The local trash of the browser backend (TOD-260): in localStorage too, apart from the data.
+const TRASH_KEY = "todoom-trash";
+interface BrowserTrashed {
+  entry: Omit<TrashEntry, "name">;
+  fs: Record<string, string>;
+  attachments: Record<string, string>;
+}
+function readTrash(): Record<string, BrowserTrashed> {
+  try {
+    return JSON.parse(localStorage.getItem(TRASH_KEY) ?? "{}") as Record<string, BrowserTrashed>;
+  } catch {
+    return {};
+  }
+}
+function browserTrashEntries(prune: boolean): TrashEntry[] {
+  const all = readTrash();
+  if (prune) {
+    const gone = trashToPrune(Object.entries(all).map(([name, t]) => ({ ...t.entry, name })));
+    for (const name of gone) delete all[name];
+    if (gone.length) localStorage.setItem(TRASH_KEY, JSON.stringify(all));
+  }
+  return Object.entries(all)
+    .map(([name, t]) => parseTrashEntry(name, JSON.stringify(t.entry)))
+    .filter((e): e is TrashEntry => !!e)
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+function keepInBrowserTrash(path: string, tag: TrashTag, fs: Record<string, string>, files: Record<string, string>) {
+  const under = (key: string) => key === path || key.startsWith(path + "/");
+  const all = readTrash();
+  const before = all[tag.group];
+  const taken = Object.fromEntries(Object.entries(fs).filter(([k]) => under(k)));
+  const attached = Object.fromEntries(Object.entries(files).filter(([k]) => under(k)));
+  if (!before && !Object.keys(taken).length && !Object.keys(attached).length) return;
+  const paths = [...new Set([...(before?.entry.paths ?? []), path])];
+  const first = trashKindOf(paths[0]!);
+  const size = [...Object.values(taken), ...Object.values(attached)].reduce((n, v) => n + v.length, before?.entry.size ?? 0);
+  all[tag.group] = {
+    entry: { kind: kindOfPaths(paths), label: clipLabel(before?.entry.label || tag.label), boardId: first.boardId, cardId: first.cardId, deletedAt: before?.entry.deletedAt ?? new Date().toISOString(), by: { host: "navigateur" }, paths, size },
+    fs: { ...before?.fs, ...taken },
+    attachments: { ...before?.attachments, ...attached },
+  };
+  localStorage.setItem(TRASH_KEY, JSON.stringify(all));
+}
+
 function readFs(): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(FS_KEY) ?? "{}");
@@ -225,14 +292,37 @@ const browserBackend: Backend = {
     fs[path] = content;
     writeFs(fs);
   },
-  remove: async (path) => {
+  remove: async (path, trash) => {
     const fs = readFs();
     const files = readAttachments();
     const under = (key: string) => key === path || key.startsWith(path + "/");
+    if (trash && isTrashPath(path)) keepInBrowserTrash(path, trash, fs, files);
     for (const key of Object.keys(fs)) if (under(key)) delete fs[key];
     for (const key of Object.keys(files)) if (under(key)) delete files[key];
     writeFs(fs);
     localStorage.setItem(ATTACH_KEY, JSON.stringify(files));
+  },
+  listLocalTrash: async () => browserTrashEntries(true),
+  restoreLocalTrash: async (name) => {
+    const all = readTrash();
+    const stored = all[name];
+    if (!stored) throw new Error(`${name} ?`);
+    const fs = readFs();
+    const files = readAttachments();
+    const there = [...Object.keys(stored.fs).filter((p) => p in fs), ...Object.keys(stored.attachments).filter((p) => p in files)];
+    if (there.length) throw new Error(t("localTrash.there", { path: there[0]! }));
+    Object.assign(fs, stored.fs);
+    Object.assign(files, stored.attachments);
+    writeFs(fs);
+    localStorage.setItem(ATTACH_KEY, JSON.stringify(files));
+    delete all[name];
+    localStorage.setItem(TRASH_KEY, JSON.stringify(all));
+    return { restored: name, label: stored.entry.label, files: Object.keys(stored.fs).length + Object.keys(stored.attachments).length };
+  },
+  emptyLocalTrash: async (name) => {
+    const all = readTrash();
+    if (name) delete all[name];
+    localStorage.setItem(TRASH_KEY, JSON.stringify(name ? all : {}));
   },
   onChange: async (cb) => {
     const handler = (e: StorageEvent) => e.key === FS_KEY && cb();

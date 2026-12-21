@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-local-trash"
+description = "Enables the list_local_trash command without any pre-configured scope."
+commands.allow = ["list_local_trash"]
+
+[[permission]]
+identifier = "deny-list-local-trash"
+description = "Denies the list_local_trash command without any pre-configured scope."
+commands.deny = ["list_local_trash"]

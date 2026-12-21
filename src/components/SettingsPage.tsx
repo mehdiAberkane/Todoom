@@ -11,6 +11,7 @@ import { CardTemplatesSection } from "./CardTemplatesSection";
 import { PALETTES, resolvePalette, THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
 import { previewAppearance } from "../lib/theme";
 import { SnapshotsSection } from "./SnapshotsSection";
+import { LocalTrashSection } from "./LocalTrashSection";
 import type { InboxIssue } from "../lib/inboxWatcher";
 import type { CheckState, UpdateState } from "../lib/updater";
 import type { SettingsLayers } from "../lib/settingsLayers";
@@ -456,6 +457,8 @@ export function SettingsPage({
         keepMark={mark("snapshotKeep")}
         onRestored={onRestored}
       />
+
+      <LocalTrashSection onRestored={onRestored} />
 
       <section className="settings-section">
         <h2>{t("settings.dataDir")}</h2>
