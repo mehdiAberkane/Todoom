@@ -150,7 +150,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom branch <carte> [--save]              nom de la branche du ticket (texte seul), celui
                                               de la carte ou celui proposé par le format du
                                               tableau ; --save l'enregistre sur la carte.
-                                              Ex. : git switch -c $(todoom branch SOL-42 --save)
+                                              Ex. : git switch -c "$(todoom branch SOL-42 --save)"
   todoom comment <carte> <texte>              commentaire daté et signé (PC, TODOOM_AGENT)
   todoom comment edit <carte> <id> <texte>    corrige un de ses commentaires
   todoom comment delete <carte> <id> [--force]

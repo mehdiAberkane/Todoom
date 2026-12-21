@@ -1,6 +1,7 @@
 // Turns the files of the data folder into what Todoom shows: the one set of rules
 // the app and `todoom doctor` judge them by (TOD-162). No React, no browser.
 import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, FileEntry, HistoryEvent, Presence } from "../types";
+import { safeBranch } from "./dev";
 import { now, validDue } from "./utils";
 import { cardFileId, isBoardFile, isConflictCopy, isNewerFile, mainFileOf } from "./conflicts";
 import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
@@ -87,7 +88,7 @@ function normalizeCard(raw: Partial<Card>, boardId: string): Card {
     checklist: raw.checklist ?? [],
     // Kept whatever their type: one from a newer version is ignored where links count, not lost.
     links: raw.links ?? [],
-    branch: raw.branch ?? null,
+    branch: safeBranch(raw.branch),
     mergeRequest: raw.mergeRequest ?? null,
     claimedBy: raw.claimedBy ?? null,
     archivedAt: raw.archivedAt ?? null,

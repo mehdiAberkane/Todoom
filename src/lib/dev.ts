@@ -35,6 +35,19 @@ export function mrLabel(url: string): string {
   return m ? (url.includes("/-/merge_requests/") ? `!${m[1]}` : `#${m[1]}`) : url;
 }
 
+/**
+ * A branch name that can go on a command line as it is (TOD-233): letters, digits, « _ . / - »,
+ * no leading dash (git would read an option), no « .. ». Same rule as safe_branch in the Python agent.
+ * A card is written by whoever can write the data folder: any other name reads as none.
+ */
+export const SAFE_BRANCH = /^(?!-)(?!.*\.\.)[\p{L}\p{M}\p{N}_./-]{1,255}$/u;
+
+/** The name without the spaces around it, or null when it isn't one. */
+export function safeBranch(name: unknown): string | null {
+  const text = typeof name === "string" ? name.trim() : "";
+  return SAFE_BRANCH.test(text) ? text : null;
+}
+
 /** How a card's branch is named when the board doesn't say otherwise, as GitLab and Jira do. */
 export const DEFAULT_BRANCH_FORMAT = "{type}/{ref}-{slug}";
 
@@ -63,7 +76,7 @@ export function slugOf(title: string, max = 40): string {
 /**
  * The branch name the card's work should use, from the board's format:
  * {type} (feat or fix), {ref} (TOD-51), {key} (TOD), {number} (51), {slug}.
- * Whatever git refuses in a branch name is dropped.
+ * Whatever safeBranch() refuses is dropped.
  */
 export function branchName(card: Card, board: Board, format = board.branchFormat?.trim() || DEFAULT_BRANCH_FORMAT): string {
   const ref = refOf(board, card) ?? card.id.slice(0, 8);
@@ -77,7 +90,7 @@ export function branchName(card: Card, board: Board, format = board.branchFormat
   };
   return format
     .replace(/\{(\w+)\}/g, (all, name: string) => values[name] ?? all)
-    .replace(/[\s~^:?*[\]\\@{}]+/g, "-")
+    .replace(/[^\p{L}\p{M}\p{N}_./-]+/gu, "-")
     .replace(/\.\.+/g, ".")
     .replace(/-{2,}/g, "-")
     .replace(/\/{2,}/g, "/")
