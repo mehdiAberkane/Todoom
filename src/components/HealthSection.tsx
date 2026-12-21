@@ -21,7 +21,7 @@ interface Copy {
 }
 
 /** « Folder health » (TOD-162): what is wrong in the data folder, and the conflict copies to compare. */
-export function HealthSection({ data, backups, onSave, onSaveBoard, loadStats = null }: { data: Data; backups: SnapshotHealth | null; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void; loadStats?: LoadStats | null }) {
+export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJournal, loadStats = null }: { data: Data; backups: SnapshotHealth | null; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void; onOpenJournal?: () => void; loadStats?: LoadStats | null }) {
   const [result, setResult] = useState<{ findings: Finding[]; copies: Copy[] } | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -116,6 +116,11 @@ export function HealthSection({ data, backups, onSave, onSaveBoard, loadStats = 
       {result && (
         <>
           <h3>{t("health.copies")}</h3>
+          {onOpenJournal && (
+            <button className="btn-ghost small" onClick={onOpenJournal} title={t("journal.buttonTitle")}>
+              {t("journal.title")}
+            </button>
+          )}
           <p className="muted">{t(result.copies.length ? "health.copiesIntro" : "health.noCopies")}</p>
           <ul className="issues-list">
             {result.copies.slice(0, 50).map((copy) => {

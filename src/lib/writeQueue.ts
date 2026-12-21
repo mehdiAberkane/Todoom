@@ -46,6 +46,8 @@ export interface QueueEvents {
   refused(reason: IssueReason): void;
   /** The folder should be read again (a merge, a refused move), once the queue is through. */
   reload(): void;
+  /** A write merged with the disk's version, fields settled: both versions, for the journal (TOD-268). */
+  decided?(path: string, name: string, fields: string[], ours: Record<string, unknown>, theirs: Record<string, unknown>): void;
 }
 
 /** The name a change is known by in a message: its title, its name, else its path. */
@@ -168,8 +170,10 @@ export class WriteQueue {
         op.content,
         op.base,
         path === SETTINGS_PATH ? mergeSettings : undefined,
-        (fields) =>
-          events.refused({ code: "decided", field: `${nameOf(op.content, path)}\u0000${[...new Set(fields.map((f) => f.replace(/\[.*$/, "")))].join(", ")}` }),
+        (fields, ours, theirs) => {
+          events.refused({ code: "decided", field: `${nameOf(op.content, path)}\u0000${[...new Set(fields.map((f) => f.replace(/\[.*$/, "")))].join(", ")}` });
+          events.decided?.(path, nameOf(op.content, path), fields, ours, theirs);
+        },
         () => events.refused({ code: "gone", field: nameOf(op.content, path) }),
       );
       this.reloadAsked = merged || this.reloadAsked;

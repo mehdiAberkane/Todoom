@@ -1506,6 +1506,13 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .parts-progress { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 13px; }
 .parts-progress .progress { flex: 1; margin: 0; }
 
+/* The conflict journal (TOD-268). */
+.journal-link.unseen { color: var(--accent); font-weight: 600; }
+.journal-modal { width: min(760px, 94vw); }
+.journal-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.journal-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.journal-fields { list-style: none; padding: 0 0 0 12px; margin: 4px 0 0; display: grid; gap: 4px; font-size: 13px; }
+.journal-fields li { display: grid; grid-template-columns: minmax(90px, auto) 1fr 1fr auto; gap: 8px; align-items: center; }
 /* Approval for the Python agent of this computer (TOD-261) */
 .approval-none,
 .approval-changed,

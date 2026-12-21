@@ -9,6 +9,7 @@ import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
+import { loadJournal, recordDecided, undoneIn, type JournalEntry } from "./conflictJournal";
 import { addManual, removeEntry, stopTimer, timerStarted } from "./timeTracking";
 import { recordSize, statsOf, type LoadStats } from "./loadStats";
 import type { ImportedBoard } from "./importer";
@@ -215,6 +216,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // The changes waiting for the disk (writeQueue.ts, TOD-240); one for the app's life, writing with the backend of the moment.
   const reloadRef = useRef<() => Promise<boolean>>(async () => false);
   const queueRef = useRef<WriteQueue | null>(null);
+  // What was settled on its own when two writes crossed, on this computer (TOD-268).
+  const [conflictJournal, setJournal] = useState<JournalEntry[]>(loadJournal);
   queueRef.current ??= new WriteQueue(backend, {
     status: setStatus,
     unsaved: setUnsaved,
@@ -224,6 +227,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     },
     refused: (reason) => setRefused({ reason }),
     reload: () => void reloadRef.current(),
+    decided: (path, name, fields, ours, theirs) => setJournal(recordDecided(path, name, fields, ours, theirs)),
   });
   const writes = queueRef.current;
   writes.backend = backend;
@@ -716,6 +720,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const group = journal.current.pop();
         if (!group) return null;
         const { written, stale } = revert(group);
+        setJournal(undoneIn(group, stale));
         if (written.entries.length) redoable.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group, stale };
@@ -729,6 +734,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const undone = redoable.current.pop();
         if (!undone) return null;
         const { written, stale } = revert(undone);
+        setJournal(undoneIn(undone, stale));
         if (written.entries.length) journal.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group: written.entries.length ? written : undone, stale };
@@ -1060,7 +1066,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, loadStats };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal, setConflictJournal: setJournal, loadStats };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

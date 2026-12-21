@@ -154,8 +154,8 @@ export async function writeOver(
   content: string,
   base?: string,
   merge: Merge = mergeFile,
-  /** The fields changed both here and on disk: ours was kept (TOD-226). */
-  onDecided?: (fields: string[]) => void,
+  /** The fields changed both here and on disk: ours was kept (TOD-226), with both versions for the journal (TOD-268). */
+  onDecided?: (fields: string[], ours: Json, theirs: Json) => void,
   /** The file is gone since (moved, archived, deleted elsewhere): nothing written (TOD-224). */
   onGone?: () => void,
 ): Promise<boolean> {
@@ -179,7 +179,7 @@ export async function writeOver(
     const later = stamp(ours) > stamp(theirs) ? stamp(ours) : stamp(theirs);
     const decided: string[] = [];
     next = JSON.stringify({ ...merge(from, ours, theirs, decided), updatedAt: nextUpdatedAt(later) }, null, 2);
-    if (decided.length) onDecided?.(decided);
+    if (decided.length) onDecided?.(decided, ours, theirs);
     expected = stamp(theirs);
   }
   throw new Error(`${path} change sans cesse : écriture reportée.`);
