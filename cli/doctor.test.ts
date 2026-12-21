@@ -42,6 +42,40 @@ describe("todoom doctor (TOD-162)", () => {
     expect(existsSync(path("cards", "casse.json"))).toBe(true);
   });
 
+  it("removes only the temporary files Todoom makes, never an attachment or a file of the user's (TOD-234)", () => {
+    const made = store.create("Todoom", "Une");
+    const old = (...parts: string[]) => {
+      const file = join(dir, ...parts);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, "reste");
+      utimesSync(file, new Date(0), new Date(0));
+      return file;
+    };
+    const kept = [
+      old("boards", "b", "attachments", made.id, "x-export.tmp"),
+      old("boards", "b", "attachments", made.id, "x-export.json.tmp"),
+      old("boards", "b", "archive", "froide", "attachments", "x-export.tmp"),
+      old("lecture", "notes.tmp"),
+      old("lecture", "notes.json.tmp"),
+      old("boîte de réception", "idée.tmp"),
+      old("à moi.tmp"),
+      old("boards", "b", "cards", "mes notes.tmp"),
+    ];
+    const removed = [
+      old("settings.json.tmp"),
+      old("boards", "b", "board.json.12.tmp"),
+      old("boards", "b", "cards", "c1.json.12.0a1b2c3d.tmp"),
+      old("boards", "b", "cards", "c1.tmp"),
+      old("boards", "b", "comments", "c1", "m1.json.tmp"),
+      old("boards", "b", "archive", "froide", "comments", "m1.json.tmp"),
+      old("boards", "b", "archive", "froide", "card.json.tmp"),
+    ];
+    expect(store.checkFolder().findings.filter((f) => f.kind === "tmp")).toHaveLength(removed.length);
+    store.repairFolder();
+    expect(kept.filter((f) => !existsSync(f))).toEqual([]);
+    expect(removed.filter((f) => existsSync(f))).toEqual([]);
+  });
+
   it("unsticks a card left in « Agent », and refuses one that is not stuck", () => {
     const made = store.create("Todoom", "Bloquée", { column: "Agent" });
     store.claim(made.id);
