@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "./backend";
 import { t, tn } from "./i18n";
+import { askUser } from "./open";
 
 /**
  * Keeps the window open while changes are still waiting for the disk: tries
@@ -29,12 +29,7 @@ export function useCloseGuard(unsavedCount: number, retryNow: () => Promise<void
       const left = count.current;
       if (
         !left ||
-        (await ask(tn("closeGuard.message", left), {
-          title: "Todoom",
-          kind: "warning",
-          okLabel: t("closeGuard.quit"),
-          cancelLabel: t("closeGuard.stay"),
-        }))
+        (await askUser(tn("closeGuard.message", left), { ok: t("closeGuard.quit"), cancel: t("closeGuard.stay") }))
       ) {
         await win.destroy();
       }
