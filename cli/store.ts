@@ -31,7 +31,7 @@ import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
-import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, parseRef, refOf } from "../src/lib/shortid";
+import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, parseRef, refOf, reservedKeys, withKey } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
 import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
@@ -1002,7 +1002,7 @@ export class Store {
     const board: Board = {
       id: uid(),
       name: title,
-      key: deriveKey(title, boards.map((b) => b.key).filter((k): k is string => !!k)),
+      key: deriveKey(title, reservedKeys(boards)),
       ...setup,
       ...(opts.description?.trim() ? { description: opts.description.replace(/\s+$/, "") } : {}),
       ...(repo ? { repo } : {}),
@@ -1303,6 +1303,9 @@ export class Store {
       if (!key) throw new TodoomError(`Clé invalide : ${changes.key} (au plus 6 lettres ou chiffres, une lettre d'abord, ex. TOD)`);
       const twin = others.find((b) => b.key?.toUpperCase() === key);
       if (twin) throw new TodoomError(`La clé ${key} est déjà celle du tableau « ${twin.name} »`);
+      // Kept by the board that had it: its old short ids still lead there (TOD-277).
+      const formerly = others.find((b) => reservedKeys([b]).includes(key));
+      if (formerly) throw new TodoomError(`La clé ${key} est réservée : c'est une ancienne clé du tableau « ${formerly.name} », dont les anciens identifiants (${key}-12…) mènent encore à ses cartes`);
       patch.key = key;
     }
     if (changes.repo !== undefined) {
@@ -1347,7 +1350,8 @@ export class Store {
     }
     if (!Object.keys(patch).length && !drop.length) throw new TodoomError("Rien à modifier");
     this.writeBoard(board, (raw) => {
-      const next: Board = { ...raw, ...patch };
+      // A new key keeps the one it leaves as a former key (TOD-277).
+      const next: Board = patch.key ? { ...withKey(raw, patch.key), ...patch } : { ...raw, ...patch };
       for (const k of drop) delete next[k];
       return next;
     });
@@ -1391,8 +1395,8 @@ export class Store {
         throw new TodoomError(`Un autre tableau s'appelle déjà « ${board.name} » : renomme l'un des deux d'abord.`);
       // Its key taken meanwhile by another board: it comes back with a new one, as in the app (TOD-274).
       const others = this.allBoards(true).filter((b) => b.id !== board.id);
-      const taken = !!board.key && others.some((b) => b.key?.toUpperCase() === board.key!.toUpperCase());
-      const key = taken ? deriveKey(board.name, others.map((b) => b.key).filter((k): k is string => !!k)) : undefined;
+      const taken = !!board.key && reservedKeys(others).includes(board.key.toUpperCase());
+      const key = taken ? deriveKey(board.name, reservedKeys(others)) : undefined;
       this.writeBoard(board, (raw) => ({ ...raw, ...(key ? { key } : {}), archivedAt: null }));
     }
     return this.boardDetail(board.id);
@@ -1629,7 +1633,7 @@ export class Store {
   /** The board's key, given now (and written) if it has none yet, by the same rule as the app. */
   private ensureKey(board: Board): Board {
     if (board.key) return board;
-    const key = deriveKey(board.name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k));
+    const key = deriveKey(board.name, reservedKeys(this.allBoards(true)));
     const path = join(this.boardDir(board.id), "board.json");
     const raw = this.boardFile(board.id) as Board;
     writeAtomic(this.dir, path, { ...raw, key, updatedAt: nextUpdatedAt(raw.updatedAt) });
@@ -3007,7 +3011,7 @@ export class Store {
     const at = new Date().toISOString();
     let made: PreparedImport;
     try {
-      const key = deriveKey(name, this.allBoards(true).map((b) => b.key).filter((k): k is string => !!k));
+      const key = deriveKey(name, reservedKeys(this.allBoards(true)));
       made = prepareImport(imported, boards, this.who.author, at, { name, key, archivedAt: null });
     } catch (e) {
       throw e instanceof ImportRefused ? new TodoomError(refusal("Tableau", e.reason)) : e;

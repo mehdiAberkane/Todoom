@@ -2,7 +2,7 @@
 // comments; archived cards included, trashed boards too (shown as such).
 
 import type { Board, Card, CardComment } from "../types";
-import { parseRef, refOf } from "./shortid";
+import { currentRef, parseRef, refOf } from "./shortid";
 
 export type MatchField = "ref" | "title" | "description" | "checklist" | "comment";
 
@@ -73,14 +73,16 @@ export function searchCards(
 ): SearchResult[] {
   const q = query.trim();
   if (!q) return [];
+  // « AS-30 » finds TS-30 once the board's key went from AS to TS (TOD-277).
   const ref = parseRef(q);
+  const wanted = ref && (currentRef(boards, q) ?? `${ref.key}-${ref.number}`);
   const words = plain(q).split(/\s+/).filter(Boolean);
   const results: (Omit<SearchResult, "snippet"> & { rank: number })[] = [];
 
   for (const board of boards) {
     for (const card of cards[board.id] ?? []) {
       const cardRef = refOf(board, card);
-      if (ref && cardRef === `${ref.key}-${ref.number}`) {
+      if (wanted && cardRef === wanted) {
         results.push({ card, board, field: "ref", rank: -1 });
         continue;
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types";
-import { archivedNumber, cleanKey, deriveKey, keyClashes, keyHolder, nextNumber, numbering, parseRef, refOf, refsIn, settledKeys } from "./shortid";
+import { archivedNumber, cleanKey, currentRef, deriveKey, keyClashes, keyHolder, nextNumber, numbering, parseRef, refOf, refsIn, reservedKeys, settledKeys, withKey } from "./shortid";
 import { boardProblem, cardProblem } from "./validate";
 
 const card = (id: string, createdAt: string, number?: number) => ({ id, createdAt, number }) as Card;
@@ -55,6 +55,36 @@ describe("a key of its own for each board (TOD-274)", () => {
       new Map([["b", "TS2"], ["c", "TS3"]]),
     );
     expect(settledKeys([b("a", undefined, "2026-01-01", "2026-03-01")])).toEqual(new Map());
+  });
+});
+
+describe("a board's former keys (TOD-277)", () => {
+  const tight = { id: "t", name: "Tightscope", key: "TS", formerKeys: ["AS"], createdAt: "2026-01-01", archivedAt: null };
+
+  it("keeps the key a board leaves, and drops it when the board takes it back", () => {
+    expect(withKey({ key: "AS" }, "ts")).toEqual({ key: "TS", formerKeys: ["AS"] });
+    expect(withKey({ key: "TS", formerKeys: ["AS"] }, "TX")).toEqual({ key: "TX", formerKeys: ["AS", "TS"] });
+    expect(withKey({ key: "TS", formerKeys: ["AS"] }, "AS")).toEqual({ key: "AS", formerKeys: ["TS"] });
+    expect(withKey({ key: "AS" }, "AS")).toEqual({ key: "AS" });
+    expect(withKey({}, "NEW")).toEqual({ key: "NEW" });
+  });
+
+  it("reserves former keys for their board, never for the others, trash included", () => {
+    const trashed = { id: "x", key: "OLD", formerKeys: ["OL"], archivedAt: "2026-02-01" };
+    expect(reservedKeys([tight, trashed])).toEqual(["TS", "AS", "OLD", "OL"]);
+    expect(reservedKeys([tight, trashed], "t")).toEqual(["OLD", "OL"]);
+    expect(deriveKey("Astre", reservedKeys([tight]))).toBe("AST");
+    expect(deriveKey("Aube scope", reservedKeys([tight]))).toBe("AS2");
+    expect(settledKeys([tight, { id: "n", name: "Aube scope", key: undefined, createdAt: "2026-02-01", archivedAt: null }])).toEqual(new Map([["n", "AS2"]]));
+  });
+
+  it("leads an old short id to the board as it is now; a board's own key wins over another's former key", () => {
+    expect(currentRef([tight], "as-30")).toBe("TS-30");
+    expect(currentRef([tight], "TS-30")).toBe("TS-30");
+    expect(currentRef([tight], "ZZ-1")).toBeNull();
+    // Written by hand, or by an old version: the key is someone's own again.
+    const now = { id: "a", name: "Astre", key: "AS", createdAt: "2026-03-01", archivedAt: null };
+    expect(keyHolder([tight, now], "AS")?.id).toBe("a");
   });
 });
 

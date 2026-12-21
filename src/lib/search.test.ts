@@ -43,6 +43,14 @@ const comments: Record<string, CardComment[]> = {
 
 const ids = (q: string) => searchCards(q, [sol, nyx, old], cards, comments).map((r) => `${r.card.id}:${r.field}`);
 
+describe("a board's former key (TOD-277)", () => {
+  it("finds a card by the short id it had before its board's key changed", () => {
+    const tight = { ...board("Tightscope", "TS"), formerKeys: ["AS"] };
+    const found = searchCards("as-2", [tight, sol], { Tightscope: [card("t2", 2, { title: "Capteur" })], Solaris: cards.Solaris }, {});
+    expect(found.map((r) => `${r.card.id}:${r.field}`)).toEqual(["t2:ref"]);
+  });
+});
+
 describe("search every board", () => {
   it("ignores case and accents, titles first, cards on the board before archived ones", () => {
     expect(ids("CONNEXION")).toEqual(["s1:title", "s3:title", "o1:title", "s2:description"]);

@@ -7,6 +7,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Après un changement de clé, les anciens identifiants mènent encore aux cartes.** Si un tableau passe de AS à TS, « AS-30 » écrit dans une description, un commentaire ou le contexte ouvre toujours TS-30 : dans la recherche, les mentions d'une carte, le filtre du tableau, la commande `todoom` et le serveur MCP. L'ancienne clé reste réservée à ce tableau : aucun autre ne peut la prendre, mais lui peut la reprendre.
+
 ## v0.32.2
 
 - **Petit écran : l'en-tête du tableau ne prend plus la moitié de la hauteur.** Sur un écran de 13 pouces, les étiquettes du filtre s'empilaient en une colonne étroite au milieu de la barre d'outils et repoussaient les colonnes vers le bas. Elles passent maintenant à la ligne sur toute la largeur.

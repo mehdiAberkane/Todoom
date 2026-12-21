@@ -1668,14 +1668,25 @@ def card_target(ref):
     found = re.fullmatch(r"\s*([A-Za-z0-9]+)-(\d+)\s*", ref or "")
     if not found:
         sys.exit("--card attend un identifiant de carte, par exemple TOD-12.")
+    wanted = found[1].upper()
+    keys = []
     for t in TARGETS:
         try:
-            key = read_json(t["board_dir"] / "board.json", t["board_dir"]).get("key")
+            board = read_json(t["board_dir"] / "board.json", t["board_dir"])
         except (OSError, json.JSONDecodeError):
             continue
-        if isinstance(key, str) and key.upper() == found[1].upper():
+        if not isinstance(board, dict):
+            continue
+        former = board.get("formerKeys") if isinstance(board.get("formerKeys"), list) else []
+        keys.append((t, board.get("key"), [k.upper() for k in former if isinstance(k, str)]))
+    # A board's key first, then the keys boards had before (TOD-277): AS-30 still leads to TS-30.
+    for t, key, _ in keys:
+        if isinstance(key, str) and key.upper() == wanted:
             return t, int(found[2])
-    sys.exit(f"Aucun tableau surveillé n'a la clé {found[1].upper()}.")
+    for t, _, former in keys:
+        if wanted in former:
+            return t, int(found[2])
+    sys.exit(f"Aucun tableau surveillé n'a la clé {wanted}.")
 
 
 def main():

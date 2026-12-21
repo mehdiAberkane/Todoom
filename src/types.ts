@@ -36,6 +36,8 @@ export interface Board {
   name: string;
   /** Prefix of the cards' short ids (SOL in SOL-42); given to each board automatically. */
   key?: string;
+  /** Keys the board had before (TOD-277): their short ids (AS-30) still lead to its cards, and no other board may take them. */
+  formerKeys?: string[];
   /** Context page: repository, rules, vocabulary, meaning of the columns. Read by agents before taking a ticket. */
   description?: string;
   columns: Column[];

@@ -22,6 +22,11 @@
       "pattern": "^[A-Z][A-Z0-9]{0,5}$",
       "description": "Prefix of the cards' short ids (SOL in SOL-42), unique among boards. Given automatically from the name when missing."
     },
+    "formerKeys": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{0,5}$" },
+      "description": "Keys the board had before: their short ids still lead to its cards, and no other board may take them (TOD-277)."
+    },
     "description": {
       "type": "string",
       "description": "Context page of the board: repository, working rules, vocabulary, meaning of the columns. Agents read it before taking a ticket.",

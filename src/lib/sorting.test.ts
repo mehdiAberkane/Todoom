@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../types";
-import { columnSort, loadFilter, matchesDue, NO_FILTER, orderColumn, saveFilter, tiedWith } from "./sorting";
+import { columnSort, loadFilter, matchesDue, NO_FILTER, orderColumn, saveFilter, tiedWith, matchesQuery } from "./sorting";
 
 const card = (id: string, patch: Partial<Card>) => ({ id, order: 0, priority: null, due: null, createdAt: "", updatedAt: "", ...patch }) as Card;
 
@@ -111,5 +111,14 @@ describe("a board's filter", () => {
     expect(loadFilter("other")).toEqual(NO_FILTER);
     localStorage.setItem("todoom-filter-b2", JSON.stringify({ query: 3, labels: "x", due: "someday" }));
     expect(loadFilter("b2")).toEqual(NO_FILTER);
+  });
+});
+
+describe("the filter bar finds a card by its board's former key (TOD-277)", () => {
+  it("takes « AS-30 » for TS-30 once AS became TS", () => {
+    const card = { number: 30, title: "Capteur", description: "" };
+    expect(matchesQuery({ key: "TS", formerKeys: ["AS"] }, card, "as-30")).toBe(true);
+    expect(matchesQuery({ key: "TS" }, card, "AS-30")).toBe(false);
+    expect(matchesQuery({ key: "TS", formerKeys: ["AS"] }, card, "TS-30")).toBe(true);
   });
 });
