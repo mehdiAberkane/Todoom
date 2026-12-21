@@ -17,6 +17,10 @@ agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
 agent.SETUP_SEEN_PATH = Path(tempfile.mkdtemp()) / "git-setup-seen.json"
 # Never the claude of this computer: CI has none, and no test runs it.
 agent.claude_path = lambda: "claude"
+# Approval by this computer (TOD-261) is tested on its own, in ApprovalTest: the other
+# tests take their cards as before. Never the approvals file of this computer either.
+agent.CARD_APPROVAL = False
+os.environ["TODOOM_APPROVALS_FILE"] = str(Path(tempfile.mkdtemp()) / "agent-approvals.json")
 
 
 class ClaudeEnvTest(unittest.TestCase):
@@ -900,15 +904,23 @@ class ConflictCopyTest(unittest.TestCase):
 
 class ConfigTest(unittest.TestCase):
     def setUp(self):
-        # load_config sets the board handled: not for the tests that follow.
-        for name in ("BOARD_DIR", "REPO"):
-            patch = mock.patch.object(agent, name, None)
+        # load_config sets the board handled, and the approval check: not for the tests that follow.
+        for name in ("BOARD_DIR", "REPO", "CARD_APPROVAL"):
+            patch = mock.patch.object(agent, name, getattr(agent, name) if name == "CARD_APPROVAL" else None)
             patch.start()
             self.addCleanup(patch.stop)
 
     def load(self, cfg):
         with mock.patch.object(agent, "load_json", return_value=cfg):
             agent.load_config()
+
+    def test_card_approval_is_on_unless_turned_off(self):
+        self.load({"board_dir": "x", "repo": "y"})
+        self.assertIs(agent.CARD_APPROVAL, True)
+        self.load({"board_dir": "x", "repo": "y", "card_approval": False})
+        self.assertIs(agent.CARD_APPROVAL, False)
+        with self.assertRaises(SystemExit):
+            self.load({"board_dir": "x", "repo": "y", "card_approval": "non"})
 
     def test_sandbox_defaults_to_none(self):
         self.load({"board_dir": "b", "repo": "r"})
@@ -1220,3 +1232,71 @@ class DependencyOrderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApprovalTest(unittest.TestCase):
+    """The agent takes only the cards approved on this computer, as they are (TOD-261)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.board = Path(tmp.name) / "boards" / "b"
+        (self.board / "cards").mkdir(parents=True)
+        columns = [{"id": "c1", "name": "En cours"}, {"id": "c2", "name": "Agent"}, {"id": "c3", "name": "A verifier"}, {"id": "c4", "name": "Echec"}]
+        agent.write_json(self.board / "board.json", {"id": "b", "columns": columns, "description": "Règles"})
+        self.path = self.board / "cards" / "x.json"
+        agent.write_json(self.path, {"id": "x", "title": "Corriger", "description": "Le bug", "columnId": "c1"})
+        self.approvals = Path(tmp.name) / "local" / "agent-approvals.json"
+        for target, value in (("BOARD_DIR", self.board), ("CARD_APPROVAL", True)):
+            patch = mock.patch.object(agent, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.dict(os.environ, {"TODOOM_APPROVALS_FILE": str(self.approvals)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        agent._approval_said.clear()
+        agent.tick.recovered.clear()
+
+    def approve(self):
+        self.approvals.parent.mkdir(parents=True, exist_ok=True)
+        fp = agent.approval_fingerprint(agent.read_json(self.path))
+        self.approvals.write_text(json.dumps({"version": 1, "cards": {"x": {"fingerprint": fp, "at": "2026-12-21T10:00:00Z"}}}), encoding="utf-8")
+
+    def turn(self):
+        with mock.patch.object(agent, "work") as work, mock.patch.object(agent, "uncommitted", return_value=False), \
+             mock.patch.object(agent, "protect_git"):
+            agent.tick()
+        return work
+
+    def test_the_fingerprint_is_the_one_of_the_app_and_the_command(self):
+        # sha256("Corriger\0Le bug\0Règles"), as approvalFingerprint gives it (agentApproval.test.ts).
+        self.assertEqual(agent.approval_fingerprint(agent.read_json(self.path)),
+                         "453e1fc37fe52857d66a1be61efdcde873c8fe78af0868423875f197580ac13d")
+
+    def test_a_card_not_approved_is_left_and_says_why_once(self):
+        self.turn().assert_not_called()
+        self.turn().assert_not_called()
+        card = agent.read_json(self.path)
+        self.assertEqual(card["columnId"], "c1")
+        said = [c["text"] for c in agent.comments_of(card)]
+        self.assertEqual(len(said), 1)
+        self.assertIn("n'a pas été approuvée", said[0])
+
+    def test_an_approved_card_is_taken_but_not_once_changed(self):
+        self.approve()
+        self.assertEqual(agent.card_approval(agent.read_json(self.path)), "approved")
+        agent.write_json(self.board / "board.json", {**agent.read_json(self.board / "board.json"), "description": "Autres règles"})
+        self.turn().assert_not_called()
+        self.assertIn("a changé depuis son approbation", agent.comments_of(agent.read_json(self.path))[-1]["text"])
+        agent.write_json(self.board / "board.json", {**agent.read_json(self.board / "board.json"), "description": "Règles"})
+        self.turn().assert_called_once()
+
+    def test_an_unreadable_approvals_file_approves_nothing(self):
+        self.approvals.parent.mkdir(parents=True)
+        self.approvals.write_text("{pas du json", encoding="utf-8")
+        self.assertEqual(agent.card_approval(agent.read_json(self.path)), "none")
+
+    def test_the_check_can_be_turned_off_on_this_computer(self):
+        with mock.patch.object(agent, "CARD_APPROVAL", False):
+            self.turn().assert_called_once()
+
