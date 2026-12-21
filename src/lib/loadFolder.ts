@@ -4,10 +4,12 @@ import type { AgentStatus, AppSettings, Attachment, Board, Card, CardComment, Fi
 import { safeBranch } from "./dev";
 import { now, validDue } from "./utils";
 import { cardFileId, isBoardFile, isConflictCopy, isNewerFile, mainFileOf } from "./conflicts";
-import { agentProblem, attachmentProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
+import { withImage } from "./background";
+import { isBackgroundFile } from "./dataPaths";
+import { agentProblem, attachmentProblem, backgroundProblem, boardInfoProblem, boardProblem, cardProblem, commentProblem, historyProblem, settingsProblem, type IssueReason } from "./validate";
 import { t } from "./i18n";
 import type { BoardInfo } from "./boardInfo";
-import { sameItems, sameRecord } from "./same";
+import { sameFields, sameItems, sameRecord } from "./same";
 
 /** A file of the data folder that couldn't be loaded, and why. */
 export interface FileIssue {
@@ -97,13 +99,14 @@ function normalizeCard(raw: Partial<Card>, boardId: string): Card {
   };
 }
 
-type Kind = "board" | "card" | "settings" | "presence" | "comment" | "history" | "agent" | "attachment" | "info";
+type Kind = "board" | "card" | "settings" | "presence" | "comment" | "history" | "agent" | "attachment" | "info" | "background";
 
 /** Which kind of Todoom file a path is, or null for files Todoom doesn't own. */
 export function kindOf(parts: string[]): Kind | null {
   if (parts[0] === ".presence") return "presence";
   // Also matches Drive conflict copies such as "settings (1).json" or "board (1).json".
   if (parts.length === 1 && parts[0].startsWith("settings")) return "settings";
+  if (parts.length === 1 && isBackgroundFile(parts[0])) return "background";
   if (parts[0] !== "boards") return null;
   if (parts.length === 3 && parts[2].startsWith("board")) return "board";
   // The project sheet, and its Drive conflict copies (« info (1).json »).
@@ -147,6 +150,7 @@ export function keepSame(prev: Data, next: Data): Data {
     history: sameRecord(prev.history, next.history, sameRecord),
     attachments: sameRecord(prev.attachments, next.attachments, sameItems),
     info: sameRecord(prev.info, next.info),
+    settings: sameFields(prev.settings, next.settings),
   };
 }
 
@@ -168,6 +172,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
   // Not UTF-8 text (saved as ANSI by a script): ignored, no longer pending for ever (TOD-219).
   for (const path of notUtf8) issues.push({ path, reason: { code: "not_utf8" } });
   let settings = DEFAULT_SETTINGS;
+  const images = new Map<string, string>();
   const comments = new Map<string, CardComment>();
   // Indexed by ids read from the files: no prototype, so an id such as
   // « __proto__ » or « constructor » is a key like any other.
@@ -223,13 +228,19 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
                   ? attachmentProblem(raw)
                   : kind === "info"
                     ? (boardInfoProblem(raw) ?? (raw.boardId !== parts[1] ? { code: "bad_field" as const, field: "boardId" } : null))
-                    : settingsProblem(raw);
+                    : kind === "background"
+                      ? backgroundProblem(raw)
+                      : settingsProblem(raw);
     if (why) {
       issues.push({ path: file.path, reason: why });
       continue;
     }
     if (!same && kind !== "card" && kind !== "board" && kind !== "agent") {
       lastRead.set(file.path, { content: file.content, value: kind === "settings" ? { ...DEFAULT_SETTINGS, ...raw } : raw });
+    }
+    if (kind === "background") {
+      images.set(file.path, raw.image);
+      continue;
     }
     if (kind === "comment") {
       // A Drive conflict copy of a comment is the same comment.
@@ -340,7 +351,7 @@ export function parse(files: FileEntry[], pending: string[] = [], tooBig: { path
     boards: sortBoards([...boards.values()]),
     cards: byBoard,
     presence,
-    settings,
+    settings: withImage(settings, images),
     issues: issues.sort((a, b) => a.path.localeCompare(b.path)),
     comments: groupComments([...comments.values()]),
     history,
