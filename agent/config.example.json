@@ -14,6 +14,7 @@
   "poll_seconds": 30,
   "ticket_timeout_minutes": 45,
   "max_attempts": 3,
+  "card_approval": true,
   "sandbox": [],
   "sandbox_stop": [],
   "env_keep": [],
