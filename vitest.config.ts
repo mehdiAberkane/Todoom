@@ -10,6 +10,7 @@ import viteConfig from "./vite.config";
 export default defineConfig((env) =>
   mergeConfig(viteConfig(env), {
     test: {
+      setupFiles: ["./vitest.setup.ts"],
       coverage: {
         provider: "v8",
         include: ["src/lib/**", "cli/**", "server/**"],

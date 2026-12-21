@@ -1,7 +1,7 @@
 // The write queue (TOD-240): the changes waiting for the disk, written in order,
 // retried when they fail, held while the data folder changes. Out of useTodoom
 // (store.ts) so that it is tested without React, with a fake backend.
-import type { Backend } from "./backend";
+import type { Backend, TrashTag } from "./backend";
 import type { IssueReason } from "./validate";
 import { archiveDir } from "./coldStorage";
 import { appendOver, mergeSettings, writeOver } from "./writeOver";
@@ -10,7 +10,7 @@ export type PendingOp =
   /** `base`: the file this change was made from (see writeOver.ts). */
   | { kind: "write"; content: string; base?: string; append?: boolean }
   /** `after`: files that must be written first (a move to another board); while one waits, so does this. */
-  | { kind: "remove"; after?: string[] }
+  | { kind: "remove"; after?: string[]; trash?: TrashTag }
   /** A card and what follows it moved to its board's archive, or back from it (TOD-122). */
   | { kind: "move"; boardId: string; cardId: string; back: boolean }
   /** A card and what follows it moved to another board, its files as they are on disk (TOD-223). */
@@ -173,7 +173,7 @@ export class WriteQueue {
         () => events.refused({ code: "gone", field: nameOf(op.content, path) }),
       );
       this.reloadAsked = merged || this.reloadAsked;
-    } else if (op.kind === "remove") await backend.remove(path);
+    } else if (op.kind === "remove") await backend.remove(path, op.trash);
     else if (op.kind === "relocate") {
       // Changed meanwhile (an agent, the other computer): it stays where it is, read again.
       if ((await backend.moveCardToBoard(op.from, op.to, op.cardId, op.content, op.expected)) !== null) {
