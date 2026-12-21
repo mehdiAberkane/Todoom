@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **L'agent Python marche sous Linux et sur Mac.** Il s'arrêtait à la première carte lue, faute de deux valeurs que Python n'a que sous Windows.
+
 ## v0.33.0
 
 - **Après un changement de clé, les anciens identifiants mènent encore aux cartes.** Si un tableau passe de AS à TS, « AS-30 » écrit dans une description, un commentaire ou le contexte ouvre toujours TS-30 : dans la recherche, les mentions d'une carte, le filtre du tableau, la commande `todoom` et le serveur MCP. L'ancienne clé reste réservée à ce tableau : aucun autre ne peut la prendre, mais lui peut la reprendre.
