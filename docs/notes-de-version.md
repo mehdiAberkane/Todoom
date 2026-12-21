@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.34.0
 
 - **Un nom de branche douteux n'est plus jamais rendu tel quel.** Une carte dont la branche contient un espace, commence par un tiret ou porte un caractère que le terminal interprète est lue comme une carte sans branche : `todoom branch`, l'application et les agents proposent alors le nom au format du tableau. Un tel nom est refusé à l'enregistrement.
 - **La réparation du dossier n'efface plus tes propres fichiers `.tmp`.** `todoom doctor --fix` et l'outil `repair_folder` ne retirent que les restes d'écriture de Todoom, dans ses dossiers de données. Une pièce jointe nommée `export.tmp`, ou un fichier posé dans `lecture/` ou la boîte de réception, reste en place.
