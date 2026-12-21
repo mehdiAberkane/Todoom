@@ -3658,8 +3658,17 @@ function dataFiles(root: string, dir = root, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Where Todoom writes its data, hence leaves temporary files: never an attachment, the phone's
+ * summaries or its inbox, whose own files may well be named « ….tmp » (TOD-234).
+ */
+const TMP_FOLDERS = /^(|\.presence|conflicts|boards|boards\/[^/]+(\/(cards|agents|conflicts|(comments|history|archive)(\/[^/]+)?|archive\/[^/]+\/(comments|history)))?)$/;
+/** The temporary names Todoom gives: « x.json.tmp » (app), « x.json.12.ab34.tmp » (command), « x.tmp » (Python agent, for an id). */
+const TMP_NAME = /^([^/]+\.json(\.\d+(\.[0-9a-f]+)?)?|[A-Za-z0-9_-]{1,128})\.tmp$/;
+
 /** The temporary files of writes that never finished, relative to the data folder. */
 function oldTemporaries(root: string, dir = root, out: string[] = []): string[] {
+  if (!TMP_FOLDERS.test(relative(root, dir).split(sep).join("/"))) return out;
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -3670,7 +3679,7 @@ function oldTemporaries(root: string, dir = root, out: string[] = []): string[] 
     if (e.isSymbolicLink()) continue;
     const path = join(dir, e.name);
     if (e.isDirectory()) oldTemporaries(root, path, out);
-    else if (e.isFile() && e.name.endsWith(".tmp")) {
+    else if (e.isFile() && TMP_NAME.test(e.name)) {
       try {
         if (Date.now() - statSync(path).mtimeMs > OLD_TMP_MS) out.push(relative(root, path).split(sep).join("/"));
       } catch {
