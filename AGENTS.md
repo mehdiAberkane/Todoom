@@ -245,8 +245,10 @@ python -m unittest discover -s agent
 les données sont dans `localStorage` (clé `todoom-fs`), sans toucher au dossier Drive.
 `?prpopup-demo` affiche la popup PR avec des exemples.
 
-**Ne pas lancer `npm run tauri dev`** sur l'ordinateur de l'utilisateur : l'application
-ouvrirait son vrai dossier Drive et y écrirait.
+**`npm run tauri dev`** est une application à part (« Todoom (dev) », identifiant `….todoom.dev`) :
+ses propres réglages, et ses données dans son dossier local ou dans `TODOOM_DEV_DIR`, jamais le dossier
+Drive de l'utilisateur sauf s'il le choisit. Elle ouvre une vraie fenêtre : un agent ne la lance pas sur
+l'ordinateur de l'utilisateur sans son accord. Une branche d'avant TOD-258 ouvre encore le vrai dossier.
 
 ### Règles
 

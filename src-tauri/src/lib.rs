@@ -160,9 +160,39 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn load_config(app: &AppHandle) -> Config {
-    config_path(app)
+    let mut cfg = config_path(app)
         .map(|p| restore_config(&p))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if cfg!(debug_assertions)
+        && let Ok(own) = app.path().app_local_data_dir()
+    {
+        let dir = dev_data_dir(std::env::var("TODOOM_DEV_DIR").ok(), cfg.data_dir, &own);
+        if let Err(e) = fs::create_dir_all(&dir) {
+            log::warn!("dossier de développement non créé : {e}");
+        }
+        cfg.data_dir = Some(dir);
+    }
+    cfg
+}
+
+/// A development build (`npm run tauri dev`) is another application than the one
+/// installed (TOD-258): its own settings, snapshots and window, and beside the
+/// installed one rather than bringing it forward. The user's folder isn't in them.
+fn identifier(installed: &str, dev: bool) -> String {
+    if dev {
+        format!("{installed}.dev")
+    } else {
+        installed.to_string()
+    }
+}
+
+/// The data folder of a development build: TODOOM_DEV_DIR, else the one chosen in it,
+/// else one of its own, so that it never proposes the user's Drive folder.
+fn dev_data_dir(asked: Option<String>, chosen: Option<String>, own: &Path) -> String {
+    asked
+        .filter(|dir| !dir.trim().is_empty())
+        .or(chosen)
+        .unwrap_or_else(|| own.join("Todoom").to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -178,6 +208,9 @@ fn restart_app(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let id = identifier(&context.config().identifier, cfg!(debug_assertions));
+    context.config_mut().identifier = id;
     tauri::Builder::default()
         // First of the plugins: starting Todoom again only brings the running window
         // forward, so two windows never write the same folder.
@@ -236,7 +269,8 @@ pub fn run() {
             }
             // Shows which build is running, e.g. "Todoom v0.2.1".
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_title(&format!("Todoom v{}", app.package_info().version));
+                let dev = if cfg!(debug_assertions) { " (dev)" } else { "" };
+                let _ = window.set_title(&format!("Todoom v{}{dev}", app.package_info().version));
                 set_taskbar_icon(&window);
                 keep_main_window_in_view(&window);
             }
@@ -293,13 +327,28 @@ pub fn run() {
             show_main_window,
             pr_popup_layout
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_development_build_never_opens_the_users_folder() {
+        assert_eq!(identifier("fr.x.todoom", true), "fr.x.todoom.dev");
+        assert_eq!(identifier("fr.x.todoom", false), "fr.x.todoom");
+        let own = Path::new("local");
+        let its_own = own.join("Todoom").to_string_lossy().into_owned();
+        assert_eq!(dev_data_dir(None, None, own), its_own);
+        assert_eq!(dev_data_dir(Some(" ".into()), None, own), its_own);
+        assert_eq!(dev_data_dir(None, Some("chosen".into()), own), "chosen");
+        assert_eq!(
+            dev_data_dir(Some("asked".into()), Some("chosen".into()), own),
+            "asked"
+        );
+    }
 
     #[test]
     fn an_older_settings_file_still_reads() {
