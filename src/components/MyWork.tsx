@@ -183,7 +183,7 @@ export function MyWork({
       <div className="my-work-columns" title={t("myWork.columnsTitle")}>
         <span className="muted">{t("myWork.columns")}</span>
         {allNames.map((name) => (
-          <button key={name} className={`filter-chip ${isChosen(name) ? "on" : ""}`} onClick={() => toggle(name)}>
+          <button key={name} aria-pressed={isChosen(name)} className={`filter-chip ${isChosen(name) ? "on" : ""}`} onClick={() => toggle(name)}>
             {name}
           </button>
         ))}

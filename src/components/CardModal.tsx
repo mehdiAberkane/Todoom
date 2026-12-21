@@ -18,6 +18,7 @@ import { SaveAsTemplate } from "./CardTemplatesSection";
 import { AttachmentsSection, filesOf, type AttachmentProps } from "./AttachmentsSection";
 import { branchName, branchUrl, MR_STATES, safeBranch, webUrl } from "../lib/dev";
 import { CARD_COLORS, toISODate } from "../lib/utils";
+import { colorName } from "../lib/colorNames";
 import { isAsleep, nextDue, REPEATS, type Repeat } from "../lib/recurring";
 import { claimLabel } from "../lib/claim";
 import { checklistDone, isFinished, withLink, withoutLink, type Located } from "../lib/links";
@@ -325,7 +326,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
       >
       <div className="modal-head" ref={head}>
         {cardRef && <CopyRef value={cardRef} />}
-        <textarea
+        <textarea aria-label={t("field.title")}
           className="modal-title"
           rows={1}
           value={draft.title}
@@ -409,7 +410,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </h4>
           {editingDesc ? (
             <>
-              <textarea
+              <textarea aria-label={t("field.description")}
                 className="description"
                 rows={6}
                 placeholder={t("cardModal.descriptionPlaceholder")}
@@ -448,13 +449,13 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               const done = linked ? isFinished(linked.card, linked.board) : item.done;
               return (
               <li key={item.id} className={done ? "done" : ""}>
-                <input
+                <input aria-label={item.text || t("field.checklist")}
                   type="checkbox"
                   checked={done}
                   disabled={!!item.cardId}
                   onChange={(e) => updateItem(item.id, { done: e.target.checked })}
                 />
-                <input className="check-text" value={item.text} onChange={(e) => updateItem(item.id, { text: e.target.value })} />
+                <input aria-label={t("cardModal.itemText")} className="check-text" value={item.text} onChange={(e) => updateItem(item.id, { text: e.target.value })} />
                 <CharCount value={item.text} max={LIMITS.itemText} />
                 {item.cardId ? (
                   linked ? (
@@ -484,7 +485,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
             })}
           </ul>
           <div className="check-add">
-            <input
+            <input aria-label={t("cardModal.addItem")}
               placeholder={t("cardModal.addItem")}
               value={newItem}
               onChange={(e) => setNewItem(e.target.value)}
@@ -509,7 +510,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           {create && (
             <>
               <h4>{t("field.activity")}</h4>
-              <textarea
+              <textarea aria-label={t("cardModal.firstComment")}
                 className="first-comment"
                 rows={2}
                 placeholder={t("cardModal.firstComment")}
@@ -563,7 +564,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               {create.boards.length > 1 && (
                 <>
                   <h4>{t("transfer.board")}</h4>
-                  <select value={board.id} onChange={(e) => create.onPickBoard(e.target.value)}>
+                  <select aria-label={t("transfer.board")} value={board.id} onChange={(e) => create.onPickBoard(e.target.value)}>
                     {create.boards.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -575,7 +576,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
             </>
           )}
           <h4>{t("field.columnId")}</h4>
-          <select value={draft.columnId} onChange={(e) => set({ columnId: e.target.value })}>
+          <select aria-label={t("field.columnId")} value={draft.columnId} onChange={(e) => set({ columnId: e.target.value })}>
             {board.columns.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -589,10 +590,11 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               {t("cardModal.manageLabels")}
             </button>
           </h4>
-          <div className="label-picker">
+          <div className="label-picker" role="group" aria-label={t("field.priority")}>
             {prioritiesOf(board).map((p) => (
               <button
                 key={p.id}
+                aria-pressed={draft.priority === p.id}
                 className={`filter-chip priority-chip ${draft.priority === p.id ? "on" : ""}`}
                 style={{ "--chip": p.color } as React.CSSProperties}
                 onClick={() => set({ priority: draft.priority === p.id ? null : p.id })}
@@ -608,10 +610,11 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
               {t("cardModal.manageLabels")}
             </button>
           </h4>
-          <div className="label-picker">
+          <div className="label-picker" role="group" aria-label={t("field.labels")}>
             {board.labels.map((l) => (
               <button
                 key={l.id}
+                aria-pressed={draft.labels.includes(l.id)}
                 className={`filter-chip ${draft.labels.includes(l.id) ? "on" : ""}`}
                 style={{ "--chip": l.color } as React.CSSProperties}
                 onClick={() => toggleLabel(l.id)}
@@ -623,19 +626,21 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </div>
 
           <h4>{t("field.color")}</h4>
-          <div className="card-colors">
+          <div className="card-colors" role="group" aria-label={t("field.color")}>
             <button
               className={`swatch none ${draft.color ? "" : "on"}`}
               onClick={() => set({ color: null })}
+              aria-pressed={!draft.color}
+              aria-label={t(board.colorByPriority !== false ? "cardModal.priorityColor" : "cardModal.noColor")}
               title={t(board.colorByPriority !== false ? "cardModal.priorityColor" : "cardModal.noColor")}
             />
             {CARD_COLORS.map((c) => (
-              <button key={c} className={`swatch ${draft.color === c ? "on" : ""}`} style={{ background: c }} onClick={() => set({ color: c })} />
+              <button key={c} className={`swatch ${draft.color === c ? "on" : ""}`} style={{ background: c }} onClick={() => set({ color: c })} aria-pressed={draft.color === c} aria-label={colorName(c)} title={colorName(c)} />
             ))}
           </div>
 
           <h4>{t("field.due")}</h4>
-          <input
+          <input aria-label={t("field.due")}
             type="date"
             className={due ? `due-${due}` : ""}
             value={draft.due ?? ""}
@@ -651,10 +656,10 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </div>
 
           <h4>{t("field.start")}</h4>
-          <input type="date" value={draft.start ?? ""} max={draft.due ?? undefined} onChange={(e) => set({ start: e.target.value || null })} />
+          <input aria-label={t("field.start")} type="date" value={draft.start ?? ""} max={draft.due ?? undefined} onChange={(e) => set({ start: e.target.value || null })} />
 
           <h4>{t("field.estimate")}</h4>
-          <input
+          <input aria-label={t("field.estimate")}
             type="number"
             min="0.25"
             max={MAX_ESTIMATE}
@@ -668,7 +673,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           />
 
           <h4>{t("field.remindAt")}</h4>
-          <input type="datetime-local" value={draft.remindAt ?? ""} onChange={(e) => set({ remindAt: isMoment(e.target.value) ? e.target.value : null })} />
+          <input aria-label={t("field.remindAt")} type="datetime-local" value={draft.remindAt ?? ""} onChange={(e) => set({ remindAt: isMoment(e.target.value) ? e.target.value : null })} />
           <div className="due-shortcuts">
             <button className="btn-ghost small" onClick={() => set({ remindAt: `${addDays(1)}T09:00` })}>{t("cardModal.tomorrowNine")}</button>
             {draft.remindAt && (
@@ -677,7 +682,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </div>
 
           <h4>{t("field.repeat")}</h4>
-          <select
+          <select aria-label={t("field.repeat")}
             className="repeat-select"
             value={draft.repeat?.every ?? ""}
             onChange={(e) => set({ repeat: e.target.value ? { every: e.target.value as Repeat["every"] } : null })}
@@ -703,7 +708,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
 
           <h4>{t("field.branch")}</h4>
           <div className="git-row">
-            <input
+            <input aria-label={t("field.branch")}
               className={branchOk ? "" : "invalid"}
               title={branchOk ? undefined : t("git.badBranch")}
               value={draft.branch ?? ""}
@@ -729,7 +734,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
 
           <h4>{t("field.mergeRequest")}</h4>
           <div className="git-row">
-            <input
+            <input aria-label={t("field.mergeRequest")}
               className={mrUrlOk ? "" : "invalid"}
               value={draft.mergeRequest?.url ?? ""}
               placeholder={t("git.mrPlaceholder")}
@@ -747,7 +752,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
           </div>
           <CharCount value={draft.mergeRequest?.url ?? ""} max={LIMITS.url} />
           {draft.mergeRequest && (
-            <select
+            <select aria-label={t("cardModal.mrState")}
               className={`mr-state mr-${draft.mergeRequest.state}`}
               value={draft.mergeRequest.state}
               onChange={(e) => set({ mergeRequest: { ...draft.mergeRequest!, state: e.target.value as MergeRequestState } })}

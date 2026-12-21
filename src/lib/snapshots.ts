@@ -6,6 +6,7 @@ import type { FileEntry } from "../types";
 import { isRestorable, sortSnapshotFiles } from "./dataPaths";
 import { toISODate } from "./utils";
 import { isCold } from "./coldStorage";
+import { BilingualError } from "./bilingual";
 
 export const DEFAULT_KEEP = 14;
 /** The fewest daily snapshots ever kept: a shared setting lowered by mistake, or on purpose, can't empty the safety net (TOD-188). */
@@ -106,7 +107,7 @@ export function restorePlan(snapshot: Pick<Snapshot, "files">, current: string[]
 export const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
 
 /** A snapshot that a restore would refuse, and why. */
-export class SnapshotRefused extends Error {}
+export class SnapshotRefused extends BilingualError {}
 
 /** What a dry run of a restore found: when it was made, how many files it would write, those it leaves out. */
 export interface SnapshotCheck {
@@ -132,14 +133,14 @@ export function openSnapshot(text: string): OpenedSnapshot {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new SnapshotRefused("Instantané abîmé : le fichier n'est pas du JSON valide.");
+    throw new SnapshotRefused("Instantané abîmé : le fichier n'est pas du JSON valide.", "Damaged snapshot: the file isn't valid JSON.");
   }
   const { files, createdAt } = (raw ?? {}) as { files?: unknown; createdAt?: unknown };
-  if (!files || typeof files !== "object" || Array.isArray(files)) throw new SnapshotRefused("Instantané abîmé : aucun fichier dedans.");
+  if (!files || typeof files !== "object" || Array.isArray(files)) throw new SnapshotRefused("Instantané abîmé : aucun fichier dedans.", "Damaged snapshot: no file in it.");
   // A file Todoom doesn't write (a Drive copy « board (1).json »…) is left out and said,
   // not a reason to refuse the whole snapshot (TOD-216).
   const sorted = sortSnapshotFiles(files as Record<string, unknown>);
-  if (!sorted) throw new SnapshotRefused("Instantané refusé : un chemin sort du dossier Todoom.");
+  if (!sorted) throw new SnapshotRefused("Instantané refusé : un chemin sort du dossier Todoom.", "Snapshot refused: a path leads outside the Todoom folder.");
   for (const [rel, content] of sorted.kept) {
     let valid = typeof content === "string";
     if (valid) {
@@ -149,7 +150,7 @@ export function openSnapshot(text: string): OpenedSnapshot {
         valid = false;
       }
     }
-    if (!valid) throw new SnapshotRefused(`Instantané abîmé : ${rel}`);
+    if (!valid) throw new SnapshotRefused(`Instantané abîmé : ${rel}`, `Damaged snapshot: ${rel}`);
   }
   return {
     createdAt: typeof createdAt === "string" && !Number.isNaN(Date.parse(createdAt)) ? createdAt : null,

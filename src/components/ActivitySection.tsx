@@ -69,7 +69,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
         </label>
       </h4>
       <div className="comment-new">
-        <textarea
+        <textarea aria-label={t("activity.placeholder")}
           rows={2}
           placeholder={t("activity.placeholder")}
           value={text}
@@ -109,7 +109,7 @@ export function ActivitySection({ comments, history, onComment, onDeleteComment,
               </div>
               {editing?.id === e.comment.id ? (
                 <div className="comment-new">
-                  <textarea
+                  <textarea aria-label={t("activity.placeholder")}
                     rows={3}
                     autoFocus
                     value={editing.text}

@@ -23,7 +23,7 @@ export function SaveView({ onSave }: { onSave: (name: string, everyBoard: boolea
         setName("");
       }}
     >
-      <input type="text" autoFocus maxLength={80} placeholder={t("views.name")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)} />
+      <input aria-label={t("views.name")} type="text" autoFocus maxLength={80} placeholder={t("views.name")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)} />
       <label>
         <input type="checkbox" checked={everyBoard} onChange={(e) => setEveryBoard(e.target.checked)} /> {t("views.everyBoard")}
       </label>

@@ -10,6 +10,20 @@ import globals from "globals";
 
 const unused = ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_", ignoreRestSiblings: true }];
 
+// House rules of accessibility (TOD-255), on the JSX itself: eslint-plugin-jsx-a11y doesn't
+// follow the version of ESLint used here, and these are what was missing.
+const named = ":not(:has(> JSXAttribute[name.name=/^(aria-label|aria-labelledby|id)$/]))";
+const inLabel = "JSXElement[openingElement.name.name='label'] ";
+const field = `JSXOpeningElement[name.name=/^(input|select|textarea)$/]:not(:has(> JSXAttribute[name.name='hidden']))${named}`;
+const accessible = [
+  {
+    selector: "JSXOpeningElement[name.name=/^(li|span|div|section|tr|td|p|img|h[1-6])$/]:has(> JSXAttribute[name.name='onClick']):not(:has(> JSXAttribute[name.name='role']))",
+    message: "A click on this can't be made with the keyboard: put a <button> in it (className=\"row-open\" covers the whole row).",
+  },
+  { selector: `${field}:not(${inLabel}JSXOpeningElement)`, message: "A screen reader announces this field without a name: put it in a <label>, or give it an aria-label." },
+  { selector: "JSXOpeningElement[name.name='button'][selfClosing=true]:not(:has(> JSXAttribute[name.name='aria-label']))", message: "This button has no text: give it an aria-label." },
+];
+
 export default tseslint.config(
   { ignores: ["dist", "dist-cli", "coverage", "src-tauri", "node_modules", "agent"] },
   {
@@ -21,6 +35,7 @@ export default tseslint.config(
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
       "@typescript-eslint/no-unused-vars": unused,
+      "no-restricted-syntax": ["error", ...accessible],
     },
   },
   {

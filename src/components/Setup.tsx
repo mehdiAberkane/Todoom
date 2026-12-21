@@ -54,7 +54,7 @@ export function Setup({ current, waiting, onDone, onCancel }: Props) {
         <label className="setup-label">{t("setup.label")}</label>
         <div className="setup-row">
           {/* Chosen with the dialog only: the app accepts the folder picked there, the Drive folder it proposes, or the current one. */}
-          <input value={path} readOnly onClick={browse} placeholder={t("setup.placeholder")} onKeyDown={(e) => e.key === "Enter" && submit()} title={t("setup.browse")} />
+          <input aria-label={t("setup.label")} value={path} readOnly onClick={browse} placeholder={t("setup.placeholder")} onKeyDown={(e) => e.key === "Enter" && submit()} title={t("setup.browse")} />
           <button className="btn-ghost" onClick={browse}>
             {t("setup.browse")}
           </button>

@@ -222,6 +222,8 @@ export interface AgentStatus {
 export interface AppSettings {
   /** Background image as a compressed JPEG data URL, or null for the plain dark background. */
   background: string | null;
+  /** In settings.json, the file at the top of the folder that holds the shared image, `background` being null there (TOD-254). */
+  backgroundFile?: string;
   /** How much the background is darkened to keep cards readable, from 0 to 0.9. */
   backgroundDim: number;
   /** Interface language; null follows the system's language. */

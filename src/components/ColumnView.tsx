@@ -43,6 +43,7 @@ interface Props {
 export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate, dragged }: Props) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
   // A finished column only grows: its first cards are drawn, the others on demand (TOD-250).
@@ -64,11 +65,19 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
         className={`column collapsed ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
         {...attributes}
         {...listeners}
-        onClick={() => onUpdate({ collapsed: false })}
         title={t("column.expand", { name: column.name })}
       >
         <span className="count">{total}</span>
-        <span className="collapsed-name">{column.name}</span>
+        <button
+          className="collapsed-name row-open"
+          onClick={() => onUpdate({ collapsed: false })}
+          // Enter opens the column; on the strip itself it starts a drag.
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}
+          aria-expanded={false}
+          aria-label={t("column.expand", { name: column.name })}
+        >
+          {column.name}
+        </button>
       </section>
     );
   }
@@ -80,7 +89,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
       className={`column ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
     >
       <header className="column-head" {...attributes} {...listeners}>
-        <InlineEdit value={column.name} onSave={onRename} className="column-title" />
+        <InlineEdit value={column.name} onSave={onRename} className="column-title" label={t("ui.columnName")} />
         <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
           {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
         </span>
@@ -169,7 +178,7 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
 
   return (
     <div className="quick-add">
-      <textarea
+      <textarea aria-label={t("column.cardTitlePlaceholder")}
         autoFocus
         rows={2}
         placeholder={t("column.cardTitlePlaceholder")}
