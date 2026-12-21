@@ -31,7 +31,7 @@ import { nextUpdatedAt, uid } from "../src/lib/ids";
 import { prioritiesOf, priorityOf } from "../src/lib/priority";
 import { blocksNoMore, COLUMN_ROLES, columnRole, inverseOf, isClosedColumn, isFinished, isLinkType, withLink, withoutLink } from "../src/lib/links";
 import type { Author, CardComment, HistoryEvent, LinkType } from "../src/types";
-import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, parseRef, refOf, reservedKeys, withKey } from "../src/lib/shortid";
+import { archivedNumber, cleanKey, deriveKey, keyHolder, nextNumber, numberLeft, parseRef, refOf, reservedKeys, withKey } from "../src/lib/shortid";
 import { purgeDate } from "../src/lib/trash";
 import { capped, changesBetween, commentPath, eventsFor, historyPath, writerName } from "../src/lib/activity";
 import { agentProblem, attachmentProblem, commentProblem, historyProblem } from "../src/lib/validate";
@@ -2135,6 +2135,7 @@ export class Store {
     if (this.stamp(source, card.id) !== card.updatedAt) {
       throw new StaleCard(`La carte ${card.id} a changé pendant le déplacement : réessaie.`);
     }
+    this.keepNumber(source, card);
     // The new card first and the old one last: cut short, the card is on both boards, never on none.
     mkdirUnder(this.dir, dirname(targetPath));
     writeAtomic(this.dir, targetPath, saved);
@@ -2163,6 +2164,12 @@ export class Store {
     return this.view(saved, target);
   }
 
+  /** The number of a card leaving its board is never given again there (TOD-228), as with an archived one. */
+  private keepNumber(source: Board, card: Card) {
+    const left = numberLeft(source, card, this.cards(source));
+    if (left !== null) this.writeBoard(source, (raw) => ({ ...raw, archivedNumber: Math.max(left, Number(raw.archivedNumber) || 0) }));
+  }
+
   private recordMove(before: Card, source: Board, after: Card, target: Board) {
     const column = (b: Board, id: string) => b.columns.find((c) => c.id === id)?.name ?? "?";
     this.appendEvents(target, after, [
@@ -2183,6 +2190,7 @@ export class Store {
     if (old.createdAt !== there.createdAt) return null;
     const folders = ["comments", "history", "attachments"].map((kind) => ({ kind, from: join(this.boardDir(source.id), kind, cardId), to: join(this.boardDir(target.id), kind, cardId) }));
     for (const { from, to } of folders) for (const path of [from, to]) refuseLinks(this.dir, path);
+    this.keepNumber(source, old);
     let kept = there;
     // Changed on its old board since the move was cut: that content is the latest.
     if ((old.updatedAt ?? "") > (there.updatedAt ?? "")) {
