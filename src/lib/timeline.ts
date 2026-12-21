@@ -101,6 +101,18 @@ export function weekOf(date: Date): string {
   return toISODate(d);
 }
 
+/** The week a card was finished, as last worked out from this board and this history (TOD-252). */
+const finishedWeeks = new WeakMap<Card, { board: Board; history: readonly HistoryEvent[]; week: string | null }>();
+
+function finishedWeek(card: Card, board: Board, history: readonly HistoryEvent[]): string | null {
+  const known = finishedWeeks.get(card);
+  if (known && known.board === board && known.history === history) return known.week;
+  const { finished } = datesOf(card, board, staysOf(card, board, history));
+  const week = finished ? weekOf(new Date(finished)) : null;
+  finishedWeeks.set(card, { board, history, week });
+  return week;
+}
+
 /**
  * Cards finished each week on a board, for the last `weeks` weeks, oldest
  * first; archived cards count too when they were archived from « done ».
@@ -116,10 +128,8 @@ export function finishedPerWeek(
   for (let i = weeks - 1; i >= 0; i--) starts.push(weekOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7 * i)));
   const counts = new Map(starts.map((w) => [w, 0]));
   for (const card of cards) {
-    const { finished } = datesOf(card, board, staysOf(card, board, historyOf(card.id)));
-    if (!finished) continue;
-    const week = weekOf(new Date(finished));
-    if (counts.has(week)) counts.set(week, counts.get(week)! + 1);
+    const week = finishedWeek(card, board, historyOf(card.id));
+    if (week && counts.has(week)) counts.set(week, counts.get(week)! + 1);
   }
   return starts.map((week) => ({ week, count: counts.get(week)! }));
 }
