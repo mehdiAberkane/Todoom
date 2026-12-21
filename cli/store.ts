@@ -214,36 +214,46 @@ async function eachAtOnce<T>(items: T[], work: (item: T) => Promise<void>) {
 }
 
 /**
+ * The text of the file `sign` was taken from (see signature), or nothing: another file, or
+ * a link's target, put in its place since is opened but never read.
+ */
+function readVery(path: string, sign: string): Promise<string | undefined> {
+  return new Promise((done) =>
+    open(path, "r", (missing, fd) => {
+      if (missing) return done(undefined);
+      const end = (text?: string) => close(fd, () => done(text));
+      fstat(fd, (lost, opened) => {
+        if (lost || signature(opened) !== sign) return end();
+        reading.onDisk?.(path);
+        readFile(fd, "utf8", (failed, text) => end(failed ? undefined : text));
+      });
+    }),
+  );
+}
+
+/** The signature of a data file as it is now, never through a link; nothing for what isn't one, or is too big. */
+function signNow(file: Listing[number]): Promise<string | undefined> {
+  return new Promise((done) =>
+    lstat(file.path, (gone, stat) => {
+      if (gone || !stat.isFile() || stat.size > MAX_DATA_FILE_BYTES) return done(undefined);
+      if (stat.mtimeMs < (file.since ?? 0)) file.old = true;
+      done(signature(stat));
+    }),
+  );
+}
+
+/**
  * Reads files into the cache, many at once (TOD-249): opening a file is what costs on
  * Windows, 0.7 ms each and one after the other. The reading that follows checks each
  * file as usual, and reads again one that changed since. `since`: only those written after.
  */
 function warmFiles(files: Listing) {
-  return eachAtOnce(files, (file) => {
-    const { path, since = 0 } = file;
-    return new Promise<void>((done) =>
-      lstat(path, (gone, stat) => {
-        if (gone || !stat.isFile() || stat.size > MAX_DATA_FILE_BYTES) return done();
-        const sign = signature(stat);
-        if (stat.mtimeMs < since) file.old = true;
-        const hit = cache.get(path);
-        if (hit?.stat === sign) file.text = hit.text;
-        if (file.old || file.text !== undefined) return done();
-        reading.onDisk?.(path);
-        // Opened once, and kept only if it is the very file checked above, not one put in its place since.
-        open(path, "r", (missing, fd) => {
-          if (missing) return done();
-          const end = () => close(fd, () => done());
-          fstat(fd, (lost, opened) => {
-            if (lost || signature(opened) !== sign) return end();
-            readFile(fd, "utf8", (failed, text) => {
-              if (!failed) keep(path, sign, (file.text = text));
-              end();
-            });
-          });
-        });
-      }),
-    );
+  return eachAtOnce(files, async (file) => {
+    const sign = await signNow(file);
+    if (!sign || file.old) return;
+    const hit = cache.get(file.path);
+    file.text = hit?.stat === sign ? hit.text : await readVery(file.path, sign);
+    if (file.text !== undefined && hit?.stat !== sign) keep(file.path, sign, file.text);
   });
 }
 
