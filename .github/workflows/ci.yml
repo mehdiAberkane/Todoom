@@ -10,19 +10,43 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      # A run called by the release is never cancelled by another one. Said by the caller's
+      # side: github.event_name is the caller's event here, never « workflow_call ».
+      keep:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+  cancel-in-progress: ${{ !inputs.keep }}
 
 jobs:
+  # The one result main's protection asks of these jobs, under the name it knows: a job
+  # added to « needs » blocks a merge without touching the repository's settings (TOD-243).
   checks:
+    if: always()
+    needs: [windows, linux, installer, rust-linux, docker, sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "::error::Un job de la CI n'est pas passé : $RESULTS"; exit 1; }
+          done
+
+  windows:
     # Windows: the platform Todoom and its agent run on, and Tauri builds there
     # without extra system packages.
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +56,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -80,13 +108,67 @@ jobs:
         working-directory: src-tauri
         shell: bash
         run: |
+          # Not followed by Dependabot: raise the version by hand.
           cargo audit --version >/dev/null 2>&1 || cargo install cargo-audit --locked --version 0.23.0
           # Warnings fail too; the known ones, each with its reason, are in .cargo/audit.toml.
           cargo audit --deny warnings
 
+      - name: Agent tests
+        run: python -m unittest discover -s agent -v
+
+  # The command, the server and the agent run on Linux too (Docker): the same tests there.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - run: npm ci --ignore-scripts
+
+      - name: Interface, command and server tests
+        run: npm test
+
+      - name: Agent tests
+        run: python -m unittest discover -s agent -v
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
       # The MSI itself is read: a Tauri update could stop taking installer.wxs in.
       # Debug and unsigned: quicker, and it takes the same installer configuration
-      # as the release. The interface is already built (tauri.sign.conf.json).
+      # as the release. The interface is built just above (tauri.sign.conf.json).
       - name: The Windows installer skips the restore point (TOD-199)
         shell: powershell
         run: |
@@ -95,13 +177,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-msi.ps1 src-tauri/target/debug/bundle/msi
 
-      - name: Agent tests
-        run: python -m unittest discover -s agent -v
-
   # The Mac build ships too: Clippy and the Rust tests run there as well, since
   # file paths, case and the watcher differ.
   rust-macos:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,6 +219,7 @@ jobs:
   # an AppImage made on an older system runs on more distributions.
   rust-linux:
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,6 +262,7 @@ jobs:
   # in the checkout, unpinned actions...).
   workflows:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,11 +272,12 @@ jobs:
         with:
           advanced-security: false
 
-  # On a pull request: refuses a new dependency with a known vulnerability
-  # (high and above) or an incompatible license, before it lands on main.
+  # On a pull request: refuses a new dependency with a known vulnerability (high and
+  # above) before it lands on main. Its license is shown in the summary, not judged.
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,6 +292,7 @@ jobs:
   # published here.
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,9 +366,10 @@ jobs:
   # The SBOM (TOD-131): every npm package, Rust crate and action the app is
   # made of, with its version, in CycloneDX. Built on every run so a breakage
   # shows up on the pull request; the release attaches the one of its run.
-  # Syft reads package-lock.json and Cargo.lock: nothing is installed or built.
+  # Its version is the action's own, which Dependabot follows. Syft reads package-lock.json and Cargo.lock: nothing is installed or built.
   sbom:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -294,7 +379,6 @@ jobs:
         with:
           path: .
           format: cyclonedx-json
-          syft-version: v1.57.2
           output-file: todoom-sbom.cdx.json
           artifact-name: todoom-sbom.cdx.json
           upload-artifact: true
