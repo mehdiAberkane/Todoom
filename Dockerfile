@@ -2,7 +2,7 @@
 # mounted at /data. The base image is pinned by digest (Dependabot updates it);
 # nothing is installed when the container runs.
 
-FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS build
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # No dependency script runs, as in the CI.
@@ -10,9 +10,11 @@ RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build && npm run build:cli
 
-FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+# Alpine's own fixes since the base image was made, which only comes with the next Node (TOD-242).
 # The server and the interface are built files: no package manager is left in the image.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn* \
+  && apk upgrade --no-cache \
   && mkdir -p /state && chown node:node /state
 WORKDIR /app
 COPY --from=build /app/dist ./dist

@@ -1,5 +1,6 @@
 import { MAX_IMAGE_SIDE, mayShowImage } from "../lib/imageSize";
 import { reviewNotifySettings } from "../lib/reviewWatch";
+import { RepoAccess } from "./RepoAccess";
 import { Markdown } from "./Markdown";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
@@ -346,6 +347,7 @@ export function SettingsPage({
             </label>
           ))}
         </div>
+        <RepoAccess boards={boards} />
           </>
         )}
       </section>

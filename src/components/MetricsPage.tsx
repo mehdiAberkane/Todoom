@@ -22,7 +22,12 @@ interface Props {
 /** Figures for one board, or for every board: what is open, what got done, how long it takes. */
 export function MetricsPage({ boards, cards, history, scope, categories = [], onScope, onOpenCard }: Props) {
   const category = categories.find((c) => scope === `category:${c.id}`);
-  const shown = useMemo(() => (category ? boards.filter((b) => b.category === category.id) : boards), [boards, category]);
+  // A single board: only its own figures are worked out (TOD-252).
+  const shown = useMemo(() => {
+    if (category) return boards.filter((b) => b.category === category.id);
+    const single = boards.filter((b) => b.id === scope);
+    return single.length ? single : boards;
+  }, [boards, category, scope]);
   const all = useMemo(
     () => shown.map((b) => boardMetrics(b, cards[b.id] ?? [], (id) => mergedHistory(history[id]))),
     [shown, cards, history],

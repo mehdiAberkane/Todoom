@@ -3,6 +3,7 @@
 //! writing or removing one, atomically, never over a file that couldn't be read.
 
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Serialize)]
 pub(crate) struct FileEntry {
@@ -11,6 +12,10 @@ pub(crate) struct FileEntry {
 }
 
 impl FileEntry {
+    pub(crate) fn into_parts(self) -> (String, String) {
+        (self.path, self.content)
+    }
+
     pub(crate) fn new(path: String, content: String) -> Self {
         Self { path, content }
     }
@@ -255,6 +260,13 @@ pub(crate) struct Loaded {
     unchanged: bool,
 }
 
+impl Loaded {
+    /// The files, when none is still being read.
+    pub(crate) fn whole(self) -> Option<Vec<FileEntry>> {
+        self.pending.is_empty().then_some(self.files)
+    }
+}
+
 /// The files rewritten every minute whatever happens: this app's and the other
 /// computers' presence (.presence/<host>.json), the agents' status
 /// (boards/<id>/agents/<host>-agent.json). Left out of the revision, or it would
@@ -370,15 +382,65 @@ pub(crate) fn list(root: &Path, dir: &Path, out: &mut Vec<Listed>) {
     list_up_to(root, dir, out, usize::MAX);
 }
 
-/// As list, stopped once over `max` files.
+/// As list, stopped once over `max` files. A folder's subfolders are walked at the same
+/// time by a few threads (TOD-248): there is one per card under comments/ and history/,
+/// and each costs a round trip to the disk. The order is the same at every call.
 pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: usize) {
+    let found = AtomicUsize::new(out.len());
+    let mut level = vec![dir.to_path_buf()];
+    while !level.is_empty() && found.load(Ordering::Relaxed) <= max {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(folder) = level.get(at) else { break };
+                if found.load(Ordering::Relaxed) > max {
+                    break;
+                }
+                done.push((at, list_folder(root, folder, &found, max)));
+            }
+            done
+        };
+        let walkers = WALKERS.min(level.len());
+        let mut done = if walkers < 2 {
+            work()
+        } else {
+            std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..walkers).map(|_| scope.spawn(work)).collect();
+                threads
+                    .into_iter()
+                    .flat_map(|t| t.join().unwrap_or_default())
+                    .collect()
+            })
+        };
+        done.sort_by_key(|(at, _)| *at);
+        level = Vec::new();
+        for (_, (files, folders)) in done {
+            out.extend(files);
+            level.extend(folders);
+        }
+    }
+    // The threads may each have gone a little further.
+    out.truncate(max.saturating_add(1));
+}
+
+/// How many folders are listed at the same time.
+const WALKERS: usize = 8;
+
+/// The data files right under `dir`, and its folders that may hold some. Stopped once
+/// over `max` files `found` in all.
+fn list_folder(
+    root: &Path,
+    dir: &Path,
+    found: &AtomicUsize,
+    max: usize,
+) -> (Vec<Listed>, Vec<PathBuf>) {
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return (files, folders);
     };
     for entry in entries.flatten() {
-        if out.len() > max {
-            return;
-        }
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
         // A link could lead out of the data folder: neither followed nor read.
@@ -391,7 +453,7 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
         let rel = rel.to_string_lossy().replace('\\', "/");
         if meta.is_dir() {
             if is_data_dir(&rel) {
-                list_up_to(root, &path, out, max);
+                folders.push(path);
             }
             continue;
         }
@@ -399,13 +461,18 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
             continue;
         }
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        out.push(Listed {
+        let over = found.fetch_add(1, Ordering::Relaxed) >= max;
+        files.push(Listed {
             path,
             rel,
             modified,
             len: meta.len(),
         });
+        if over {
+            break;
+        }
     }
+    (files, folders)
 }
 
 /// Why a folder is too big to be loaded, if it is. Files too big to be read don't count.
@@ -592,6 +659,7 @@ pub(crate) fn load_files_since(
     let started = Instant::now();
     let mut listed = Vec::new();
     list_up_to(root, root, &mut listed, MAX_DATA_FILES);
+    let listing = started.elapsed().as_millis();
     if let Some(why) = over_limit(&listed, MAX_DATA_FILES, MAX_TOTAL_BYTES) {
         log::error!("{why}");
         return Err(why);
@@ -698,13 +766,20 @@ pub(crate) fn load_files_since(
     }
     let ms = started.elapsed().as_millis();
     if todo.is_empty() {
-        log::debug!(
-            "chargement : {} fichiers, tous depuis le cache, en {ms} ms",
-            files.len()
+        // Said in the log only when it takes long (TOD-248): this load runs every two minutes.
+        let level = if ms >= SLOW_LOAD_MS {
+            log::Level::Info
+        } else {
+            log::Level::Debug
+        };
+        log::log!(
+            level,
+            "chargement : {} fichiers, tous depuis le cache, en {ms} ms (listage {listing} ms)",
+            listed.len()
         );
     } else {
         log::info!(
-            "chargement : {} fichiers en {ms} ms ({} lus, {} depuis le cache, {} en attente)",
+            "chargement : {} fichiers en {ms} ms (listage {listing} ms, {} lus, {} depuis le cache, {} en attente)",
             listed.len(),
             read_now,
             listed.len() - todo.len(),
@@ -733,6 +808,9 @@ pub(crate) fn load_files_since(
         unchanged,
     })
 }
+
+/// A load with nothing to read that takes longer is said in the log.
+const SLOW_LOAD_MS: u128 = 300;
 
 /// What the cache keeps for a file that isn't UTF-8 text: never valid JSON, never sent as content.
 const NOT_UTF8: &str = "\u{0}todoom: not UTF-8";
@@ -989,6 +1067,7 @@ pub(crate) async fn remove_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -1167,6 +1246,46 @@ mod tests {
         list_up_to(&root, &root, &mut some, 3);
         assert_eq!(some.len(), 4);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn many_folders_are_listed_in_the_same_order_each_time() {
+        let root = std::env::temp_dir().join(format!("todoom-walk-many-{}", std::process::id()));
+        for b in 0..3 {
+            for c in 0..40 {
+                let dir = root.join(format!("boards/b{b}/comments/c{c}"));
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join("one.json"), "{}").unwrap();
+                fs::write(dir.join("two.json"), "{}").unwrap();
+            }
+            fs::write(root.join(format!("boards/b{b}/board.json")), "{}").unwrap();
+        }
+        let listed = |max| {
+            let mut out = Vec::new();
+            list_up_to(&root, &root, &mut out, max);
+            out.into_iter().map(|l| l.rel).collect::<Vec<_>>()
+        };
+        let all = listed(usize::MAX);
+        assert_eq!(all.len(), 3 * 81);
+        assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
+        assert_eq!(all, listed(usize::MAX));
+        // Over the limit, the walk stops.
+        assert_eq!(listed(10).len(), 11);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// How long listing a real folder takes: `TODOOM_MEASURE=<folder> cargo test
+    /// listing_time -- --ignored --nocapture`. Reads its metadata only.
+    #[test]
+    #[ignore]
+    fn listing_time() {
+        let root = PathBuf::from(std::env::var("TODOOM_MEASURE").expect("TODOOM_MEASURE"));
+        for _ in 0..8 {
+            let start = Instant::now();
+            let mut out = Vec::new();
+            list(&root, &root, &mut out);
+            println!("{} fichiers en {:?}", out.len(), start.elapsed());
+        }
     }
 
     #[test]
@@ -1423,7 +1542,7 @@ mod tests {
         fs::create_dir_all(card.parent().unwrap()).unwrap();
         fs::write(&card, "old").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        let first = load_files(&root, &cache, &reading, Duration::from_millis(50), read);
+        let first = load_files(&root, &cache, &reading, Duration::ZERO, read);
         assert_eq!(first.pending, ["boards/b1/cards/c.json"]);
         (root, card, cache, reading)
     }
@@ -1463,6 +1582,14 @@ mod tests {
 
     #[test]
     fn a_cache_emptied_during_a_load_does_not_break_the_count() {
+        static CACHE: LazyLock<FileCache> = LazyLock::new(Default::default);
+        fn emptying(path: &Path) -> std::io::Result<String> {
+            if path.ends_with("slow.json") {
+                CACHE.lock().unwrap().clear();
+                return Err(std::io::Error::other("pas encore là"));
+            }
+            read_file(path)
+        }
         // As in the app: the counts are only computed when the summary is logged.
         log::set_max_level(log::LevelFilter::Info);
         let root = std::env::temp_dir().join(format!("todoom-emptied-{}", std::process::id()));
@@ -1473,32 +1600,17 @@ mod tests {
         for i in 0..5 {
             fs::write(cards.join(format!("c{i}.json")), "card").unwrap();
         }
-        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        // No slow file yet: a long deadline, so that a slow CI runner (a cold
-        // Windows one took more than 300 ms for these six) still reads them all.
+        let reading: Arc<Reading> = Default::default();
         // The load answers as soon as they are read.
-        assert_eq!(
-            load_files(&root, &cache, &reading, Duration::from_secs(10), slow_read)
-                .files
-                .len(),
-            6
-        );
+        let long = Duration::from_secs(60);
+        let first = load_files(&root, &CACHE, &reading, long, emptying);
+        assert_eq!(first.files.len(), 6);
 
-        // One file to read, slowly; meanwhile the cache is emptied (another folder chosen).
+        // One file to read; while it is, the cache is emptied (another folder chosen).
         fs::write(cards.join("slow.json"), "s").unwrap();
-        let emptier = {
-            let cache = cache.clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(100));
-                cache.lock().unwrap().clear();
-            })
-        };
         // More pending (7) than there were to read (1): answers without panicking.
-        let deadline = Duration::from_millis(300);
-        let loaded = load_files(&root, &cache, &reading, deadline, slow_read);
-        emptier.join().unwrap();
+        let loaded = load_files(&root, &CACHE, &reading, long, emptying);
         assert_eq!(loaded.pending.len(), 7);
-        thread::sleep(Duration::from_millis(700));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1536,19 +1648,62 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    fn slow_read(path: &Path) -> std::io::Result<String> {
-        if path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("slow"))
-        {
-            thread::sleep(Duration::from_millis(600));
+    /// Readers of the files named « slow… » stop here until the test lets them go: what is
+    /// slow is decided by the test, not by how fast the machine is (TOD-243).
+    struct Gate {
+        /// How many readers stand at the gate, and whether it is open.
+        state: Mutex<(usize, bool)>,
+        moved: Condvar,
+    }
+
+    impl Gate {
+        fn pass(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.0 += 1;
+            self.moved.notify_all();
+            while !state.1 {
+                state = self.moved.wait(state).unwrap();
+            }
         }
-        read_file(path)
+
+        fn wait_for(&self, readers: usize) {
+            let mut state = self.state.lock().unwrap();
+            while state.0 < readers {
+                state = self.moved.wait(state).unwrap();
+            }
+        }
+
+        fn open(&self) {
+            self.state.lock().unwrap().1 = true;
+            self.moved.notify_all();
+        }
+    }
+
+    /// Waits until only `left` files are still being read in the background.
+    fn until_reading(reading: &Reading, left: usize) {
+        let mut busy = reading.busy.lock().unwrap();
+        while busy.len() > left {
+            busy = reading.done.wait(busy).unwrap();
+        }
     }
 
     #[test]
     fn slow_files_are_pending_then_ready_without_blocking_the_rest() {
+        static GATE: Gate = Gate {
+            state: Mutex::new((0, false)),
+            moved: Condvar::new(),
+        };
+        fn gated(path: &Path) -> std::io::Result<String> {
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("slow"))
+            {
+                GATE.pass();
+            }
+            read_file(path)
+        }
         let root = std::env::temp_dir().join(format!("todoom-slow-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
         let cards = root.join("boards/b1/cards");
         fs::create_dir_all(&cards).unwrap();
         fs::write(root.join("boards/b1/board.json"), "board").unwrap();
@@ -1558,20 +1713,13 @@ mod tests {
         fs::write(cards.join("slow1.json"), "s1").unwrap();
         fs::write(cards.join("slow2.json"), "s2").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+        // No time given: a load starts the readers and answers with what is there.
+        let load = || load_files(&root, &cache, &reading, Duration::ZERO, gated);
 
-        // The slow files take 600 ms each; the load answers after 150 ms with everything else.
-        let started = Instant::now();
-        let first = load_files(
-            &root,
-            &cache,
-            &reading,
-            Duration::from_millis(150),
-            slow_read,
-        );
-        assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "the load waited for the slow files"
-        );
+        // The slow files are held: the load answers all the same, and the others get read.
+        load();
+        until_reading(&reading, 2);
+        let first = load();
         assert_eq!(first.files.len(), 21);
         let mut pending = first.pending.clone();
         pending.sort();
@@ -1580,15 +1728,11 @@ mod tests {
             ["boards/b1/cards/slow1.json", "boards/b1/cards/slow2.json"]
         );
 
-        // Read in parallel in the background: both are ready well before 2 × 600 ms.
-        thread::sleep(Duration::from_millis(800));
-        let second = load_files(
-            &root,
-            &cache,
-            &reading,
-            Duration::from_millis(150),
-            slow_read,
-        );
+        // Read in parallel in the background: the second one doesn't wait for the first.
+        GATE.wait_for(2);
+        GATE.open();
+        until_reading(&reading, 0);
+        let second = load();
         assert!(second.pending.is_empty(), "{:?}", second.pending);
         assert_eq!(second.files.len(), 23);
         fs::remove_dir_all(&root).unwrap();
@@ -1614,10 +1758,10 @@ mod tests {
             &root,
             &Default::default(),
             &Default::default(),
-            Duration::from_secs(10),
+            Duration::from_secs(60),
             failing_read,
         );
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(30));
         assert_eq!(loaded.pending, ["boards/b1/cards/broken.json"]);
         assert_eq!(loaded.files.len(), 1);
         fs::remove_dir_all(&root).unwrap();

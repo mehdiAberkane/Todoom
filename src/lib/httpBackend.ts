@@ -85,15 +85,18 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     readInbox: (name) => call<string>("readInbox", name),
     removeInbox: (name) => call("removeInbox", name),
     // No gh or glab on the server: the PR/MR panel is hidden.
+    logReviewPass: async () => {},
     listReviews: async () => {
       throw new Error("desktop");
     },
     forgeHosts: async () => ({}),
     setForgeHost: async () => {},
+    forgeRepos: async () => ({}),
+    setForgeRepos: async () => {},
     localSettings: () => call<string | null>("localSettings"),
     saveLocalSettings: (content) => call("saveLocalSettings", content),
     listSnapshots: () => call<SnapshotInfo[]>("listSnapshots"),
-    saveSnapshot: (name, content) => call("saveSnapshot", name, content),
+    takeSnapshot: (name) => call<boolean>("takeSnapshot", name),
     checkSnapshot: (name) => call("checkSnapshot", name),
     deleteSnapshot: (name) => call("deleteSnapshot", name),
     // An older server gives no skipped list.

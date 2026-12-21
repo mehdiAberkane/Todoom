@@ -42,17 +42,18 @@ pub(crate) fn is_forge_path(forge: &str, path: &str) -> bool {
 /// the latest closed without merging (their cards' merge request becomes closed, TOD-69),
 /// the release under way: the pipeline of the latest tag, and its release page
 /// (TOD-78), and the CI of the default branch after a merge: its latest pipeline, found
-/// among the latest branch pipelines by the default branch's name (TOD-110). Read by
+/// among the latest branch pipelines by the default branch's name (TOD-110). Only the open
+/// ones' CI is asked: nothing shows it once merged or closed (TOD-251). Read by
 /// gitlabReviews in reviews.ts.
 pub(crate) const GITLAB_QUERY: &str = "query($path: ID!) { project(fullPath: $path) { \
-open: mergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ...M } } \
+open: mergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ...M headPipeline { status } } } \
 merged: mergeRequests(state: merged, first: 20, sort: MERGED_AT_DESC) { nodes { ...M } } \
 closed: mergeRequests(state: closed, first: 10, sort: UPDATED_DESC) { nodes { ...M } } \
 tags: pipelines(scope: TAGS, first: 1) { nodes { ref status path createdAt updatedAt } } \
 releases(first: 1, sort: RELEASED_AT_DESC) { nodes { tagName links { selfUrl } } } \
 repository { rootRef } \
 branches: pipelines(scope: BRANCHES, first: 30) { nodes { ref sha status path createdAt updatedAt } } } } \
-fragment M on MergeRequest { iid title webUrl draft sourceBranch updatedAt mergedAt author { username } headPipeline { status } }";
+fragment M on MergeRequest { iid title webUrl draft sourceBranch updatedAt mergedAt author { username } }";
 
 /// The same for GitHub, with each check of the last commit (the CI state is worked
 /// out as before, in ciOfChecks), and the release under way: the workflows the latest
@@ -60,7 +61,7 @@ fragment M on MergeRequest { iid title webUrl draft sourceBranch updatedAt merge
 /// and the CI of the default branch after a merge: the workflows its latest commit
 /// started on it (TOD-110). Read by githubReviews in reviews.ts.
 pub(crate) const GITHUB_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
-open: pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
+open: pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P ...C } } \
 merged: pullRequests(states: MERGED, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
 closed: pullRequests(states: CLOSED, first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
 tags: refs(refPrefix: \"refs/tags/\", first: 1, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes { name \
@@ -69,8 +70,8 @@ releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagN
 main: defaultBranchRef { name target { ... on Commit { oid ...R } } } } } \
 fragment R on Commit { checkSuites(first: 30) { nodes { status conclusion branch { name } \
 workflowRun { url createdAt updatedAt } } } } \
-fragment P on PullRequest { number title url isDraft headRefName updatedAt mergedAt author { __typename login } \
-commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename \
+fragment P on PullRequest { number title url isDraft headRefName updatedAt mergedAt author { __typename login } } \
+fragment C on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename \
 ... on CheckRun { status conclusion } ... on StatusContext { state } } } } } } } }";
 
 /// The hosts each tool talks to by default; any other one must be allowed on this computer.
@@ -97,6 +98,45 @@ pub(crate) fn forge_host_allowed(
             None => Err(format!("unapproved:{host}")),
         },
     }
+}
+
+/// A repository's name in this computer's answers: "forge:host/path", in lower case, as
+/// repoKey in reviews.ts. None when it isn't a plain one.
+pub(crate) fn repo_key(forge: &str, host: &str, path: &str) -> Option<String> {
+    (is_forge_host(host) && is_forge_path(forge, path))
+        .then(|| format!("{forge}:{host}/{path}").to_ascii_lowercase())
+}
+
+/// May this repository be read? A board names it, in a file others may write, and gh or
+/// glab reads it with the user's own account: only once allowed on this computer (TOD-244).
+pub(crate) fn repo_allowed(
+    forge: &str,
+    host: &str,
+    path: &str,
+    choices: &HashMap<String, bool>,
+) -> Result<(), String> {
+    let key = repo_key(forge, host, path).ok_or("badrepo")?;
+    let shown = &key[forge.len() + 1..];
+    match choices.get(&key) {
+        Some(true) => Ok(()),
+        Some(false) => Err(format!("refusedrepo:{shown}")),
+        None => Err(format!("unapprovedrepo:{shown}")),
+    }
+}
+
+/// Everything asked before gh or glab is launched: the command for a plain repository,
+/// on a host and for a repository allowed here.
+pub(crate) fn review_command(
+    forge: &str,
+    host: &str,
+    path: &str,
+    cfg: &Config,
+) -> Result<(&'static str, Vec<String>), String> {
+    let command = review_args(forge, host, path).ok_or("badrepo")?;
+    forge_host_allowed(forge, host, &cfg.forge_hosts)?;
+    let none = HashMap::new();
+    repo_allowed(forge, host, path, cfg.forge_repos.as_ref().unwrap_or(&none))?;
+    Ok(command)
 }
 
 /// Token variables a tool would attach to a request whatever the host: removed from
@@ -324,19 +364,17 @@ pub(crate) async fn list_reviews(
     path: String,
 ) -> Result<String, String> {
     blocking(app, move |app| {
-        let (tool, args) =
-            review_args(&forge, &host, &path).ok_or_else(|| "badrepo".to_string())?;
-        let choices = app
-            .state::<AppState>()
-            .config
-            .lock()
-            .unwrap()
-            .forge_hosts
-            .clone();
-        forge_host_allowed(&forge, &host, &choices)?;
+        let cfg = app.state::<AppState>().config.lock().unwrap().clone();
+        let (tool, args) = review_command(&forge, &host, &path, &cfg)?;
         run_review_tool(tool, &host, &args)
     })
     .await
+}
+
+/// How long a whole look at the repositories took, in the log: only numbers, never which.
+#[tauri::command]
+pub(crate) fn log_review_pass(repos: u32, failed: u32, ms: u64) {
+    log::info!("PR/MR : {repos} dépôts lus en {ms} ms, {failed} en échec");
 }
 
 /// The hosts allowed (true) or refused (false) on this computer.
@@ -365,6 +403,38 @@ pub(crate) async fn set_forge_host(
     .await
 }
 
+/// The repositories allowed (true) or refused (false) on this computer; null: never asked yet.
+#[tauri::command]
+pub(crate) fn forge_repos(state: State<AppState>) -> Option<HashMap<String, bool>> {
+    state.config.lock().unwrap().forge_repos.clone()
+}
+
+/// The user's answer for some repositories, kept in this computer's settings (not in Drive).
+#[tauri::command]
+pub(crate) async fn set_forge_repos(
+    app: AppHandle,
+    repos: Vec<String>,
+    allowed: bool,
+) -> Result<(), String> {
+    blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        let mut cfg = state.config.lock().unwrap();
+        let answers = cfg.forge_repos.get_or_insert_with(HashMap::new);
+        for repo in &repos {
+            let key = repo
+                .split_once(':')
+                .and_then(|(forge, rest)| {
+                    let (host, path) = rest.split_once('/')?;
+                    repo_key(forge, host, path)
+                })
+                .ok_or("badrepo")?;
+            answers.insert(key, allowed);
+        }
+        save_config(app, &cfg)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,6 +457,9 @@ mod tests {
         // One launch brings both lists.
         let query = args.iter().find(|a| a.starts_with("query=")).unwrap();
         assert!(query.contains("states: OPEN") && query.contains("states: MERGED"));
+        // The checks of the open ones only (TOD-251): the merged and closed ones don't show them.
+        assert_eq!(query.matches("...C").count(), 1);
+        assert_eq!(query.matches("statusCheckRollup").count(), 1);
         // The default branch's CI after a merge (TOD-110), in the same question.
         assert!(query.contains("main: defaultBranchRef"));
         assert!(!query.contains("Todoom"), "the repository is a variable");
@@ -414,6 +487,35 @@ mod tests {
                 "{forge} {host} {path}"
             );
         }
+    }
+
+    #[test]
+    fn a_repository_never_allowed_here_launches_nothing() {
+        let mut cfg = Config::default();
+        for (forge, host) in [("github", "github.com"), ("gitlab", "gitlab.com")] {
+            assert_eq!(
+                review_command(forge, host, "Some/Repo", &cfg).unwrap_err(),
+                format!("unapprovedrepo:{host}/some/repo")
+            );
+        }
+        cfg.forge_repos = Some(HashMap::from([
+            ("github:github.com/some/repo".into(), true),
+            ("gitlab:gitlab.com/some/repo".into(), false),
+        ]));
+        assert_eq!(
+            review_command("github", "github.com", "Some/Repo", &cfg).map(|c| c.0),
+            Ok("gh")
+        );
+        assert_eq!(
+            review_command("gitlab", "gitlab.com", "some/repo", &cfg).unwrap_err(),
+            "refusedrepo:gitlab.com/some/repo"
+        );
+        // An allowed repository doesn't allow its host.
+        cfg.forge_repos = Some(HashMap::from([("gitlab:evil.test/g/p".into(), true)]));
+        assert_eq!(
+            review_command("gitlab", "evil.test", "g/p", &cfg).unwrap_err(),
+            "unapproved:evil.test"
+        );
     }
 
     #[test]

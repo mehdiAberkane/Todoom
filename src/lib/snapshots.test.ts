@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune, attemptOf, backupAlert, checkSnapshot, healthOf, newestSnapshots, snapshotDate, SnapshotRefused } from "./snapshots";
+import cases from "./snapshot.cases.json";
+import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune, attemptOf, backupAlert, checkSnapshot, healthOf, newestSnapshots, openSnapshot, snapshotDate, SnapshotRefused } from "./snapshots";
 
 describe("snapshots", () => {
+  it("are the same as the app's, which each side restores (TOD-253)", () => {
+    const made = snapshotOf(cases.folder, "PC", new Date("2026-11-22T08:00:00Z"));
+    expect(made).toEqual(cases.snapshot);
+    // One made by the app, opened as the command and the server do before a restore.
+    const opened = openSnapshot(JSON.stringify(cases.snapshot));
+    expect(Object.fromEntries(opened.entries)).toEqual(cases.snapshot.files);
+    expect(opened.skipped).toEqual([]);
+  });
+
   it("keep the data files that read well, not presence, the agent's state nor broken ones", () => {
     const s = snapshotOf(
       [

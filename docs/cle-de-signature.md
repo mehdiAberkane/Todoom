@@ -99,7 +99,10 @@ En place :
   dans les fichiers (`scripts/versions.mjs`, `compose.yaml` compris). Un tag posé par
   erreur sur une branche de ticket, ou sur des fichiers d'une autre version, ne
   construit rien. Il ne protège pas d'un `release.yml` modifié dans le commit tagué :
-  c'est le rôle des deux réglages ci-dessous.
+  c'est le rôle des deux réglages ci-dessous ;
+
+- la branche `main` protégée : tout passe par une PR, fusionnée quand la CI et CodeQL sont
+  verts, sans push direct, même pour l'administrateur.
 
 Pas encore en place (choix de l'utilisateur, à ajouter s'il le décide) :
 
