@@ -206,6 +206,7 @@ export const CardTile = memo(function CardTile({
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `card:${card.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
   return (

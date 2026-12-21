@@ -25,7 +25,7 @@ import type { CardComment, HistoryEvent } from "../types";
 import { cleanKey, nextNumber, refOf, withKey } from "../lib/shortid";
 import { viewOf, type SavedView } from "../lib/views";
 import { SaveView } from "./SaveView";
-import { useDragSensors } from "../lib/dnd";
+import { useDragAccessibility, useDragSensors } from "../lib/dnd";
 import { t, tn } from "../lib/i18n";
 import { TRASH_DAYS } from "../lib/store";
 import { ColumnPreview, ColumnView } from "./ColumnView";
@@ -594,6 +594,11 @@ export function BoardView({
   const openCard = openCardId
     ? (cardById.get(openCardId) ?? waiting.find((c) => c.id === openCardId) ?? archived.find((c) => c.id === openCardId))
     : undefined;
+  const dragTexts = useDragAccessibility((id) => {
+    const card = id.startsWith(CARD) ? cardById.get(id.slice(CARD.length)) : undefined;
+    if (card) return t("drag.card", { title: card.title });
+    return t("drag.column", { name: board.columns.find((c) => id === `${COL}${c.id}`)?.name ?? "" });
+  });
   const activeCard = activeId?.startsWith(CARD) ? cardById.get(activeId.slice(CARD.length)) : undefined;
   // How many cards the drag carries: more than one when the dragged card is in the selection.
   const dragGroup = activeCard && selection.has(activeCard.id) ? selection.size : 0;
@@ -762,6 +767,7 @@ export function BoardView({
       ) : (
       <DndContext
         sensors={sensors}
+        accessibility={dragTexts}
         collisionDetection={collision}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
