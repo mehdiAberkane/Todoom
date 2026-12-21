@@ -379,9 +379,7 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
                 if found.load(Ordering::Relaxed) > max {
                     break;
                 }
-                let one = list_folder(root, folder);
-                found.fetch_add(one.0.len(), Ordering::Relaxed);
-                done.push((at, one));
+                done.push((at, list_folder(root, folder, &found, max)));
             }
             done
         };
@@ -404,13 +402,21 @@ pub(crate) fn list_up_to(root: &Path, dir: &Path, out: &mut Vec<Listed>, max: us
             level.extend(folders);
         }
     }
+    // The threads may each have gone a little further.
+    out.truncate(max.saturating_add(1));
 }
 
 /// How many folders are listed at the same time.
 const WALKERS: usize = 8;
 
-/// The data files right under `dir`, and its folders that may hold some.
-fn list_folder(root: &Path, dir: &Path) -> (Vec<Listed>, Vec<PathBuf>) {
+/// The data files right under `dir`, and its folders that may hold some. Stopped once
+/// over `max` files `found` in all.
+fn list_folder(
+    root: &Path,
+    dir: &Path,
+    found: &AtomicUsize,
+    max: usize,
+) -> (Vec<Listed>, Vec<PathBuf>) {
     let (mut files, mut folders) = (Vec::new(), Vec::new());
     let Ok(entries) = fs::read_dir(dir) else {
         return (files, folders);
@@ -436,12 +442,16 @@ fn list_folder(root: &Path, dir: &Path) -> (Vec<Listed>, Vec<PathBuf>) {
             continue;
         }
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let over = found.fetch_add(1, Ordering::Relaxed) >= max;
         files.push(Listed {
             path,
             rel,
             modified,
             len: meta.len(),
         });
+        if over {
+            break;
+        }
     }
     (files, folders)
 }
@@ -1238,9 +1248,8 @@ mod tests {
         assert_eq!(all.len(), 3 * 81);
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
         assert_eq!(all, listed(usize::MAX));
-        // Over the limit, the walk stops without listing everything.
-        let cut = listed(10).len();
-        assert!(cut > 10 && cut < all.len(), "{cut}");
+        // Over the limit, the walk stops.
+        assert_eq!(listed(10).len(), 11);
         fs::remove_dir_all(&root).unwrap();
     }
 
