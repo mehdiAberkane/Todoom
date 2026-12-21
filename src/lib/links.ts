@@ -3,7 +3,7 @@
 
 import type { Board, Card, CardLink, Column, LinkType } from "../types";
 
-export const LINK_TYPES: LinkType[] = ["dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"];
+export const LINK_TYPES: LinkType[] = ["partOf", "hasPart", "dependsOn", "blocks", "duplicateOf", "duplicatedBy", "relatesTo"];
 
 const INVERSE: Record<LinkType, LinkType> = {
   dependsOn: "blocks",
@@ -11,6 +11,8 @@ const INVERSE: Record<LinkType, LinkType> = {
   duplicateOf: "duplicatedBy",
   duplicatedBy: "duplicateOf",
   relatesTo: "relatesTo",
+  partOf: "hasPart",
+  hasPart: "partOf",
 };
 
 /** The same link seen from the other card; unknown types read as "related to". */
@@ -145,6 +147,48 @@ export function checklistDone(card: Card, index: Map<string, Located>): number {
     return linked ? isFinished(linked.card, linked.board) : i.done;
   }).length;
 }
+
+/** The cards grouped under this one (TOD-266), those found on any board. */
+export const partsOf = (card: Card, index: Map<string, Located>): Located[] =>
+  card.links.filter((l) => l.type === "hasPart").flatMap((l) => index.get(l.cardId) ?? []);
+
+/**
+ * How far the cards grouped under this one are: finished, out of all but those given up
+ * (they will never be done). Null for a card that groups none.
+ */
+export function partProgress(card: Card, index: Map<string, Located>): { done: number; total: number } | null {
+  if (!card.links.some((l) => l.type === "hasPart")) return null;
+  const parts = partsOf(card, index).filter((p) => isFinished(p.card, p.board) || !isClosed(p.card, p.board));
+  return { done: parts.filter((p) => isFinished(p.card, p.board)).length, total: parts.length };
+}
+
+/** A card and the cards it is part of, up the chain: what a card can't be put under, lest it be part of itself. */
+function ancestors(id: string, parentsOf: (id: string) => string[]): Set<string> {
+  const seen = new Set<string>();
+  const stack = [id];
+  while (stack.length) {
+    const next = stack.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    stack.push(...parentsOf(next));
+  }
+  return seen;
+}
+
+/** Whether a link « partOf » / « hasPart » would make a card part of itself (TOD-266). */
+export function createsPartCycle(fromId: string, type: string, toId: string, parentsOf: (id: string) => string[]): boolean {
+  const [child, parent] = type === "partOf" ? [fromId, toId] : type === "hasPart" ? [toId, fromId] : [null, null];
+  if (!child || !parent) return false;
+  return ancestors(parent, parentsOf).has(child);
+}
+
+/** What a card is part of, from the cards of every board: for createsPartCycle. */
+export const parentsIn = (index: Map<string, Located>) => (id: string) =>
+  index.get(id)?.card.links.filter((l) => l.type === "partOf").map((l) => l.cardId) ?? [];
+
+/** The board filter on a parent card (TOD-266): that card and those grouped under it. */
+export const inGroup = (card: Pick<Card, "id" | "links">, parentId: string) =>
+  card.id === parentId || card.links.some((l) => l.type === "partOf" && l.cardId === parentId);
 
 /** The cards this one depends on that still hold it back (see blocksNoMore). */
 export function openBlockers(card: Card, index: Map<string, Located>): Located[] {

@@ -127,9 +127,10 @@ pub(crate) const LOAD_DEADLINE: Duration = Duration::from_secs(15);
 const READERS: usize = 8;
 
 /// The most a load takes, far above any real folder: past it, it is refused with a
-/// message rather than filling the memory, or showing part of the data (TOD-189).
+/// message rather than filling the memory, or showing part of the data (TOD-189). The
+/// same data limit as a snapshot's (TOD-270): what loads is also saved and restored.
 pub(crate) const MAX_DATA_FILES: usize = 100_000;
-pub(crate) const MAX_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
 
 /// Todoom's JSON files under `dir`, from their metadata only: listing is fast even
 /// when Google Drive hasn't downloaded the files yet. A board's archive is left

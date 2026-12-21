@@ -29,6 +29,7 @@ export const CardBody = memo(function CardBody({
   commentCount = 0,
   attachmentCount = 0,
   checklistDone,
+  parts,
 }: {
   card: Card;
   /** Short id such as SOL-42. */
@@ -41,6 +42,8 @@ export const CardBody = memo(function CardBody({
   attachmentCount?: number;
   /** Items done, counting those turned into finished cards; else the ticked ones. */
   checklistDone?: number;
+  /** The cards grouped under this one, finished out of all (TOD-266). */
+  parts?: { done: number; total: number };
 }) {
   const cardLabels = card.labels.map((id) => labels.find((l) => l.id === id)).filter((l): l is Label => !!l);
   const priority = card.priority ? priorities.find((p) => p.id === card.priority) : undefined;
@@ -100,6 +103,11 @@ export const CardBody = memo(function CardBody({
           {card.repeat && (
             <span className="badge" title={t("repeat.badge", { every: t(`repeat.${card.repeat.every}`) })}>
               🔁
+            </span>
+          )}
+          {parts && (
+            <span className={`badge ${parts.total > 0 && parts.done === parts.total ? "badge-done" : ""}`} title={t("parts.tile", parts)}>
+              ▣ {parts.done}/{parts.total}
             </span>
           )}
           {total > 0 && (
@@ -186,6 +194,7 @@ export const CardTile = memo(function CardTile({
   commentCount,
   attachmentCount,
   checklistDone,
+  parts,
   unsaved,
   selected = false,
   onOpen,
@@ -201,6 +210,7 @@ export const CardTile = memo(function CardTile({
   commentCount?: number;
   attachmentCount?: number;
   checklistDone?: number;
+  parts?: { done: number; total: number };
   /** The disk hasn't confirmed the last change of this card yet. */
   unsaved: boolean;
   selected?: boolean;
@@ -238,7 +248,7 @@ export const CardTile = memo(function CardTile({
           {t("card.unsaved")}
         </div>
       )}
-      <CardBody card={card} cardRef={cardRef} labels={labels} priorities={priorities} blockers={blockers} commentCount={commentCount} attachmentCount={attachmentCount} checklistDone={checklistDone} />
+      <CardBody card={card} cardRef={cardRef} labels={labels} priorities={priorities} blockers={blockers} commentCount={commentCount} attachmentCount={attachmentCount} checklistDone={checklistDone} parts={parts} />
     </article>
   );
 });

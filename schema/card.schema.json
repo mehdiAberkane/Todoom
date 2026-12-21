@@ -169,7 +169,7 @@
     },
     "links": {
       "type": "array",
-      "description": "Links to other cards, on any board. Each link is also stored, reversed, on the other card: dependsOn <-> blocks, duplicateOf <-> duplicatedBy, relatesTo <-> relatesTo. Write both sides, or use the todoom command (todoom link).",
+      "description": "Links to other cards, on any board. Each link is also stored, reversed, on the other card: dependsOn <-> blocks, partOf <-> hasPart (a card grouped under a parent one, TOD-266), duplicateOf <-> duplicatedBy, relatesTo <-> relatesTo. Write both sides, or use the todoom command (todoom link).",
       "items": {
         "type": "object",
         "required": [
@@ -184,7 +184,9 @@
               "blocks",
               "duplicateOf",
               "duplicatedBy",
-              "relatesTo"
+              "relatesTo",
+              "partOf",
+              "hasPart"
             ]
           },
           "cardId": {

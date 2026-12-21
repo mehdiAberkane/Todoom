@@ -27,6 +27,8 @@ interface Props {
   /** Titles of the unfinished cards each card waits for, by card id. */
   blockers: Map<string, string[]>;
   checklistDone: Map<string, number>;
+  /** The progress of the cards that group others (TOD-266), by card id. */
+  parts: Map<string, { done: number; total: number }>;
   boardKey?: string;
   comments: Record<string, unknown[]>;
   attachments: Record<string, unknown[]>;
@@ -48,14 +50,16 @@ interface Props {
  * card saved: only what they say of this column's cards counts (TOD-252).
  */
 export function sameColumn(a: Props, b: Props): boolean {
-  const { blockers, checklistDone, comments, attachments, unsavedIds, selectedIds } = a;
-  const byCard: string[] = ["blockers", "checklistDone", "comments", "attachments", "unsavedIds", "selectedIds"] satisfies (keyof Props)[];
+  const { blockers, checklistDone, parts, comments, attachments, unsavedIds, selectedIds } = a;
+  const progress = (p?: { done: number; total: number }) => (p ? `${p.done}/${p.total}` : "");
+  const byCard: string[] = ["blockers", "checklistDone", "parts", "comments", "attachments", "unsavedIds", "selectedIds"] satisfies (keyof Props)[];
   // Both sides' keys: `dragged` is only there while a card is dragged.
   if (Object.keys({ ...a, ...b }).some((k) => !byCard.includes(k) && a[k as keyof Props] !== b[k as keyof Props])) return false;
   return b.cards.every(
     ({ id }) =>
       blockers.get(id)?.join("\n") === b.blockers.get(id)?.join("\n") &&
       checklistDone.get(id) === b.checklistDone.get(id) &&
+      progress(parts.get(id)) === progress(b.parts.get(id)) &&
       (comments[id]?.length ?? 0) === (b.comments[id]?.length ?? 0) &&
       (attachments[id]?.length ?? 0) === (b.attachments[id]?.length ?? 0) &&
       unsavedIds.has(id) === b.unsavedIds.has(id) &&
@@ -63,7 +67,7 @@ export function sameColumn(a: Props, b: Props): boolean {
   );
 }
 
-export const ColumnView = memo(function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, actions, colorFor, total, dragged }: Props) {
+export const ColumnView = memo(function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, parts, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, actions, colorFor, total, dragged }: Props) {
   const onUpdate = (patch: Partial<Column>) => actions.update(column.id, patch);
   const onSort = (sort: ColumnSort) => actions.sort(column, sort);
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -153,6 +157,7 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
               commentCount={comments[c.id]?.length ?? 0}
               attachmentCount={attachments[c.id]?.length ?? 0}
               checklistDone={checklistDone.get(c.id)}
+              parts={parts.get(c.id)}
               unsaved={unsavedIds.has(c.id)}
               selected={selectedIds.has(c.id)}
               onOpen={onOpen}
