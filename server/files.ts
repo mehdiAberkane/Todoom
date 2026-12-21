@@ -14,7 +14,7 @@ import { refuseLinks } from "../cli/store";
 import { LocalTrash, TrashError } from "../cli/localTrash";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
-import { MAX_SNAPSHOT_BYTES, openSnapshot, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
+import { MAX_SNAPSHOT_BYTES, openSnapshot, snapshotOf, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
 import { conflictDestination } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
@@ -417,6 +417,8 @@ export function removeInbox(root: string, name: string) {
   if (existsSync(path) && statSync(path).isFile()) rmSync(path);
 }
 
+export type Loader = ReturnType<typeof createLoader>;
+
 // ---- The server's own state, outside the data folder: snapshots and settings -----
 
 function snapshotPath(state: string, name: string): string {
@@ -433,11 +435,22 @@ export function listSnapshots(state: string): SnapshotInfo[] {
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
-export function saveSnapshot(state: string, name: string, content: string) {
-  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
-  if (!isJson(content)) throw new Refused("Instantané refusé : JSON invalide.");
-  writeAtomic(snapshotPath(state, name), content);
+/** Copies the data files into a snapshot, as the app does (snapshots.rs). False: some are still being read. */
+export async function takeSnapshot(root: string, state: string, loader: Loader, name: string, host: string): Promise<boolean> {
+  const path = snapshotPath(state, name);
+  const { files, pending } = await loader.load();
+  if (pending.length) return false;
+  // The archive kept apart too (TOD-122): refused over the caps of a load, the snapshot fails rather than leaving it out.
+  writeSnapshot(path, JSON.stringify(snapshotOf([...files, ...readArchive(root)], host)));
+  return true;
 }
+
+function writeSnapshot(path: string, content: string) {
+  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
+  writeAtomic(path, content);
+}
+
+const tooBigSnapshot = () => new Refused("Instantané refusé : plus de 200 Mo.");
 
 export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
 
@@ -446,7 +459,7 @@ function openStored(state: string, name: string) {
   const path = snapshotPath(state, name);
   const size = sizeOf(path);
   if (size === null) throw new Refused(`${name} introuvable`);
-  if (size > MAX_SNAPSHOT_BYTES) throw new Refused("Instantané refusé : plus de 200 Mo.");
+  if (size > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
   try {
     return openSnapshot(readFileSync(path, "utf8"));
   } catch (e) {

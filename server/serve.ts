@@ -104,7 +104,7 @@ function body(req: IncomingMessage, limit: number): Promise<string> {
 
 const MB = 1024 * 1024;
 // A JSON string may double a file's size once escaped; snapshots and attachments are bigger.
-const LIMITS: Record<string, number> = { saveSnapshot: 2 * files.MAX_SNAPSHOT_BYTES, writeAttachment: 15 * MB };
+const LIMITS: Record<string, number> = { writeAttachment: 15 * MB };
 const DEFAULT_LIMIT = 12 * MB;
 
 type Method = { run: (args: unknown[]) => unknown; changes?: boolean };
@@ -141,7 +141,7 @@ function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>)
     localSettings: { run: () => files.readLocalSettings(state) },
     saveLocalSettings: { run: ([content]) => files.saveLocalSettings(state, str(content)) },
     listSnapshots: { run: () => files.listSnapshots(state) },
-    saveSnapshot: { run: ([name, content]) => files.saveSnapshot(state, str(name), str(content)) },
+    takeSnapshot: { run: ([name]) => files.takeSnapshot(root, state, loader, str(name), o.name ?? defaultName()) },
     checkSnapshot: { run: ([name]) => files.checkSnapshot(state, str(name)) },
     deleteSnapshot: { run: ([name]) => files.deleteSnapshot(state, str(name)) },
     restoreSnapshot: { run: ([name]) => changed(files.restoreSnapshot(root, state, str(name))), changes: true },

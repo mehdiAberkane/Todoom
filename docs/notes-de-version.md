@@ -11,6 +11,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **La réparation du dossier n'efface plus tes propres fichiers `.tmp`.** `todoom doctor --fix` et l'outil `repair_folder` ne retirent que les restes d'écriture de Todoom, dans ses dossiers de données. Une pièce jointe nommée `export.tmp`, ou un fichier posé dans `lecture/` ou la boîte de réception, reste en place.
 - **Todoom dans Docker s'arrête tout de suite et reste dans ses limites.** `docker compose down` ne prend plus dix secondes et ne coupe plus une écriture. Le conteneur a une limite de mémoire (1 Go) et de processus, et un mauvais mot de passe attend une seconde sa réponse. L'image publiée est analysée chaque semaine.
 - **Un fichier lâché à côté d'une carte ne remplace plus Todoom dans la fenêtre**, et une image qui annonce plus de 8 000 pixels de côté (fond d'écran partagé, pièce jointe) n'est plus affichée : elle aurait pris plus d'un gigaoctet de mémoire.
+- **L'instantané quotidien ne passe plus par la fenêtre** : il est fait en arrière-plan, sans la bloquer ni garder quatre copies du dossier en mémoire. Son contenu ne change pas.
 
 ## v0.33.0
 

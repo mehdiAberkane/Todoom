@@ -1,18 +1,12 @@
 // Taking and restoring snapshots through the backend; the rules are in snapshots.ts.
 import { backend } from "./backend";
-import { healthOf, needsDaily, newestSnapshots, snapshotDate, snapshotName, snapshotOf, toPrune, type SnapshotAttempt, type SnapshotHealth, type SnapshotKind } from "./snapshots";
+import { healthOf, needsDaily, newestSnapshots, snapshotDate, snapshotName, toPrune, type SnapshotAttempt, type SnapshotHealth, type SnapshotKind } from "./snapshots";
 import { toISODate } from "./utils";
 
 /** Copies the data files now; null when some aren't downloaded yet (the copy would miss them). */
 export async function takeSnapshot(kind: SnapshotKind, keep: number): Promise<string | null> {
-  const { files, pending } = await backend.loadAll();
-  if (pending.length) return null;
-  // The archive kept apart too (TOD-122): a restore writes it back. Refused (over the caps
-  // of a load, TOD-220), the snapshot fails and says why, rather than leaving it out unseen.
-  const archive = await backend.readArchive();
-  files.push(...archive);
   const name = snapshotName(kind);
-  await backend.saveSnapshot(name, JSON.stringify(snapshotOf(files, await backend.hostname())));
+  if (!(await backend.takeSnapshot(name))) return null;
   // A dry run of its restore, read back from the disk (TOD-259): a snapshot that couldn't be put back is said now.
   await backend.checkSnapshot(name);
   await prune(keep);

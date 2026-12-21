@@ -11,6 +11,10 @@ pub(crate) struct FileEntry {
 }
 
 impl FileEntry {
+    pub(crate) fn into_parts(self) -> (String, String) {
+        (self.path, self.content)
+    }
+
     pub(crate) fn new(path: String, content: String) -> Self {
         Self { path, content }
     }
@@ -245,6 +249,13 @@ pub(crate) struct Loaded {
     /// Nothing but heartbeats changed since the revision the page asked from: `files`
     /// then holds the heartbeats only, the page keeps the rest as it was.
     unchanged: bool,
+}
+
+impl Loaded {
+    /// The files, when none is still being read.
+    pub(crate) fn whole(self) -> Option<Vec<FileEntry>> {
+        self.pending.is_empty().then_some(self.files)
+    }
 }
 
 /// The files rewritten every minute whatever happens: this app's and the other
