@@ -211,6 +211,10 @@ class LinkRefused(OSError):
     """A path of the data folder that leads out of it, or goes through a link that could."""
 
 
+# stat.IO_REPARSE_TAG_SYMLINK and _MOUNT_POINT, which Python only has on Windows (TOD-243).
+LINK_TAGS = (0xA000000C, 0xA0000003)
+
+
 def is_link(path):
     """A symbolic link, or a junction on Windows (it leads elsewhere too).
 
@@ -223,7 +227,7 @@ def is_link(path):
         return False
     if stat.S_ISLNK(st.st_mode):
         return True
-    return getattr(st, "st_reparse_tag", 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
+    return getattr(st, "st_reparse_tag", 0) in LINK_TAGS
 
 
 def data_root(board_dir):

@@ -1000,6 +1000,7 @@ pub(crate) async fn remove_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -1434,7 +1435,7 @@ mod tests {
         fs::create_dir_all(card.parent().unwrap()).unwrap();
         fs::write(&card, "old").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        let first = load_files(&root, &cache, &reading, Duration::from_millis(50), read);
+        let first = load_files(&root, &cache, &reading, Duration::ZERO, read);
         assert_eq!(first.pending, ["boards/b1/cards/c.json"]);
         (root, card, cache, reading)
     }
@@ -1474,6 +1475,14 @@ mod tests {
 
     #[test]
     fn a_cache_emptied_during_a_load_does_not_break_the_count() {
+        static CACHE: LazyLock<FileCache> = LazyLock::new(Default::default);
+        fn emptying(path: &Path) -> std::io::Result<String> {
+            if path.ends_with("slow.json") {
+                CACHE.lock().unwrap().clear();
+                return Err(std::io::Error::other("pas encore là"));
+            }
+            read_file(path)
+        }
         // As in the app: the counts are only computed when the summary is logged.
         log::set_max_level(log::LevelFilter::Info);
         let root = std::env::temp_dir().join(format!("todoom-emptied-{}", std::process::id()));
@@ -1484,32 +1493,17 @@ mod tests {
         for i in 0..5 {
             fs::write(cards.join(format!("c{i}.json")), "card").unwrap();
         }
-        let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
-        // No slow file yet: a long deadline, so that a slow CI runner (a cold
-        // Windows one took more than 300 ms for these six) still reads them all.
+        let reading: Arc<Reading> = Default::default();
         // The load answers as soon as they are read.
-        assert_eq!(
-            load_files(&root, &cache, &reading, Duration::from_secs(10), slow_read)
-                .files
-                .len(),
-            6
-        );
+        let long = Duration::from_secs(60);
+        let first = load_files(&root, &CACHE, &reading, long, emptying);
+        assert_eq!(first.files.len(), 6);
 
-        // One file to read, slowly; meanwhile the cache is emptied (another folder chosen).
+        // One file to read; while it is, the cache is emptied (another folder chosen).
         fs::write(cards.join("slow.json"), "s").unwrap();
-        let emptier = {
-            let cache = cache.clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(100));
-                cache.lock().unwrap().clear();
-            })
-        };
         // More pending (7) than there were to read (1): answers without panicking.
-        let deadline = Duration::from_millis(300);
-        let loaded = load_files(&root, &cache, &reading, deadline, slow_read);
-        emptier.join().unwrap();
+        let loaded = load_files(&root, &CACHE, &reading, long, emptying);
         assert_eq!(loaded.pending.len(), 7);
-        thread::sleep(Duration::from_millis(700));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1547,19 +1541,62 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    fn slow_read(path: &Path) -> std::io::Result<String> {
-        if path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("slow"))
-        {
-            thread::sleep(Duration::from_millis(600));
+    /// Readers of the files named « slow… » stop here until the test lets them go: what is
+    /// slow is decided by the test, not by how fast the machine is (TOD-243).
+    struct Gate {
+        /// How many readers stand at the gate, and whether it is open.
+        state: Mutex<(usize, bool)>,
+        moved: Condvar,
+    }
+
+    impl Gate {
+        fn pass(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.0 += 1;
+            self.moved.notify_all();
+            while !state.1 {
+                state = self.moved.wait(state).unwrap();
+            }
         }
-        read_file(path)
+
+        fn wait_for(&self, readers: usize) {
+            let mut state = self.state.lock().unwrap();
+            while state.0 < readers {
+                state = self.moved.wait(state).unwrap();
+            }
+        }
+
+        fn open(&self) {
+            self.state.lock().unwrap().1 = true;
+            self.moved.notify_all();
+        }
+    }
+
+    /// Waits until only `left` files are still being read in the background.
+    fn until_reading(reading: &Reading, left: usize) {
+        let mut busy = reading.busy.lock().unwrap();
+        while busy.len() > left {
+            busy = reading.done.wait(busy).unwrap();
+        }
     }
 
     #[test]
     fn slow_files_are_pending_then_ready_without_blocking_the_rest() {
+        static GATE: Gate = Gate {
+            state: Mutex::new((0, false)),
+            moved: Condvar::new(),
+        };
+        fn gated(path: &Path) -> std::io::Result<String> {
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("slow"))
+            {
+                GATE.pass();
+            }
+            read_file(path)
+        }
         let root = std::env::temp_dir().join(format!("todoom-slow-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
         let cards = root.join("boards/b1/cards");
         fs::create_dir_all(&cards).unwrap();
         fs::write(root.join("boards/b1/board.json"), "board").unwrap();
@@ -1569,20 +1606,13 @@ mod tests {
         fs::write(cards.join("slow1.json"), "s1").unwrap();
         fs::write(cards.join("slow2.json"), "s2").unwrap();
         let (cache, reading): (FileCache, Arc<Reading>) = Default::default();
+        // No time given: a load starts the readers and answers with what is there.
+        let load = || load_files(&root, &cache, &reading, Duration::ZERO, gated);
 
-        // The slow files take 600 ms each; the load answers after 150 ms with everything else.
-        let started = Instant::now();
-        let first = load_files(
-            &root,
-            &cache,
-            &reading,
-            Duration::from_millis(150),
-            slow_read,
-        );
-        assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "the load waited for the slow files"
-        );
+        // The slow files are held: the load answers all the same, and the others get read.
+        load();
+        until_reading(&reading, 2);
+        let first = load();
         assert_eq!(first.files.len(), 21);
         let mut pending = first.pending.clone();
         pending.sort();
@@ -1591,15 +1621,11 @@ mod tests {
             ["boards/b1/cards/slow1.json", "boards/b1/cards/slow2.json"]
         );
 
-        // Read in parallel in the background: both are ready well before 2 × 600 ms.
-        thread::sleep(Duration::from_millis(800));
-        let second = load_files(
-            &root,
-            &cache,
-            &reading,
-            Duration::from_millis(150),
-            slow_read,
-        );
+        // Read in parallel in the background: the second one doesn't wait for the first.
+        GATE.wait_for(2);
+        GATE.open();
+        until_reading(&reading, 0);
+        let second = load();
         assert!(second.pending.is_empty(), "{:?}", second.pending);
         assert_eq!(second.files.len(), 23);
         fs::remove_dir_all(&root).unwrap();
@@ -1625,10 +1651,10 @@ mod tests {
             &root,
             &Default::default(),
             &Default::default(),
-            Duration::from_secs(10),
+            Duration::from_secs(60),
             failing_read,
         );
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(30));
         assert_eq!(loaded.pending, ["boards/b1/cards/broken.json"]);
         assert_eq!(loaded.files.len(), 1);
         fs::remove_dir_all(&root).unwrap();
