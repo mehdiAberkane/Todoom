@@ -1154,6 +1154,32 @@ describe("a key of its own for each board (TOD-274)", () => {
   });
 });
 
+describe("a board's former keys (TOD-277)", () => {
+  const boardFile = (id: string) => JSON.parse(readFileSync(join(dir, "boards", id, "board.json"), "utf8"));
+
+  it("keeps the key a board leaves: its old short ids still lead to its cards, and no other board may take it", () => {
+    const card = store.create("Todoom", "Capteur"); // TOD-1
+    store.updateBoard("Todoom", { key: "TS" });
+    expect(boardFile("b1")).toMatchObject({ key: "TS", formerKeys: ["TOD"] });
+    expect(store.card("TOD-1").card.id).toBe(card.id);
+    expect(store.card("ts-1").card.id).toBe(card.id);
+    store.createBoard("Autre");
+    expect(() => store.updateBoard("Autre", { key: "tod" })).toThrow(/réservée : c'est une ancienne clé du tableau « Todoom »/);
+    // A new board is never given it either.
+    expect(store.createBoard("Todo").key).not.toBe("TOD");
+    // The board itself may take it back: TS then becomes the former key.
+    store.updateBoard("Todoom", { key: "TOD" });
+    expect(boardFile("b1")).toMatchObject({ key: "TOD", formerKeys: ["TS"] });
+  });
+
+  it("finds an archived card filed away by its old short id too", () => {
+    const card = store.create("Todoom", "Rangée");
+    store.updateBoard("Todoom", { key: "TS" });
+    store.archive(card.id);
+    expect(store.anyCard("TOD-1").card.id).toBe(card.id);
+  });
+});
+
 describe("a board's columns from the command (TOD-97)", () => {
   const boardFile = () => JSON.parse(readFileSync(join(dir, "boards", "b1", "board.json"), "utf8"));
   const names = () => store.columns("Todoom").columns.map((c) => c.name);

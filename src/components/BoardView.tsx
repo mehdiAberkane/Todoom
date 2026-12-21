@@ -22,7 +22,7 @@ import { mergedHistory } from "../lib/activity";
 import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
 import type { CardComment, HistoryEvent } from "../types";
-import { cleanKey, nextNumber, refOf } from "../lib/shortid";
+import { cleanKey, nextNumber, refOf, withKey } from "../lib/shortid";
 import { viewOf, type SavedView } from "../lib/views";
 import { SaveView } from "./SaveView";
 import { useDragSensors } from "../lib/dnd";
@@ -419,7 +419,8 @@ export function BoardView({
     const key = cleanKey(input);
     const ok = !!key && !otherKeys.some((k) => k.toUpperCase() === key);
     setKeyError(!ok);
-    if (ok && key !== board.key) actions.saveBoard({ ...board, key });
+    // The key it leaves stays its own, as a former key: old short ids still lead here (TOD-277).
+    if (ok && key !== board.key) actions.saveBoard(withKey(board, key));
   };
 
   // Opens the editor on a blank card in the first column; it is written on save.

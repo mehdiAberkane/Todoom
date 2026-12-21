@@ -7,7 +7,7 @@ import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
-import { archivedNumber, numbering, settledKeys } from "./lib/shortid";
+import { archivedNumber, numbering, reservedKeys, settledKeys } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
 import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
@@ -654,7 +654,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             actions={actions}
             unsavedIds={unsavedIds}
             index={cardIndex}
-            otherKeys={data.boards.filter((b) => b.id !== board.id && b.key).map((b) => b.key!)}
+            otherKeys={reservedKeys(data.boards, board.id)}
             onOpenElsewhere={openElsewhere}
             onOpenMetrics={() => openMetrics(board.id)}
             initialOpenCardId={linkedCard}

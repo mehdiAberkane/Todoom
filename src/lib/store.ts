@@ -14,7 +14,7 @@ import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard
 import { newClaim } from "./claim";
 import { boardSetup, DEFAULT_TEMPLATE, fromSetup, type BoardTemplate } from "./templates";
 import { duplicateOf, movedTo } from "./transfer";
-import { deriveKey, nextNumber } from "./shortid";
+import { deriveKey, nextNumber, reservedKeys } from "./shortid";
 import { SETTLE_MS } from "./settling";
 import { SETTINGS_PATH, WriteQueue, droppedWithMove, relocatePath, waits, type PendingOp, type WriteFailure } from "./writeQueue";
 import { oneAtATime } from "./oneAtATime";
@@ -777,8 +777,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       /** Back from the trash; with a new key if another board took its key meanwhile (TOD-274). */
       restoreBoard(board: Board, boards: Board[] = []) {
         const others = boards.filter((b) => b.id !== board.id);
-        const taken = !!board.key && others.some((b) => b.key?.toUpperCase() === board.key!.toUpperCase());
-        const key = taken ? deriveKey(board.name, others.map((b) => b.key).filter((k): k is string => !!k)) : board.key;
+        const taken = !!board.key && reservedKeys(others).includes(board.key.toUpperCase());
+        const key = taken ? deriveKey(board.name, reservedKeys(others)) : board.key;
         saveBoard({ ...board, key, archivedAt: null });
       },
 

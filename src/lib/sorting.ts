@@ -200,11 +200,12 @@ export function matchesDue(card: Pick<Card, "due">, filter: DueFilter, today = t
 }
 
 /** The filter bar's text: in the title or description, or the card's number (« 42 », « SOL-42 »). */
-export function matchesQuery(board: Pick<Board, "key">, card: Pick<Card, "number" | "title" | "description">, query: string): boolean {
+export function matchesQuery(board: Pick<Board, "key" | "formerKeys">, card: Pick<Card, "number" | "title" | "description">, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const ref = parseRef(q) ?? (/^\d+$/.test(q) ? { key: board.key ?? "", number: Number(q) } : null);
-  if (ref && card.number === ref.number && (!board.key || ref.key === board.key)) return true;
+  // Its former keys too (TOD-277): « AS-30 » still finds TS-30.
+  if (ref && card.number === ref.number && (!board.key || ref.key === board.key || !!board.formerKeys?.includes(ref.key))) return true;
   return card.title.toLowerCase().includes(q) || card.description.toLowerCase().includes(q);
 }
 

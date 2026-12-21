@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Card, LinkType } from "../types";
 import { blocksNoMore, isFinished, knownLinks, LINK_TYPES, type Located } from "../lib/links";
-import { refOf, refsIn } from "../lib/shortid";
+import { currentRef, refOf, refsIn } from "../lib/shortid";
 import { createsCycle, dependsOnIn } from "../lib/depGraph";
 import { t } from "../lib/i18n";
 
@@ -162,11 +162,15 @@ export function Mentions({
     const refs = refsIn(text);
     if (!refs.length) return [];
     const byRef = new Map<string, Located>();
+    const boards = new Map<string, Located["board"]>();
     for (const l of index.values()) {
       const ref = refOf(l.board, l.card);
       if (ref) byRef.set(ref, l);
+      boards.set(l.board.id, l.board);
     }
-    return refs.map((r) => byRef.get(r)).filter((l): l is Located => !!l && l.card.id !== selfId);
+    // A short id written with a board's former key leads to it as it is now (TOD-277).
+    const shown = refs.map((r) => byRef.get(currentRef([...boards.values()], r) ?? r)).filter((l): l is Located => !!l && l.card.id !== selfId);
+    return shown.filter((l, i) => shown.findIndex((o) => o.card.id === l.card.id) === i);
   }, [text, index, selfId]);
 
   if (!found.length) return null;

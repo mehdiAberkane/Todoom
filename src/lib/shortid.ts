@@ -36,7 +36,27 @@ export function deriveKey(name: string, taken: Iterable<string>): string {
   for (let i = 2; ; i++) if (!used.has(`${base}${i}`)) return `${base}${i}`;
 }
 
-type Keyed = Pick<Board, "id" | "name" | "key" | "createdAt" | "archivedAt">;
+type Keyed = Pick<Board, "id" | "name" | "key" | "createdAt" | "archivedAt"> & Pick<Partial<Board>, "formerKeys">;
+
+const formerOf = (b: Pick<Partial<Board>, "formerKeys">) => (Array.isArray(b.formerKeys) ? b.formerKeys.filter((k) => typeof k === "string").map((k) => k.toUpperCase()) : []);
+
+/**
+ * The keys no board but `except` may take (TOD-277): every board's key, and the keys
+ * boards had before, whose short ids still lead to them. Trash included.
+ */
+export function reservedKeys(boards: Pick<Partial<Board>, "id" | "key" | "formerKeys">[], except?: string): string[] {
+  return [...new Set(boards.filter((b) => b.id !== except).flatMap((b) => [...(b.key ? [b.key.toUpperCase()] : []), ...formerOf(b)]))];
+}
+
+/** The board with its key changed: the key it leaves becomes a former key, the one it takes back stops being one (TOD-277). */
+export function withKey<B extends Pick<Board, "key"> & Pick<Partial<Board>, "formerKeys">>(board: B, key: string): B {
+  const next = key.toUpperCase();
+  const old = board.key?.toUpperCase();
+  if (old === next) return board;
+  const former = [...formerOf(board), ...(old ? [old] : [])].filter((k, i, all) => k !== next && all.indexOf(k) === i);
+  const { formerKeys: _, ...rest } = board;
+  return { ...rest, key: next, ...(former.length ? { formerKeys: former } : {}) } as B;
+}
 
 /** Who keeps a key several boards carry: a board out of the trash first, then the oldest, then the smallest id. */
 const holderFirst = (a: Keyed, b: Keyed) =>
@@ -58,10 +78,20 @@ export function keyClashes(boards: Keyed[]): { key: string; boards: string[] }[]
     .map(([key, list]) => ({ key, boards: [...list].sort(holderFirst).map((b) => b.id) }));
 }
 
-/** The board a key (any case) leads to: the one keeping it when several carry it. */
+/** The board a key (any case) leads to: the one keeping it when several carry it, else the one that had it before (TOD-277). */
 export function keyHolder<B extends Keyed>(boards: B[], key: string): B | undefined {
   const wanted = key.toUpperCase();
-  return boards.filter((b) => b.key?.toUpperCase() === wanted).sort(holderFirst)[0];
+  return (
+    boards.filter((b) => b.key?.toUpperCase() === wanted).sort(holderFirst)[0] ??
+    boards.filter((b) => formerOf(b).includes(wanted)).sort(holderFirst)[0]
+  );
+}
+
+/** A short id as the board it leads to writes it now: « AS-30 » → « TS-30 » once AS became TS; null when it leads nowhere. */
+export function currentRef(boards: Keyed[], text: string): string | null {
+  const ref = parseRef(text);
+  const board = ref && keyHolder(boards, ref.key);
+  return board?.key ? `${board.key.toUpperCase()}-${ref!.number}` : null;
 }
 
 /**
@@ -71,7 +101,7 @@ export function keyHolder<B extends Keyed>(boards: B[], key: string): B | undefi
  */
 export function settledKeys(boards: Keyed[]): Map<string, string> {
   const losers = new Set(keyClashes(boards).flatMap((c) => c.boards.slice(1)));
-  const taken = new Set(boards.filter((b) => b.key && !losers.has(b.id)).map((b) => b.key!.toUpperCase()));
+  const taken = new Set([...boards.filter((b) => b.key && !losers.has(b.id)).map((b) => b.key!.toUpperCase()), ...boards.flatMap(formerOf)]);
   const keys = new Map<string, string>();
   for (const b of boards) {
     if (b.archivedAt || (b.key && !losers.has(b.id))) continue;

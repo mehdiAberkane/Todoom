@@ -18,3 +18,11 @@ describe("colors (TOD-93)", () => {
     }
   });
 });
+
+describe("a board's former keys (TOD-277)", () => {
+  it("is a list of keys, or nothing", () => {
+    const board = (formerKeys: unknown) => ({ id: "b", name: "B", columns: [], labels: [], formerKeys });
+    for (const ok of [undefined, [], ["AS", "TS2"]]) expect(boardProblem(board(ok))).toBeNull();
+    for (const bad of ["AS", [1], [null]]) expect(boardProblem(board(bad)), JSON.stringify(bad)).toEqual({ code: "bad_field", field: "formerKeys" });
+  });
+});

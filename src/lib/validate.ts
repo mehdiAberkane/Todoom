@@ -120,6 +120,7 @@ const CARD_LIMITS: Limit[] = [
 const BOARD: Check[] = [
   ["name", optional(isString)],
   ["key", optional(isString)],
+  ["formerKeys", optional(listOf(isString))],
   ["description", optional(isString)],
   ["branchFormat", optional(isString)],
   ["repo", optional(isString)],
@@ -149,6 +150,8 @@ const BOARD_LIMITS: Limit[] = [
   ["labels", LIMITS.columns, len],
   ["labels", LIMITS.name, longest("name")],
   ["key", LIMITS.name, len],
+  ["formerKeys", LIMITS.columns, len],
+  ["formerKeys", LIMITS.name, (v) => (Array.isArray(v) ? Math.max(0, ...v.map((x) => (typeof x === "string" ? x.length : 0))) : 0)],
   ["branchFormat", LIMITS.branch, len],
   ["repo", LIMITS.url, len],
   ["workingOn", LIMITS.name, len],
