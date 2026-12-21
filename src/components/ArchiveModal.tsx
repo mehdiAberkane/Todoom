@@ -56,7 +56,7 @@ export function ArchiveModal({ board, cards: live, onRestore, onDelete, loadCold
       </div>
 
       {cards.length > 5 && (
-        <input className="archive-search" placeholder={t("archive.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input aria-label={t("archive.search")} className="archive-search" placeholder={t("archive.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
       )}
 
       {coldError && <p className="error-box">{t("archive.readError", { error: coldError })}</p>}
