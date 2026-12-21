@@ -43,6 +43,7 @@ interface Props {
 export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate, dragged }: Props) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
+    attributes: { roleDescription: t("drag.role") },
   });
 
   // A finished column only grows: its first cards are drawn, the others on demand (TOD-250).
