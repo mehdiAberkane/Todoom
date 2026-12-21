@@ -378,6 +378,7 @@ export function cardOfReview(review: Review, cards: Card[]): Card | undefined {
 export type ReviewError =
   | { code: "missing" | "auth"; tool: "gh" | "glab" }
   | { code: "unapproved" | "refused"; host: string }
+  | { code: "unapprovedrepo" | "refusedrepo"; repo: string }
   | { code: "notfound" | "badrepo" | "desktop" }
   | { code: "failed"; message: string };
 
@@ -395,6 +396,7 @@ export function reviewError(raw: unknown): ReviewError {
   const detail = rest.join(":");
   if ((code === "missing" || code === "auth") && (detail === "gh" || detail === "glab")) return { code, tool: detail };
   if ((code === "unapproved" || code === "refused") && detail) return { code, host: detail };
+  if ((code === "unapprovedrepo" || code === "refusedrepo") && detail) return { code, repo: detail };
   if (code === "notfound" || code === "badrepo" || code === "desktop") return { code };
   return { code: "failed", message: code === "failed" ? detail : text };
 }

@@ -383,11 +383,49 @@ jobs:
           cp "$1" "$file"
           gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber
 
+  # What a first installation can be checked against (TOD-241): the update signature only
+  # protects updates. Takes the draft's files, writes their SHA256SUMS and signs a
+  # provenance for each: this repository, this workflow, this commit. No signing key here.
+  attest:
+    needs: [create-release, build, sbom, publish-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # read the draft, upload SHA256SUMS
+      id-token: write # sign the provenance
+      attestations: write # record it
+    steps:
+      - name: Download the draft's files and sum them
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          mkdir files && cd files
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' > ../assets
+          while read -r id name; do
+            # A run started again finds the sums of the first one; latest.json is the updater's.
+            case "$name" in SHA256SUMS | latest.json) continue ;; esac
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
+          done < ../assets
+          sha256sum -- * > ../SHA256SUMS
+          cat ../SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
+
+      - name: Attach the sums to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+
   # Publishes the draft once every job has put its part in it (TOD-238): the
-  # installers and their signatures, latest.json with every platform, both SBOMs.
+  # installers and their signatures, latest.json with every platform, both SBOMs, the sums.
   # Only gh and jq, and the token that writes releases.
   publish:
-    needs: [create-release, build, sbom, publish-image]
+    needs: [create-release, attest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -407,7 +445,7 @@ jobs:
                       "_amd64.AppImage" "_amd64.AppImage.sig" "_amd64.deb" "_sbom.cdx.json" "_docker_sbom.cdx.json"; do
             grep -qxF "Todoom_${version}${want}" <<< "$names" || missing="$missing Todoom_${version}${want}"
           done
-          grep -qxF latest.json <<< "$names" || missing="$missing latest.json"
+          for want in latest.json SHA256SUMS; do grep -qxF "$want" <<< "$names" || missing="$missing $want"; done
           [ -z "$missing" ] || { echo "::error::Fichiers absents du brouillon :$missing. Il reste en brouillon : relance les jobs en échec."; exit 1; }
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
           gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json

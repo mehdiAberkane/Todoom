@@ -1,3 +1,5 @@
+import { useMemo, useRef } from "react";
+import { getLang, t } from "./i18n";
 import {
   closestCorners,
   getFirstCollision,
@@ -6,8 +8,30 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
+  type Announcements,
   type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
+
+/** What dnd-kit tells a screen reader, in the interface's language, with names rather than internal ids (TOD-256). */
+export function dragAccessibility(name: (id: string) => string) {
+  const of = (x: { id: string | number }) => name(String(x.id));
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => t("drag.start", { item: of(active) }),
+    onDragOver: ({ active, over }) => (over && over.id !== active.id ? t("drag.over", { item: of(active), place: of(over) }) : t(over ? "drag.home" : "drag.nowhere", { item: of(active) })),
+    onDragEnd: ({ active, over }) => (over ? t("drag.end", { item: of(active), place: of(over) }) : t("drag.cancel", { item: of(active) })),
+    onDragCancel: ({ active }) => t("drag.cancel", { item: of(active) }),
+  };
+  return { screenReaderInstructions: { draggable: t("drag.instructions") }, announcements };
+}
+
+/** The same, kept from one render to the next: `name` is the latest one given. */
+export function useDragAccessibility(name: (id: string) => string) {
+  const latest = useRef(name);
+  latest.current = name;
+  const lang = getLang();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the texts follow the language
+  return useMemo(() => dragAccessibility((id) => latest.current(id)), [lang]);
+}
 
 /** The style moving what is dragged, or makes room for it: whole pixels, never scaled. */
 export const translate = (move: { x: number; y: number } | null) => (move ? `translate3d(${Math.round(move.x)}px, ${Math.round(move.y)}px, 0)` : undefined);

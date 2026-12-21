@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { Board, Card, CardComment } from "../types";
 import { searchCards } from "../lib/search";
 import { refOf } from "../lib/shortid";
@@ -36,6 +36,8 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
+  // The field keeps the focus: the list says which line the arrows are on (TOD-255).
+  const listId = useId();
 
   const items = useMemo<Command[]>(() => {
     const q = plain(query.trim());
@@ -63,8 +65,13 @@ export function CommandPalette({
 
   return (
     <Modal onClose={onClose} className="search-modal palette">
-      <input
+      <input aria-label={t("palette.placeholder")}
         className="search-input"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={items.length > 0}
+        aria-controls={listId}
+        aria-activedescendant={items[selected] ? `${listId}-${selected}` : undefined}
         autoFocus
         placeholder={t("palette.placeholder")}
         value={query}
@@ -83,10 +90,10 @@ export function CommandPalette({
           else if (e.key === "Enter") run(selected);
         }}
       />
-      <ul className="search-results">
+      <ul className="search-results" id={listId} role="listbox" aria-label={t("palette.results")}>
         {items.map((item, i) => (
-          <li key={item.id}>
-            <button className={`search-result ${i === selected ? "selected" : ""}`} onMouseEnter={() => setSelected(i)} onClick={() => run(i)}>
+          <li key={item.id} role="presentation">
+            <button id={`${listId}-${i}`} role="option" aria-selected={i === selected} tabIndex={-1} className={`search-result ${i === selected ? "selected" : ""}`} onMouseEnter={() => setSelected(i)} onClick={() => run(i)}>
               <span className="search-title">{item.label}</span>
               {item.hint && <span className="search-where muted">{item.hint}</span>}
             </button>

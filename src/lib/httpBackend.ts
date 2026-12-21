@@ -6,6 +6,7 @@ import type { Backend, Loaded, Restored } from "./backend";
 import type { InboxFile } from "./inbox";
 import type { SnapshotInfo } from "./snapshots";
 import type { FileEntry } from "../types";
+import { getLang, t } from "./i18n";
 
 /** An export saved by the browser's own download. */
 export async function downloadExport(fileName: string, content: string): Promise<boolean> {
@@ -39,8 +40,10 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
       headers: { "Content-Type": "application/json", "X-Todoom": deps.clientId },
       body: JSON.stringify(args),
     });
-    const answer = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
-    if (!res.ok || answer.error) throw new Error(answer.error ?? `Serveur Todoom : erreur ${res.status}`);
+    const answer = (await res.json().catch(() => ({}))) as { result?: T; error?: string; errorEn?: string };
+    // Refusals come in both languages (TOD-256): the interface's is shown.
+    const error = getLang() === "en" ? (answer.errorEn ?? answer.error) : answer.error;
+    if (!res.ok || error) throw new Error(error ?? t("error.server", { status: res.status }));
     return answer.result as T;
   }
 
@@ -87,10 +90,12 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     },
     forgeHosts: async () => ({}),
     setForgeHost: async () => {},
+    forgeRepos: async () => ({}),
+    setForgeRepos: async () => {},
     localSettings: () => call<string | null>("localSettings"),
     saveLocalSettings: (content) => call("saveLocalSettings", content),
     listSnapshots: () => call<SnapshotInfo[]>("listSnapshots"),
-    saveSnapshot: (name, content) => call("saveSnapshot", name, content),
+    takeSnapshot: (name) => call<boolean>("takeSnapshot", name),
     checkSnapshot: (name) => call("checkSnapshot", name),
     deleteSnapshot: (name) => call("deleteSnapshot", name),
     // An older server gives no skipped list.

@@ -19,3 +19,9 @@ export function sameRecord<T>(before: Record<string, T> | undefined, now: Record
   }
   return moved ? out : before!;
 }
+
+/** `before` when each field holds the very same value as in `now`, else `now`. */
+export function sameFields<T extends object>(before: T, now: T): T {
+  const [was, is] = [Object.entries(before), Object.entries(now)];
+  return was.length === is.length && is.every(([key, value]) => before[key as keyof T] === value) ? before : now;
+}

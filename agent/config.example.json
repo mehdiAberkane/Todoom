@@ -16,5 +16,6 @@
   "max_attempts": 3,
   "sandbox": [],
   "sandbox_stop": [],
-  "env_keep": []
+  "env_keep": [],
+  "claude_settings": ""
 }

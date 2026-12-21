@@ -50,7 +50,7 @@ export function CategoryPage(props: Props) {
   return (
     <div className="category-page">
       <header className="category-page-head">
-        <InlineEdit value={category.name} onSave={props.onRename} className="board-title" />
+        <InlineEdit value={category.name} onSave={props.onRename} className="board-title" label={t("ui.categoryName")} />
         <span className="board-stats">
           {tn("category.boards", mine.length)}
           {mine.length > 0 && ` · ${left ? tn("sidebar.workLeft", left) : t("category.allDone")}`}

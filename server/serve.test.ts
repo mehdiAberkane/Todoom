@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
 import { allowed, createLoader, readArchive, readConflicts, writeData } from "./files";
+import { setLang } from "../src/lib/i18n";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
 const temp = mkdtempSync(join(tmpdir(), "todoom-serve-"));
@@ -153,6 +154,17 @@ describe("todoom serve (TOD-144)", () => {
     expect(await b.listLocalTrash()).toEqual([]);
   });
 
+  it("says a refusal in the interface's language (TOD-256)", async () => {
+    const b = backendFor(port, "en");
+    setLang("en");
+    try {
+      await expect(b.remove("settings.json")).rejects.toThrow("Deletion refused: settings.json is neither a Todoom card nor a board.");
+      await expect(b.checkSnapshot("nope.json")).rejects.toThrow(/not found|Invalid/);
+    } finally {
+      setLang("fr");
+    }
+  });
+
   it("refuses paths that are not Todoom's, and never overwrites an unreadable file", async () => {
     const b = backendFor(port, "a");
     for (const path of ["../secret.json", "boards/../settings.json", "boards/b1/other.json", "C:/x.json", "boards\\b1\\board.json"]) {
@@ -198,8 +210,13 @@ describe("todoom serve (TOD-144)", () => {
     expect(await b.localSettings()).toBe('{"language":"en"}');
     await expect(b.saveLocalSettings("[1]")).rejects.toThrow(/objet/);
 
+    // A snapshot as another program left it on the disk.
+    const plant = (name: string, content: string) => {
+      mkdirSync(join(stateDir, "snapshots"), { recursive: true });
+      writeFileSync(join(stateDir, "snapshots", `${name}.json`), content);
+    };
     await b.write("boards/b3/board.json", '{"id":"b3","v":1}');
-    await b.saveSnapshot("2026-12-07", JSON.stringify({ files: { "boards/b3/board.json": '{"id":"b3","v":1}' } }));
+    plant("2026-12-07", JSON.stringify({ files: { "boards/b3/board.json": '{"id":"b3","v":1}' } }));
     expect((await b.listSnapshots()).map((s) => s.name)).toEqual(["2026-12-07"]);
     await b.write("boards/b3/board.json", '{"id":"b3","v":2}');
     await b.write("boards/b3/cards/new.json", "{}");
@@ -209,7 +226,7 @@ describe("todoom serve (TOD-144)", () => {
     // Cut short (a folder where a file goes), a restore removes nothing (TOD-150).
     await b.write("boards/b3/cards/new.json", "{}");
     mkdirSync(join(dataDir, "boards", "b3", "cards", "blocked.json"), { recursive: true });
-    await b.saveSnapshot("2026-12-06", JSON.stringify({ files: { "boards/b3/cards/blocked.json": "{}" } }));
+    plant("2026-12-06", JSON.stringify({ files: { "boards/b3/cards/blocked.json": "{}" } }));
     await expect(b.restoreSnapshot("2026-12-06")).rejects.toThrow();
     expect(existsSync(join(dataDir, "boards", "b3", "cards", "new.json"))).toBe(true);
     rmSync(join(dataDir, "boards", "b3", "cards"), { recursive: true });
@@ -225,18 +242,34 @@ describe("todoom serve (TOD-144)", () => {
     expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(false);
     await b.writeAttachment("boards/b3/attachments/c1/a1-photo.png", "eA==");
     expect(await b.hasAttachment("boards/b3/attachments/c1/a1-photo.png")).toBe(true);
-    await b.saveSnapshot("bad", JSON.stringify({ files: { "../out.json": "{}" } }));
+    plant("bad", JSON.stringify({ files: { "../out.json": "{}" } }));
     // A dry run says so without writing anything (TOD-259).
     await expect(b.checkSnapshot("bad")).rejects.toThrow(/sort du dossier/);
     expect(await b.checkSnapshot("2026-12-07")).toMatchObject({ files: 1, skipped: [] });
     await expect(b.restoreSnapshot("bad")).rejects.toThrow(/refusé/);
     await b.deleteSnapshot("bad");
     // A file with an unexpected name is left out and said, not a refusal (TOD-216).
-    await b.saveSnapshot("odd", JSON.stringify({ files: { "boards/b3/board.json": '{"v":2}', "boards/b3/board (1).json": "{}" } }));
+    plant("odd", JSON.stringify({ files: { "boards/b3/board.json": '{"v":2}', "boards/b3/board (1).json": "{}" } }));
     const odd = await b.restoreSnapshot("odd");
     expect(odd.skipped).toEqual(["boards/b3/board (1).json"]);
     expect(existsSync(join(dataDir, "boards", "b3", "board (1).json"))).toBe(false);
     await b.deleteSnapshot("odd");
+  });
+
+  it("takes a snapshot itself, the archive in it, and restores it (TOD-253)", async () => {
+    const b = backendFor(port, "a");
+    await b.write("boards/b9/board.json", '{"id":"b9","v":1}');
+    await b.write("boards/b9/archive/c1/card.json", '{"id":"c1"}');
+    expect(await b.takeSnapshot("2026-12-21")).toBe(true);
+    const made = JSON.parse(readFileSync(join(stateDir, "snapshots", "2026-12-21.json"), "utf8"));
+    expect(made).toMatchObject({ version: 1, host: "pc-web" });
+    expect(made.files["boards/b9/archive/c1/card.json"]).toBe('{"id":"c1"}');
+    await b.write("boards/b9/board.json", '{"id":"b9","v":2}');
+    await b.restoreSnapshot("2026-12-21");
+    expect(readFileSync(join(dataDir, "boards", "b9", "board.json"), "utf8")).toBe('{"id":"b9","v":1}');
+    await expect(b.takeSnapshot("../x")).rejects.toThrow(/invalide/);
+    await b.deleteSnapshot("2026-12-21");
+    rmSync(join(dataDir, "boards", "b9"), { recursive: true });
   });
 
   it("puts an archived card away and brings it back", async () => {

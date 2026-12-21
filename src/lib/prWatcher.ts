@@ -10,6 +10,7 @@ import { showInPopup } from "./popup";
 import { parseReviews, sameUrl, type Release, type Review } from "./reviews";
 import {
   allowed,
+  boardRepos,
   BACK_LOOK_AFTER_MS,
   freshOutcomes,
   nextLookDelay,
@@ -44,6 +45,17 @@ function writeSeen(seen: Record<string, Seen>) {
   }
 }
 
+/**
+ * The repositories this computer may read. Before TOD-244 none was asked: those already
+ * watched here then stay so, the others are asked in the panel or the settings.
+ */
+async function allowedRepos(seen: Record<string, Seen>): Promise<Record<string, boolean>> {
+  const choices = await backend.forgeRepos();
+  if (choices) return choices;
+  await backend.setForgeRepos(Object.keys(seen), true);
+  return (await backend.forgeRepos()) ?? {};
+}
+
 /** What the watch asks the main window to write (TOD-69). */
 export interface MergeHandlers {
   /** This computer's name, as in the claims of cards. */
@@ -63,7 +75,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
   // The open PR/MR and the release of each repository at the last look, by "forge:host/path", for « Mon travail ».
   const [openReviews, setOpenReviews] = useState<Record<string, Review[]>>({});
   const [releases, setReleases] = useState<Record<string, Release | null>>({});
-  const repoKeys = watchedRepos(boards)
+  const repoKeys = boardRepos(boards)
     .map((w) => w.key)
     .join(" ");
 
@@ -98,9 +110,10 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
         const events: NoticeEvent[] = [];
         const read: Record<string, Review[]> = {};
         const readReleases: Record<string, Release | null> = {};
-        // Hosts allowed on this computer, read at each look: an answer given in the panel counts at once.
-        const choices = await backend.forgeHosts().catch(() => ({}));
-        for (const w of watchedRepos(boards, choices)) {
+        // Hosts and repositories allowed on this computer, read at each look: an answer given in the panel counts at once.
+        const hosts = await backend.forgeHosts().catch(() => ({}));
+        const repos = await allowedRepos(seen).catch(() => ({}));
+        for (const w of watchedRepos(boards, hosts, repos)) {
           try {
             // One gh or glab launched per repository: the open ones, the recently merged ones and the release together.
             const sets = parseReviews(w.repo.forge, await backend.listReviews(w.repo.forge, w.repo.host, w.repo.path), Date.now(), w.repo.host);

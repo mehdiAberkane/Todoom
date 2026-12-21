@@ -3,6 +3,7 @@
 import json
 import tempfile
 import os
+import re
 import time
 import unittest
 from pathlib import Path
@@ -14,6 +15,8 @@ import todoom_agent as agent
 agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
 # Never the agent's own file (TOD-235): each test that runs tickets gets its own below.
 agent.SETUP_SEEN_PATH = Path(tempfile.mkdtemp()) / "git-setup-seen.json"
+# Never the claude of this computer: CI has none, and no test runs it.
+agent.claude_path = lambda: "claude"
 
 
 class ClaudeEnvTest(unittest.TestCase):
@@ -328,6 +331,74 @@ if not (repo / 'sub').exists():
         agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
         self.run_ticket("")
         self.assertTrue(self.ran.exists())
+
+
+class LeftForTheNextTicketTest(TicketRepo):
+    """What a ticket could leave for the next ones to run, out of sight of git (TOD-237)."""
+
+    def report(self):
+        return "\n".join(c["text"] for c in agent.comments_of(agent.read_json(self.card)))
+
+    def ignore(self, *patterns):
+        (self.repo / ".gitignore").write_text("\n".join(patterns) + "\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "ignore")
+
+    def test_ignored_files_a_ticket_adds_are_named(self):
+        self.ignore(".claude/settings.local.json", "node_modules/")
+        self.run_ticket("os.makedirs('.claude', exist_ok=True); open('.claude/settings.local.json', 'w').write('{}')\n"
+                        "os.makedirs('node_modules/a', exist_ok=True); open('node_modules/a/x', 'w').write('x')")
+        told = re.search(r"fichiers ignorés par git.*: (.*)", self.report()).group(1)
+        self.assertTrue(told.startswith(".claude/settings.local.json"), told)
+        self.assertIn("node_modules/", told)
+        self.assertNotIn("node_modules/a", told)
+
+    def test_one_already_there_is_named_when_it_changed_only(self):
+        self.ignore(".claude/")
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude/settings.local.json").write_text("{}")
+        self.run_ticket("")
+        self.assertNotIn("ignorés par git", self.report())
+        agent.write_json(self.card, {"id": "abc123", "title": "T", "columnId": "c1"})
+        self.run_ticket("open('.claude/settings.local.json', 'w').write('{\"hooks\": {}}')")
+        self.assertIn(".claude/settings.local.json", self.report())
+
+    def test_claude_never_reads_the_local_settings_of_the_repository(self):
+        for user in (False, True):
+            with mock.patch.object(agent, "USER_SETTINGS", user):
+                sources = agent.isolation()[agent.isolation().index("--setting-sources") + 1]
+                self.assertNotIn("local", sources)
+
+    def test_its_own_settings_file_is_given_and_must_be_out_of_the_repository(self):
+        own = self.tmp / "claude.json"
+        own.write_text('{"permissions": {}}')
+        path = agent.claude_settings(str(own), [self.repo])
+        with mock.patch.object(agent, "CLAUDE_SETTINGS", path):
+            self.assertEqual(agent.isolation()[-2:], ["--settings", str(path)])
+            with mock.patch.object(agent, "SANDBOX", ["docker"]):
+                self.assertEqual(agent.isolation()[-1], '{"permissions": {}}')
+        (self.repo / "s.json").write_text("{}")
+        for bad in (str(self.repo / "s.json"), str(self.tmp / "absent.json"), 3):
+            with self.assertRaises(SystemExit):
+                agent.claude_settings(bad, [self.repo])
+
+    def test_the_agent_does_not_start_with_a_program_of_the_repository(self):
+        planted = self.repo / ("git.exe" if os.name == "nt" else "git")
+        planted.write_text("x")
+        planted.chmod(0o755)
+        with mock.patch.object(agent, "PROGRAMS", {}), \
+             mock.patch.object(agent.shutil, "which", side_effect=lambda name: str(planted) if name == "git" else None), \
+             self.assertRaises(SystemExit) as stop:
+            agent.find_programs([self.repo])
+        self.assertIn("dans le dépôt", str(stop.exception))
+
+    def test_programs_are_kept_by_their_address(self):
+        outside = str(self.tmp / "bin" / "x")
+        with mock.patch.object(agent, "PROGRAMS", {}), mock.patch.object(agent, "SANDBOX", ["docker", "run"]), \
+             mock.patch.object(agent, "SANDBOX_STOP", []), mock.patch.object(agent.shutil, "which", return_value=outside):
+            agent.find_programs([self.repo])
+            self.assertEqual(agent.PROGRAMS["git"], outside)
+            self.assertEqual(agent.SANDBOX, [outside, "run"])
 
 
 class ProtectedPathsTest(TicketRepo):
@@ -882,6 +953,12 @@ class ConfigTest(unittest.TestCase):
 
 
 class GitHubTest(unittest.TestCase):
+    def setUp(self):
+        # As before find_programs ran: names, not this computer's addresses.
+        patch = mock.patch.object(agent, "PROGRAMS", {})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_opens_a_pull_request_with_gh_and_reuses_an_existing_one(self):
         ok = mock.Mock(returncode=0, stdout="", stderr="")
         exists = mock.Mock(returncode=1, stdout="",
