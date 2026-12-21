@@ -9,6 +9,7 @@ import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
+import { addManual, removeEntry, stopTimer, timerStarted } from "./timeTracking";
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
 import { newClaim } from "./claim";
@@ -397,6 +398,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const fromHere = lastSaved.current.get(id);
       return fromHere && fromHere.boardId === boardId && (!fromData || fromHere.updatedAt >= fromData.updatedAt) ? fromHere : fromData;
     };
+
+    /** The card as last saved here or read, else as given. */
+    const latestOf = (card: Card): Card => currentCard(card.id, card.boardId) ?? card;
 
     /** The attachments of deleted cards stay on disk while the deletion can be undone. */
     const forget = (group: UndoGroup) => {
@@ -947,6 +951,28 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
 
       releaseCard(card: Card) {
         saveCard({ ...card, claimedBy: null });
+      },
+
+      /** Starts this computer's timer on the card, and stops the one running on another card: one at a time (TOD-267). */
+      startTimer(card: Card) {
+        const all = Object.values(dataRef.current.cards).flat().map(latestOf);
+        timerStarted(all, latestOf(card), { host: hostRef.current }).forEach((c) => saveCard(c));
+      },
+
+      stopTimer(card: Card) {
+        const latest = latestOf(card);
+        [stopTimer(latest, { host: hostRef.current })].filter((c) => c !== latest).forEach((c) => saveCard(c));
+      },
+
+      /** Minutes worked written by hand; false when refused (not 1 to 1440). */
+      addTime(card: Card, minutes: number): boolean {
+        const added = [addManual(latestOf(card), { host: hostRef.current }, minutes)].filter((c): c is Card => !!c);
+        added.forEach((c) => saveCard(c));
+        return added.length > 0;
+      },
+
+      removeTime(card: Card, entryId: string) {
+        saveCard(removeEntry(latestOf(card), entryId));
       },
 
       unlinkCards(from: Card, to: Card | undefined, toId: string) {

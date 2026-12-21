@@ -1130,6 +1130,49 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     ({ card, other }) => run(() => store.unlink(card, other)),
   );
 
+  server.registerTool(
+    "track_time",
+    {
+      title: "Track time on a card",
+      description:
+        "Time really worked on a card (TOD-267), next to its estimate: start or stop your timer (one at a time: starting stops yours on any other card), add minutes by hand, or remove a stretch (its id from get_card's timeEntries). An agent's time is signed with its name, apart from the user's. get_card and list views give time: minutes, agentMinutes, running.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        action: z.enum(["start", "stop", "add", "remove"]),
+        minutes: z.number().int().min(1).max(1440).optional().describe("For add: minutes worked, ending now"),
+        entry: z.string().optional().describe("For remove: the id of the stretch"),
+      },
+      annotations: writes,
+    },
+    ({ card, action, minutes, entry }) =>
+      run(() => {
+        if (action === "add") {
+          if (minutes === undefined) throw new TodoomError("minutes est demandé pour add");
+          return store.addTime(card, minutes);
+        }
+        if (action === "remove") {
+          if (!entry) throw new TodoomError("entry est demandé pour remove");
+          return store.removeTime(card, entry);
+        }
+        return store.timer(card, action);
+      }),
+  );
+
+  server.registerTool(
+    "time_report",
+    {
+      title: "Time report",
+      description: "The time worked on cards from one day to another (YYYY-MM-DD, both included) as CSV, one line per stretch: date, board, card, title, labels, start, end, minutes, hours, who, kind (timer, by hand, agent). For a report or an invoice; the app's metrics page exports the same.",
+      inputSchema: {
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        boards: z.array(z.string()).max(100).optional().describe("Board names; every board if left out"),
+      },
+      annotations: readOnly,
+    },
+    ({ from, to, boards }) => run(() => ({ csv: store.timeReport(from, to, boards ?? []) })),
+  );
+
   const conversation = z
     .string()
     .optional()

@@ -1141,6 +1141,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .metrics-panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .metrics-panel.wide { grid-column: 1 / -1; }
 .metrics-panel h2 { margin: 0 0 10px; font-size: 14px; }
+.metrics-panel h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
 .metrics-panel .hint { margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -1488,3 +1489,16 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .held-toast {
   bottom: 76px;
 }
+
+/* Time worked on a card (TOD-267). */
+.card-time { margin-top: 12px; }
+.card-time-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.card-time-row input { width: 9em; }
+.time-running { color: var(--accent); font-weight: 600; }
+.badge.time-running::before { content: "● "; animation: time-pulse 1.6s ease-in-out infinite; }
+.badge.time-over { color: var(--danger-text); }
+.time-entries { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12px; max-height: 180px; overflow: auto; }
+.time-entries li { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center; padding: 2px 0; }
+@keyframes time-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .badge.time-running::before { animation: none; } }
+.time-gaps { list-style: none; padding: 0; margin: 4px 0 10px; display: grid; gap: 4px; }

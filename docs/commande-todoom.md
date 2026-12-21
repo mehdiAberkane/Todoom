@@ -100,6 +100,8 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom link-many <fichier.json \| ->` | jusqu'à 50 liens (objets `card`, `type`, `other`), tout ou rien, cycles compris |
 | `todoom link <carte> <type> <autre carte>` | lie deux cartes, même sur deux tableaux, et écrit le lien sur les deux. Types : `depends-on`, `blocks`, `duplicate-of`, `duplicated-by`, `relates-to`. Refusé s'il ferait s'attendre deux cartes l'une l'autre (cycle de dépendances) |
 | `todoom unlink <carte> <autre carte>` | retire le lien des deux cartes |
+| `todoom time <carte> start\|stop\|add <minutes>\|remove <id>` | temps passé sur une carte, à côté de l'estimation : chrono (un seul à la fois par écrivain : en lancer un arrête celui d'une autre carte), minutes à la main (1 à 1440), ou une période retirée (`timeEntries` de `show`). Le temps d'un agent est signé de `TODOOM_AGENT`, à part de celui de l'utilisateur |
+| `todoom time-report <du> <au> [<tableau>]…` | le temps passé de la période (AAAA-MM-JJ, bornes comprises) en CSV, une ligne par période : pour un compte rendu ou une facture |
 | `todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]` | prend le ticket (« Pris par » : ce PC, l'agent, la conversation), en le déplaçant au passage ; refusé s'il est pris par quelqu'un d'autre |
 | `todoom release <carte> [--force]` | libère le ticket ; seul celui qui l'a pris peut le libérer, sauf `--force` |
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c "$(todoom branch TOD-51 --save)"` |

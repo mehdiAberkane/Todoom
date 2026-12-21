@@ -9,6 +9,8 @@ import { openExternal } from "../lib/open";
 import { claimLabel } from "../lib/claim";
 import { knownLinks } from "../lib/links";
 import { formatDateTime } from "../lib/utils";
+import { formatSpent, hoursOf, isRunning, spentMs } from "../lib/timeTracking";
+import { useMinuteTick } from "./CardTime";
 
 /** The class and style giving a card its color band (see cardColor), if it has one. */
 export function colorOf(color: string | null | undefined): { className: string; style: React.CSSProperties } {
@@ -71,7 +73,7 @@ export const CardBody = memo(function CardBody({
         {cardRef && <span className="card-ref">{cardRef}</span>}
         {card.title}
       </div>
-      {(card.due || total > 0 || card.description || links > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat || card.estimate || card.remindAt) && (
+      {(card.due || total > 0 || card.description || links > 0 || commentCount > 0 || card.branch || card.mergeRequest || card.claimedBy || attachmentCount > 0 || card.repeat || card.estimate || card.time?.length || card.remindAt) && (
         <div className="card-badges">
           {blockers.length > 0 && (
             <span className="badge badge-blocked" title={t("card.blockedTitle", { titles: blockers.join(", ") })}>
@@ -83,7 +85,9 @@ export const CardBody = memo(function CardBody({
               {due === "overdue" ? "🔥" : "📅"} {formatDue(card.due)}
             </span>
           )}
-          {card.estimate ? (
+          {card.time?.length ? (
+            <TimeBadge card={card} />
+          ) : card.estimate ? (
             <span className="badge" title={t("field.estimate")}>
               ⏱ {t("card.estimate", { n: card.estimate.toLocaleString(locale()) })}
             </span>
@@ -238,3 +242,19 @@ export const CardTile = memo(function CardTile({
     </article>
   );
 });
+
+/** Time spent on a card, next to its estimate (TOD-267); it moves while a timer runs, and turns red past the estimate. */
+function TimeBadge({ card }: { card: Card }) {
+  const running = isRunning(card);
+  const now = useMinuteTick(running);
+  const spent = spentMs(card, now);
+  const estimate = card.estimate ? card.estimate.toLocaleString(locale()) : null;
+  const over = !!card.estimate && hoursOf(spent) > card.estimate;
+  const title = [estimate ? t("time.badgeEstimate", { spent: formatSpent(spent), estimate }) : t("time.badge", { spent: formatSpent(spent) }), running ? t("time.badgeRunning") : ""].filter(Boolean).join(" · ");
+  return (
+    <span className={`badge badge-time ${running ? "time-running" : ""} ${over ? "time-over" : ""}`} title={title}>
+      ⏱ {formatSpent(spent)}
+      {estimate && ` / ${t("card.estimate", { n: estimate })}`}
+    </span>
+  );
+}

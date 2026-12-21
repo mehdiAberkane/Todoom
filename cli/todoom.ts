@@ -144,6 +144,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom link <carte> <type> <autre carte>    type : depends-on, blocks, duplicate-of,
                                               duplicated-by, relates-to (écrit sur les deux cartes)
   todoom unlink <carte> <autre carte>
+  todoom time <carte> start|stop|add <minutes>|remove <id>
+                                              temps passé : chrono (un seul à la fois ; celui d'un agent
+                                              est signé de TODOOM_AGENT, à part), minutes à la main
+  todoom time-report <du> <au> [<tableau>]... le temps passé de la période (AAAA-MM-JJ, inclus) en CSV,
+                                              sur ces tableaux ou tous
   todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]
                                               prendre le ticket (refusé s'il est pris par un autre)
   todoom release <carte> [--force]            le libérer
@@ -751,6 +756,22 @@ export async function main(argv: string[]): Promise<number> {
     case "link":
       need(3, "link <carte> <type> <autre carte>");
       out(store().link(rest[0], rest[1], rest[2]));
+      return 0;
+
+    case "time": {
+      const usage = "time <carte> start|stop|add <minutes>|remove <id>";
+      need(2, usage);
+      const [cardName, action, value] = rest;
+      if (action === "start" || action === "stop") out(store().timer(cardName, action));
+      else if (action === "add" && value) out(store().addTime(cardName, Number(value)));
+      else if (action === "remove" && value) out(store().removeTime(cardName, value));
+      else throw new TodoomError(`Usage : todoom ${usage}`);
+      return 0;
+    }
+
+    case "time-report":
+      need(2, "time-report <du> <au> [<tableau>]...");
+      process.stdout.write(store().timeReport(rest[0], rest[1], rest.slice(2)));
       return 0;
 
     case "unlink":
