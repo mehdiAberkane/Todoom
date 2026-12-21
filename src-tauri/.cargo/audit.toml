@@ -1,0 +1,13 @@
+# Read by `cargo audit`, run by the CI with --deny warnings (TOD-213): an advisory that is
+# not listed here fails it, a crate no longer maintained or a yanked version included.
+# Each exception says why it is there, and when it goes.
+[advisories]
+ignore = [
+  # zbus_names 4, zvariant 5 and zvariant_derive 5 are no longer maintained (no vulnerability
+  # known). They come with zbus 5, which Tauri's plugins (opener, single-instance, notification)
+  # use on Linux only: neither the Windows nor the Mac build compiles them. To remove once these
+  # plugins use zbus 6 (cargo tree --target all -i zbus@5.19.0 then finds nothing).
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
+]
