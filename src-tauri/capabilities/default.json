@@ -45,6 +45,7 @@
     "allow-list-snapshots",
     "allow-save-snapshot",
     "allow-delete-snapshot",
+    "allow-check-snapshot",
     "allow-restore-snapshot",
     "allow-save-export",
     "allow-list-reading",

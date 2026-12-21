@@ -248,6 +248,7 @@ pub fn run() {
             list_snapshots,
             save_snapshot,
             delete_snapshot,
+            check_snapshot,
             restore_snapshot,
             save_export,
             list_reading,

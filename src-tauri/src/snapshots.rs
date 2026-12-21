@@ -130,12 +130,11 @@ pub(crate) struct Restored {
     skipped: Vec<String>,
 }
 
-/// Puts the data files back as in the snapshot: each one written (even over a
-/// file that became unreadable), then the data files made since removed (TOD-150). Only
-/// paths the UI may write are touched; the presence files are left alone. A file of the
-/// snapshot with another name (a Drive copy « board (1).json ») is left out and said,
-/// not a reason to refuse the whole snapshot (TOD-216).
-pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Restored, String> {
+/// The files of a snapshot a restore would write, and those left out, everything checked
+/// first: a path out of the folder or a damaged file refuses the whole snapshot. Nothing is
+/// written, so this alone is the dry run made after each snapshot (TOD-259).
+#[allow(clippy::type_complexity)]
+fn checked(snapshot: &SnapshotFile) -> Result<(Vec<(&String, &String)>, Vec<String>), String> {
     let restorable = |rel: &str| allowed(rel, Access::Write) && !rel.starts_with(".presence/");
     let stays_inside = |rel: &str| {
         rel.split('/')
@@ -167,6 +166,16 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
             )
         })?;
     }
+    Ok((files, skipped))
+}
+
+/// Puts the data files back as in the snapshot: each one written (even over a
+/// file that became unreadable), then the data files made since removed (TOD-150). Only
+/// paths the UI may write are touched; the presence files are left alone. A file of the
+/// snapshot with another name (a Drive copy « board (1).json ») is left out and said,
+/// not a reason to refuse the whole snapshot (TOD-216).
+pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Restored, String> {
+    let (files, skipped) = checked(snapshot)?;
     // Written first, removed after: cut short, a restore leaves what was there.
     for (rel, content) in &files {
         let target = resolve(root, rel)?;
@@ -193,6 +202,43 @@ pub(crate) fn restore_into(root: &Path, snapshot: &SnapshotFile) -> Result<Resto
         removed,
         skipped,
     })
+}
+
+/// What a dry run of a restore found: when the snapshot was made, how many files it
+/// would write, those it leaves out.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SnapshotCheck {
+    created_at: Option<String>,
+    files: usize,
+    skipped: Vec<String>,
+}
+
+/// Reads and checks a snapshot as a restore does, nothing written; the reason when it
+/// would be refused (TOD-259).
+pub(crate) fn check_file(path: &Path) -> Result<SnapshotCheck, String> {
+    check_snapshot_size(fs::metadata(path).map_err(|e| e.to_string())?.len())?;
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let snapshot: SnapshotFile = serde_json::from_str(&raw).map_err(|e| {
+        tr(
+            format!("Instantané abîmé : {e}"),
+            format!("Damaged snapshot: {e}"),
+        )
+    })?;
+    let (files, skipped) = checked(&snapshot)?;
+    let created_at = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| Some(v.get("createdAt")?.as_str()?.to_string()));
+    Ok(SnapshotCheck {
+        created_at,
+        files: files.len(),
+        skipped,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn check_snapshot(app: AppHandle, name: String) -> Result<SnapshotCheck, String> {
+    blocking(app, move |app| check_file(&snapshot_path(app, &name)?)).await
 }
 
 #[tauri::command]
@@ -230,6 +276,30 @@ mod tests {
         assert!(check_snapshot_size(MAX_SNAPSHOT_BYTES).is_ok());
         let err = check_snapshot_size(MAX_SNAPSHOT_BYTES + 1).unwrap_err();
         assert!(err.contains("201") && err.contains("200"), "{err}");
+    }
+
+    #[test]
+    fn a_dry_run_says_what_a_restore_would_do_or_why_it_would_refuse() {
+        let dir = std::env::temp_dir().join(format!("todoom-dry-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.json");
+        fs::write(
+            &path,
+            r#"{"createdAt":"2026-12-21T10:00:00.000Z","files":{"boards/b1/board.json":"{}","boards/b1/board (1).json":"{}"}}"#,
+        )
+        .unwrap();
+        let ok = check_file(&path).unwrap();
+        assert_eq!(ok.created_at.as_deref(), Some("2026-12-21T10:00:00.000Z"));
+        assert_eq!((ok.files, ok.skipped.len()), (1, 1));
+        fs::write(&path, r#"{"files":{"boards/b1/board.json":"{"}}"#).unwrap();
+        assert!(check_file(&path).is_err());
+        fs::write(&path, r#"{"files":{"../x.json":"{}"}}"#).unwrap();
+        assert!(check_file(&path).is_err());
+        fs::write(&path, "{").unwrap();
+        assert!(check_file(&path).is_err());
+        assert!(check_file(&dir.join("none.json")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

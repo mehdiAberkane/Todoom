@@ -19,6 +19,9 @@ import { LIMITS } from "../lib/validate";
 import { backend } from "../lib/backend";
 import type { PreparedImport } from "../lib/importBoard";
 import type { SavedView } from "../lib/views";
+import { backupAlert, type SnapshotHealth } from "../lib/snapshots";
+import { backupText } from "../lib/backupText";
+import { formatDateTime } from "../lib/utils";
 
 
 interface Props {
@@ -82,7 +85,8 @@ interface Props {
   others: Presence[];
   issues: FileIssue[];
   /** Why the day's snapshot couldn't be made (TOD-220); null when it was. */
-  snapshotError: string | null;
+  /** The state of this computer's backups (TOD-259), null until it is known. */
+  backups: SnapshotHealth | null;
   version: string | null;
   update: UpdateState;
   onInstallUpdate: () => void;
@@ -281,9 +285,9 @@ export function Sidebar(props: Props) {
         {props.missedUpdate && props.update.kind !== "installing" && <MissedUpdate version={props.missedUpdate} onForget={props.onForgetMissedUpdate} />}
         <UpdateBanner state={props.update} onInstall={props.onInstallUpdate} />
         <FileIssues issues={props.issues} dataDir={dataDir} />
-        {props.snapshotError && (
-          <button className="issues-btn" onClick={props.onOpenSettings} title={t("snapshots.failedTitle", { error: props.snapshotError })}>
-            {t("snapshots.failedBadge")}
+        {props.backups && backupAlert(props.backups) && (
+          <button className="issues-btn" onClick={props.onOpenSettings} title={backupText(props.backups)}>
+            {props.backups.problem ? t("backups.failedBadge") : t("backups.staleBadge")}
           </button>
         )}
         {others.length > 0 && (
@@ -303,6 +307,11 @@ export function Sidebar(props: Props) {
             <span className="dot" /> {error ? t("status.readError") : t(`status.${status}`)}
             {error && <p className="sync-why">{error}</p>}
           </div>
+        )}
+        {props.backups?.last && (
+          <button className="data-dir" onClick={props.onOpenSettings} title={backupText(props.backups)}>
+            💾 <span>{t("backups.last", { date: formatDateTime(props.backups.last.at) })}</span>
+          </button>
         )}
         <button className="data-dir" onClick={onSettings} title={t(backend.kind === "http" ? "settings.dataDirServed" : "sidebar.changeDataDir")}>
           📁 <span>{dataDir}</span>
