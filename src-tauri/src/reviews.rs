@@ -99,6 +99,45 @@ pub(crate) fn forge_host_allowed(
     }
 }
 
+/// A repository's name in this computer's answers: "forge:host/path", in lower case, as
+/// repoKey in reviews.ts. None when it isn't a plain one.
+pub(crate) fn repo_key(forge: &str, host: &str, path: &str) -> Option<String> {
+    (is_forge_host(host) && is_forge_path(forge, path))
+        .then(|| format!("{forge}:{host}/{path}").to_ascii_lowercase())
+}
+
+/// May this repository be read? A board names it, in a file others may write, and gh or
+/// glab reads it with the user's own account: only once allowed on this computer (TOD-244).
+pub(crate) fn repo_allowed(
+    forge: &str,
+    host: &str,
+    path: &str,
+    choices: &HashMap<String, bool>,
+) -> Result<(), String> {
+    let key = repo_key(forge, host, path).ok_or("badrepo")?;
+    let shown = &key[forge.len() + 1..];
+    match choices.get(&key) {
+        Some(true) => Ok(()),
+        Some(false) => Err(format!("refusedrepo:{shown}")),
+        None => Err(format!("unapprovedrepo:{shown}")),
+    }
+}
+
+/// Everything asked before gh or glab is launched: the command for a plain repository,
+/// on a host and for a repository allowed here.
+pub(crate) fn review_command(
+    forge: &str,
+    host: &str,
+    path: &str,
+    cfg: &Config,
+) -> Result<(&'static str, Vec<String>), String> {
+    let command = review_args(forge, host, path).ok_or("badrepo")?;
+    forge_host_allowed(forge, host, &cfg.forge_hosts)?;
+    let none = HashMap::new();
+    repo_allowed(forge, host, path, cfg.forge_repos.as_ref().unwrap_or(&none))?;
+    Ok(command)
+}
+
 /// Token variables a tool would attach to a request whatever the host: removed from
 /// its environment unless the host is the tool's own default, so an allowed GitLab
 /// instance only ever gets the token glab keeps for that very host.
@@ -324,16 +363,8 @@ pub(crate) async fn list_reviews(
     path: String,
 ) -> Result<String, String> {
     blocking(app, move |app| {
-        let (tool, args) =
-            review_args(&forge, &host, &path).ok_or_else(|| "badrepo".to_string())?;
-        let choices = app
-            .state::<AppState>()
-            .config
-            .lock()
-            .unwrap()
-            .forge_hosts
-            .clone();
-        forge_host_allowed(&forge, &host, &choices)?;
+        let cfg = app.state::<AppState>().config.lock().unwrap().clone();
+        let (tool, args) = review_command(&forge, &host, &path, &cfg)?;
         run_review_tool(tool, &host, &args)
     })
     .await
@@ -360,6 +391,38 @@ pub(crate) async fn set_forge_host(
         let state = app.state::<AppState>();
         let mut cfg = state.config.lock().unwrap();
         cfg.forge_hosts.insert(host, allowed);
+        save_config(app, &cfg)
+    })
+    .await
+}
+
+/// The repositories allowed (true) or refused (false) on this computer; null: never asked yet.
+#[tauri::command]
+pub(crate) fn forge_repos(state: State<AppState>) -> Option<HashMap<String, bool>> {
+    state.config.lock().unwrap().forge_repos.clone()
+}
+
+/// The user's answer for some repositories, kept in this computer's settings (not in Drive).
+#[tauri::command]
+pub(crate) async fn set_forge_repos(
+    app: AppHandle,
+    repos: Vec<String>,
+    allowed: bool,
+) -> Result<(), String> {
+    blocking(app, move |app| {
+        let state = app.state::<AppState>();
+        let mut cfg = state.config.lock().unwrap();
+        let answers = cfg.forge_repos.get_or_insert_with(HashMap::new);
+        for repo in &repos {
+            let key = repo
+                .split_once(':')
+                .and_then(|(forge, rest)| {
+                    let (host, path) = rest.split_once('/')?;
+                    repo_key(forge, host, path)
+                })
+                .ok_or("badrepo")?;
+            answers.insert(key, allowed);
+        }
         save_config(app, &cfg)
     })
     .await
@@ -414,6 +477,35 @@ mod tests {
                 "{forge} {host} {path}"
             );
         }
+    }
+
+    #[test]
+    fn a_repository_never_allowed_here_launches_nothing() {
+        let mut cfg = Config::default();
+        for (forge, host) in [("github", "github.com"), ("gitlab", "gitlab.com")] {
+            assert_eq!(
+                review_command(forge, host, "Some/Repo", &cfg).unwrap_err(),
+                format!("unapprovedrepo:{host}/some/repo")
+            );
+        }
+        cfg.forge_repos = Some(HashMap::from([
+            ("github:github.com/some/repo".into(), true),
+            ("gitlab:gitlab.com/some/repo".into(), false),
+        ]));
+        assert_eq!(
+            review_command("github", "github.com", "Some/Repo", &cfg).map(|c| c.0),
+            Ok("gh")
+        );
+        assert_eq!(
+            review_command("gitlab", "gitlab.com", "some/repo", &cfg).unwrap_err(),
+            "refusedrepo:gitlab.com/some/repo"
+        );
+        // An allowed repository doesn't allow its host.
+        cfg.forge_repos = Some(HashMap::from([("gitlab:evil.test/g/p".into(), true)]));
+        assert_eq!(
+            review_command("gitlab", "evil.test", "g/p", &cfg).unwrap_err(),
+            "unapproved:evil.test"
+        );
     }
 
     #[test]

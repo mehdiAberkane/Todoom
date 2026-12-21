@@ -1,0 +1,38 @@
+import { useCallback, useEffect, useState } from "react";
+import type { Board } from "../types";
+import { backend } from "../lib/backend";
+import { t } from "../lib/i18n";
+import { boardRepos, MAX_WATCHED } from "../lib/reviewWatch";
+
+/**
+ * The repositories the boards name, and whether this computer reads their PR/MR
+ * (TOD-244): with the user's own account, so each one is asked once. All at once here.
+ */
+export function RepoAccess({ boards }: { boards: Board[] }) {
+  const [choices, setChoices] = useState<Record<string, boolean> | null>(null);
+  const read = useCallback(() => {
+    backend.forgeRepos().then((c) => setChoices(c ?? {}), () => {});
+  }, []);
+  useEffect(read, [read]);
+  const repos = boardRepos(boards);
+  if (!choices || !repos.length) return null;
+  const answer = (keys: string[], allowed: boolean) => backend.setForgeRepos(keys, allowed).then(read, read);
+  const waiting = repos.filter((r) => !(r.key in choices)).map((r) => r.key);
+  return (
+    <div className="repo-access">
+      <h4 className="reviews-sub">{t("reviews.repo.list")}</h4>
+      <p className="hint">{t("reviews.repo.why", { max: MAX_WATCHED })}</p>
+      {waiting.length > 0 && (
+        <button className="btn-ghost small" onClick={() => answer(waiting, true)}>
+          {t("reviews.repo.allowAll", { n: waiting.length })}
+        </button>
+      )}
+      {repos.map((r) => (
+        <label key={r.key} className="settings-check">
+          <input type="checkbox" checked={choices[r.key] === true} onChange={(e) => answer([r.key], e.target.checked)} />
+          {r.repo.host}/{r.repo.path} {!(r.key in choices) && <span className="muted">· {t("reviews.repo.waiting")}</span>}
+        </label>
+      ))}
+    </div>
+  );
+}
