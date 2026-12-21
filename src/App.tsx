@@ -54,7 +54,7 @@ import { MyWork, myWork, myWorkColumns } from "./components/MyWork";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { CommandPalette, ShortcutsHelp, type Command } from "./components/CommandPalette";
 import { JournalWindow } from "./components/JournalWindow";
-import { journalSeenAt, unseen } from "./lib/conflictJournal";
+import { clearJournal, journalSeenAt, takeBack, unseen } from "./lib/conflictJournal";
 import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
 
@@ -119,7 +119,7 @@ export default function App() {
 }
 
 function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, loadStats } = useTodoom(backend, notifyChanges);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, setConflictJournal, loadStats } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -744,8 +744,13 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
           journal={conflictJournal}
           boards={data.boards}
           cards={data.cards}
-          onTakeBack={actions.takeBack}
-          onClear={actions.clearJournal}
+          onTakeBack={(boardId, cardId, field) => {
+            // The value set aside, put back on the card as it is now (TOD-268).
+            const back = takeBack(data.cards[boardId]?.find((c) => c.id === cardId), field);
+            if (back) actions.saveCard(back);
+            return !!back;
+          }}
+          onClear={() => setConflictJournal(clearJournal())}
           onOpenCard={(boardId, cardId) => (setShowJournal(false), openElsewhere(boardId, cardId))}
           onClose={() => (setShowJournal(false), setJournalSeen(journalSeenAt()))}
         />

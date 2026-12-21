@@ -18,6 +18,7 @@ import { byOrder, orderColumn } from "../../src/lib/sorting";
 import { periodRange, PERIODS, type Period } from "../../src/lib/activityFeed";
 import { isAsleep, type Repeat } from "../../src/lib/recurring";
 import { toISODate, validDue } from "../../src/lib/utils";
+import { byAgent, isRunning, spentMs } from "../../src/lib/timeTracking";
 import { acquireLock, type LockOptions } from "../lock";
 import { LocalTrash } from "../localTrash";
 
@@ -332,6 +333,8 @@ export interface CardView {
   repeat: Repeat["every"] | null;
   /** The next card of a routine waits off the board (not listed) until this day. */
   wakeOn?: string;
+  /** Time worked (TOD-267): minutes in all, those of agents, and whether a timer runs. */
+  time?: { minutes: number; agentMinutes: number; running: boolean };
   order: number;
   archived: boolean;
   archivedAt: string | null;
@@ -717,6 +720,10 @@ export abstract class FolderStore {
       due: card.due,
       ...(card.start ? { start: card.start } : {}),
       ...(card.estimate ? { estimate: card.estimate } : {}),
+      // Time worked (TOD-267): minutes in all, those of agents, and whether a timer runs.
+      ...(card.time?.length
+        ? { time: { minutes: Math.round(spentMs(card) / 60_000), agentMinutes: Math.round(spentMs(card, Date.now(), byAgent) / 60_000), running: isRunning(card) } }
+        : {}),
       ...(card.remindAt ? { remindAt: card.remindAt } : {}),
       checklist: card.checklist,
       links: card.links,

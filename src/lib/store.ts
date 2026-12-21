@@ -9,7 +9,8 @@ import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
-import { addToJournal, afterUndo, clearJournal, decidedEntry, loadJournal, takeBack, type JournalEntry, type JournalField } from "./conflictJournal";
+import { loadJournal, recordDecided, undoneIn, type JournalEntry } from "./conflictJournal";
+import { addManual, removeEntry, stopTimer, timerStarted } from "./timeTracking";
 import { recordSize, statsOf, type LoadStats } from "./loadStats";
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
@@ -226,7 +227,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     },
     refused: (reason) => setRefused({ reason }),
     reload: () => void reloadRef.current(),
-    decided: (path, name, fields, ours, theirs) => setJournal((j) => addToJournal(j, decidedEntry(path, name, fields, ours, theirs))),
+    decided: (path, name, fields, ours, theirs) => setJournal(recordDecided(path, name, fields, ours, theirs)),
   });
   const writes = queueRef.current;
   writes.backend = backend;
@@ -411,6 +412,9 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const fromHere = lastSaved.current.get(id);
       return fromHere && fromHere.boardId === boardId && (!fromData || fromHere.updatedAt >= fromData.updatedAt) ? fromHere : fromData;
     };
+
+    /** The card as last saved here or read, else as given. */
+    const latestOf = (card: Card): Card => currentCard(card.id, card.boardId) ?? card;
 
     /** The attachments of deleted cards stay on disk while the deletion can be undone. */
     const forget = (group: UndoGroup) => {
@@ -716,7 +720,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const group = journal.current.pop();
         if (!group) return null;
         const { written, stale } = revert(group);
-        setJournal((j) => afterUndo(j, group, stale));
+        setJournal(undoneIn(group, stale));
         if (written.entries.length) redoable.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group, stale };
@@ -730,7 +734,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const undone = redoable.current.pop();
         if (!undone) return null;
         const { written, stale } = revert(undone);
-        setJournal((j) => afterUndo(j, undone, stale));
+        setJournal(undoneIn(undone, stale));
         if (written.entries.length) journal.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group: written.entries.length ? written : undone, stale };
@@ -741,17 +745,6 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
        * while settings.json is left out (⚠) or not yet downloaded: the app shows the defaults
        * then, and writing them would wipe the categories, templates… of every computer.
        */
-      /** Puts back a value the journal set aside on a card (TOD-268); false when the card or the field can't take it. */
-      takeBack(boardId: string, cardId: string, field: JournalField): boolean {
-        const back = [takeBack(currentCard(cardId, boardId), field)].filter((c): c is Card => !!c);
-        back.forEach((c) => saveCard(c));
-        return back.length > 0;
-      },
-
-      clearJournal() {
-        setJournal(clearJournal());
-      },
-
       saveSettings(settings: AppSettings): boolean {
         if (!settingsWritable(dataRef.current.issues, pendingRef.current)) {
           setRefused({ reason: { code: "settings_unread" } });
@@ -976,6 +969,28 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         saveCard({ ...card, claimedBy: null });
       },
 
+      /** Starts this computer's timer on the card, and stops the one running on another card: one at a time (TOD-267). */
+      startTimer(card: Card) {
+        const all = Object.values(dataRef.current.cards).flat().map(latestOf);
+        timerStarted(all, latestOf(card), { host: hostRef.current }).forEach((c) => saveCard(c));
+      },
+
+      stopTimer(card: Card) {
+        const latest = latestOf(card);
+        [stopTimer(latest, { host: hostRef.current })].filter((c) => c !== latest).forEach((c) => saveCard(c));
+      },
+
+      /** Minutes worked written by hand; false when refused (not 1 to 1440). */
+      addTime(card: Card, minutes: number): boolean {
+        const added = [addManual(latestOf(card), { host: hostRef.current }, minutes)].filter((c): c is Card => !!c);
+        added.forEach((c) => saveCard(c));
+        return added.length > 0;
+      },
+
+      removeTime(card: Card, entryId: string) {
+        saveCard(removeEntry(latestOf(card), entryId));
+      },
+
       unlinkCards(from: Card, to: Card | undefined, toId: string) {
         saveCard(withoutLink(from, toId));
         if (to && to.links.some((l) => l.cardId === from.id)) saveCard(withoutLink(to, from.id));
@@ -1051,7 +1066,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal, loadStats };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal, setConflictJournal: setJournal, loadStats };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

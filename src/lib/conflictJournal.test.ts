@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../types";
-import { addToJournal, afterUndo, cardCopies, cardOfPath, clearJournal, decidedEntry, loadJournal, MAX_JOURNAL, takeBack, unseen, type JournalEntry } from "./conflictJournal";
+import { addToJournal, afterUndo, cardCopies, cardOfPath, clearJournal, decidedEntry, loadJournal, MAX_JOURNAL, recordDecided, takeBack, undoneIn, unseen, type JournalEntry } from "./conflictJournal";
 import { mergeFile, writeOver } from "./writeOver";
 import type { UndoGroup } from "./undo";
 
@@ -77,5 +77,11 @@ describe("the conflict journal (TOD-268)", () => {
     const copies = cardCopies(files, (b, c) => (b === "b1" && c === "c1" ? now : undefined));
     expect(copies).toHaveLength(1);
     expect(copies[0]).toMatchObject({ cardId: "c1", title: "Carte", fields: [{ field: "title", mine: "Carte", other: "Version Drive" }] });
+  });
+
+  it("gives the store its updates as functions of the journal", () => {
+    const decided = recordDecided("boards/b/cards/c.json", "TOD-1", ["title"], { title: "a" }, { title: "b" })([]);
+    expect(decided).toHaveLength(1);
+    expect(undoneIn({ label: "x", entries: [] } as unknown as UndoGroup, 0)(decided)).toEqual(afterUndo(decided, { label: "x", entries: [] } as unknown as UndoGroup, 0));
   });
 });

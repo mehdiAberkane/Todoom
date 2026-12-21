@@ -69,6 +69,7 @@ describe("schemas follow the code (TOD-94)", () => {
       start: "2026-11-30",
       estimate: 2,
       remindAt: "2026-12-01T09:00",
+      time: [{ id: "t1", start: "2026-12-01T09:00:00.000Z", end: "2026-12-01T10:00:00.000Z", by: { host: "PC", agent: "Claude" }, manual: true }],
       checklist: [{ id: "i1", text: "x", done: false, cardId: "c2" }],
       links: [{ type: "dependsOn", cardId: "c2" }],
       branch: "feat/x",

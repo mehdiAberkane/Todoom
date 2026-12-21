@@ -168,3 +168,16 @@ export function cardCopies(files: FileEntry[], cardOf: (boardId: string, cardId:
 /** Entries and copies come after the journal was last opened: the counter in the sidebar. */
 export const unseen = (journal: JournalEntry[], copies: Pick<CardCopy, "at">[], seenAt: string) =>
   journal.filter((e) => e.at > seenAt).length + copies.filter((c) => c.at > seenAt).length;
+
+/** The journal with a write decided over another one (TOD-268), as a state update. */
+export const recordDecided =
+  (...args: Parameters<typeof decidedEntry>) =>
+  (journal: JournalEntry[]): JournalEntry[] =>
+    addToJournal(journal, decidedEntry(...args));
+
+/** The journal after an undo or a redo, as a state update. */
+export const undoneIn =
+  (...args: Parameters<typeof afterUndo> extends [JournalEntry[], ...infer R] ? R : never) =>
+  (journal: JournalEntry[]): JournalEntry[] =>
+    afterUndo(journal, ...args);
+
