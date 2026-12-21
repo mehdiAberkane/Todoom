@@ -290,8 +290,13 @@ jobs:
   # The Docker image (TOD-146): built, started with the repository's compose files on
   # a test folder, then asked for its health, its password and a write. Nothing is
   # published here.
+  # On x86-64 and on arm64 (TOD-263), each on its own runner: the image is published for both.
   docker:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

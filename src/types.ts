@@ -299,6 +299,8 @@ export interface FileEntry {
 export interface Presence {
   host: string;
   at: string;
+  /** The app's version (TOD-263), for the todoom command of that computer. */
+  version?: string;
 }
 
 /** A load of the data folder: the files read, and those not available yet (Google Drive still downloading them). */

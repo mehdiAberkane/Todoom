@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { identity, Store } from "./store";
+import { VERSION } from "./version";
 
 process.env.TODOOM_LOCK_DIR = mkdtempSync(join(tmpdir(), "todoom-locks-"));
 const at = "2026-01-01T00:00:00.000Z";
@@ -21,6 +22,15 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("todoom doctor (TOD-162)", () => {
+  it("says when this computer's app is newer than the command (TOD-263)", () => {
+    expect(store.appAhead("0.34.0")).toBeNull();
+    mkdirSync(join(dir, ".presence"));
+    writeFileSync(join(dir, ".presence", `${hostname().replace(/[^\w-]/g, "_")}.json`), JSON.stringify({ host: hostname(), at, version: "999.0.0" }));
+    expect(store.appAhead("0.34.0")).toBe("999.0.0");
+    expect(store.appAhead("999.0.0")).toBeNull();
+    expect(store.checkFolder().command).toEqual({ version: VERSION, outdated: true, app: "999.0.0" });
+  });
+
   it("reports without changing, then merges copies and removes old temporaries after a snapshot", () => {
     const made = store.create("Todoom", "Une");
     const copy = { ...store.card(made.id).card, title: "Plus récente", updatedAt: new Date(Date.now() + 60_000).toISOString() };

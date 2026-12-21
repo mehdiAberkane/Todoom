@@ -16,6 +16,7 @@ import { abandonedLock } from "../lock";
 import { TrashError } from "../localTrash";
 import { TRASH_KEEP_DAYS, trashExpiry } from "../../src/lib/localTrash";
 import { formatBytes, mostDone, SIZE_BOUND, statsOf } from "../../src/lib/loadStats";
+import { VERSION } from "../version";
 import { CardView, TodoomError, checked, dataFiles, mkdirUnder, normalize, refuseLinks, shown, writeAtomic } from "./base";
 import { SettingsStore } from "./settings";
 
@@ -65,7 +66,10 @@ export abstract class BackupStore extends SettingsStore {
       boards: stats.boards.slice(0, 10).map((b) => ({ board: b.id ? names.board(b.id) : "", files: b.files, bytes: b.bytes })),
       mostDone: mostDone(data.boards, data.cards).map((d) => ({ board: d.board.name, done: d.done })),
     };
-    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth(), load };
+    // The command against this computer's app (TOD-263).
+    const app = this.appAhead(VERSION);
+    const command = { version: VERSION, ...(app ? { outdated: true, app } : {}) };
+    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth(), load, command };
   }
 
   protected examine() {

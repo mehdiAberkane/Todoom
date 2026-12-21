@@ -146,7 +146,7 @@ l'explorateur » et le panneau PR/MR (pas de `gh` ni de `glab`). Les exports se 
 ## Todoom dans Docker
 
 La même chose dans un conteneur, sans rien installer ni construire : chaque version publie son
-image sur `ghcr.io/mehdiaberkane/todoom` (pour processeurs x86-64), avec sa provenance signée et
+image sur `ghcr.io/mehdiaberkane/todoom` (pour processeurs x86-64 et arm64 : Raspberry Pi, NAS, Mac Apple Silicon), avec sa provenance signée et
 son SBOM joint à la release. Prends [compose.yaml](compose.yaml) (ou le dépôt) et crée un fichier
 `.env` à côté (il est ignoré par git) :
 

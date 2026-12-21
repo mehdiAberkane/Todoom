@@ -19,6 +19,21 @@ L'application ouverte voit les changements d'elle-même, en quelques secondes.
 
 ## Installer
 
+Sans le dépôt (Node 22 ou plus) : chaque release joint `todoom.mjs`, un seul fichier sans
+dépendance, avec son attestation de provenance (TOD-263). Le télécharger depuis
+https://github.com/mehdiAberkane/Todoom/releases/latest/download/todoom.mjs, le ranger où l'on veut
+(par exemple `C:\Outils\todoom.mjs`), puis vérifier qu'il a été construit par la release de ce dépôt :
+
+```
+gh attestation verify todoom.mjs --repo mehdiAberkane/Todoom
+```
+
+On le lance avec `node C:\Outils\todoom.mjs …`, et le serveur MCP avec
+`claude mcp add --scope user todoom -- node C:\Outils\todoom.mjs mcp`. Pour le mettre à jour,
+télécharger le nouveau fichier à la même place. Quand l'application de l'ordinateur est plus récente
+que la commande, la commande l'écrit sur sa sortie d'erreur, `todoom doctor` et `check_folder` le
+disent (`command.outdated`), et le serveur MCP le signale à l'agent.
+
 Depuis le dépôt (Node 22 ou plus) :
 
 ```

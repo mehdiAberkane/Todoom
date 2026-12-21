@@ -1,5 +1,5 @@
 // The settings, shared and of this computer, with what settings.json holds for every board: card templates and categories.
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Board, AppSettings, BoardCategory, CustomTemplate } from "../../src/types";
 import { MAX_DATA_FILE_BYTES, settingsProblem } from "../../src/lib/validate";
@@ -17,7 +17,7 @@ import { setLang, t } from "../../src/lib/i18n";
 import { toISODate } from "../../src/lib/utils";
 import { approvalFingerprint, approvalState, approve, parseApprovals, revoke, type Approvals } from "../../src/lib/agentApproval";
 import { refOf } from "../../src/lib/shortid";
-import { FolderStore, TodoomError, byName, readJson, refusal, writeAtomic } from "./base";
+import { FolderStore, TodoomError, byName, readBounded, readJson, refusal, writeAtomic } from "./base";
 
 /** A shared setting the command may change (TOD-100): its key in settings.json (« a.b » inside an object). */
 interface SettingDef {
@@ -191,7 +191,7 @@ export abstract class SettingsStore extends FolderStore {
   protected readApprovals(): Approvals {
     try {
       // Too big to be ours: nothing approved, and it is never written over (writeFileSync refuses past 5 MB below).
-      return parseApprovals(statSync(this.approvalsPath).size <= MAX_DATA_FILE_BYTES ? readFileSync(this.approvalsPath, "utf8") : null);
+      return parseApprovals(readBounded(this.approvalsPath, MAX_DATA_FILE_BYTES));
     } catch {
       return parseApprovals(null);
     }
@@ -199,8 +199,9 @@ export abstract class SettingsStore extends FolderStore {
 
   private approvalsReadable() {
     try {
-      if (statSync(this.approvalsPath).size > MAX_DATA_FILE_BYTES) return false;
-      const raw: unknown = JSON.parse(readFileSync(this.approvalsPath, "utf8"));
+      const text = readBounded(this.approvalsPath, MAX_DATA_FILE_BYTES);
+      if (text === null) return false;
+      const raw: unknown = JSON.parse(text);
       return typeof raw === "object" && raw !== null && !Array.isArray(raw);
     } catch {
       return false;
