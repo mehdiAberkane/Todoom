@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "save_local_settings",
     "update_note",
     "save_update_note",
+    "restart_app",
     "read_archive",
     "read_conflicts",
     "archive_card_files",

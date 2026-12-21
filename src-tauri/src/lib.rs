@@ -164,6 +164,12 @@ fn hostname() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
 }
 
+/// Starts Todoom again: macOS needs it once an update is installed (TOD-210).
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.request_restart()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -192,7 +198,6 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(window_state_plugin())
@@ -269,6 +274,7 @@ pub fn run() {
             save_local_settings,
             update_note,
             save_update_note,
+            restart_app,
             read_archive,
             read_conflicts,
             archive_card_files,

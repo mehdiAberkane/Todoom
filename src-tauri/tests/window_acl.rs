@@ -16,6 +16,10 @@ fn set_data_dir() -> &'static str {
     "ran"
 }
 #[tauri::command]
+fn restart_app() -> &'static str {
+    "ran"
+}
+#[tauri::command]
 fn pr_popup_layout() -> &'static str {
     "ran"
 }
@@ -25,6 +29,7 @@ fn call(window: &str, cmd: &str) -> Result<String, String> {
         .invoke_handler(tauri::generate_handler![
             write_file,
             set_data_dir,
+            restart_app,
             pr_popup_layout
         ])
         .build(tauri::generate_context!(test = true))
@@ -60,12 +65,18 @@ fn call(window: &str, cmd: &str) -> Result<String, String> {
 fn the_main_window_may_call_the_app_commands() {
     assert_eq!(call("main", "write_file"), Ok("ran".into()));
     assert_eq!(call("main", "set_data_dir"), Ok("ran".into()));
+    assert_eq!(call("main", "restart_app"), Ok("ran".into()));
 }
 
 #[test]
 fn the_capture_window_may_call_none() {
     // It only sends the idea to the main window, by an event.
-    for cmd in ["write_file", "set_data_dir", "pr_popup_layout"] {
+    for cmd in [
+        "write_file",
+        "set_data_dir",
+        "restart_app",
+        "pr_popup_layout",
+    ] {
         assert!(call("capture", cmd).is_err(), "{cmd}");
     }
 }
@@ -73,7 +84,7 @@ fn the_capture_window_may_call_none() {
 #[test]
 fn the_pr_popup_may_only_size_itself() {
     assert_eq!(call("prpopup", "pr_popup_layout"), Ok("ran".into()));
-    for cmd in ["write_file", "set_data_dir"] {
+    for cmd in ["write_file", "set_data_dir", "restart_app"] {
         assert!(call("prpopup", cmd).is_err(), "{cmd}");
     }
 }
