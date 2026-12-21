@@ -3,11 +3,10 @@
 // can happen soon, every 10 otherwise, and at once on coming back to Todoom
 // (nextLookDelay). One gh or glab launch per repository and per look.
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { emitTo, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import type { AppSettings, Board, Card } from "../types";
 import { backend, isTauri } from "./backend";
-import { openExternal } from "./open";
+import { showInPopup } from "./popup";
 import { parseReviews, sameUrl, type Release, type Review } from "./reviews";
 import {
   allowed,
@@ -20,20 +19,13 @@ import {
   watchedRepos,
   type MergeOutcome,
   type NoticeEvent,
-  type PrNotice,
   settle,
   type Seen,
 } from "./reviewWatch";
 import type { Settling } from "./settling";
 
-/** Main → popup: notices to show. Popup → main: ready, received (ids), open (address). */
-export const PR_NOTICES = "todoom://pr-notices";
-export const PR_READY = "todoom://pr-ready";
-export const PR_ACK = "todoom://pr-ack";
-export const PR_OPEN = "todoom://pr-open";
 /** Popup → main: move a merged one's card, as offered (TOD-69). */
 export const PR_MOVE = "todoom://pr-move";
-const POPUP = "prpopup";
 
 // What was last seen of each repository, on this computer only (not in Drive).
 const SEEN_KEY = "todoom-pr-seen";
@@ -52,11 +44,6 @@ function writeSeen(seen: Record<string, Seen>) {
   }
 }
 
-/** Sent again until the popup acknowledges them: it may still be loading. */
-function sendPending(notices: PrNotice[]) {
-  if (notices.length) emitTo(POPUP, PR_NOTICES, notices).catch(() => {});
-}
-
 /** What the watch asks the main window to write (TOD-69). */
 export interface MergeHandlers {
   /** This computer's name, as in the claims of cards. */
@@ -73,8 +60,6 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
   // Read at each look, so the 2 minute rhythm isn't restarted by every edit.
   const latest = useRef({ boards, cards, settings, merge });
   latest.current = { boards, cards, settings, merge };
-  // Sent to the popup until it says it received them (it may still be loading).
-  const pending = useRef<PrNotice[]>([]);
   // The open PR/MR and the release of each repository at the last look, by "forge:host/path", for « Mon travail ».
   const [openReviews, setOpenReviews] = useState<Record<string, Review[]>>({});
   const [releases, setReleases] = useState<Record<string, Release | null>>({});
@@ -84,15 +69,10 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
 
   useEffect(() => {
     if (!isTauri) return;
-    const offs = [
-      listen(PR_READY, () => sendPending(pending.current)),
-      listen<string[]>(PR_ACK, (e) => {
-        pending.current = pending.current.filter((n) => !e.payload.includes(n.id));
-      }),
-      listen<string>(PR_OPEN, (e) => openExternal(e.payload)),
-      listen<{ boardId: string; cardId: string; columnId: string }>(PR_MOVE, (e) => latest.current.merge?.move(e.payload.boardId, e.payload.cardId, e.payload.columnId)),
-    ];
-    return () => offs.forEach((off) => off.then((f) => f()));
+    const off = listen<{ boardId: string; cardId: string; columnId: string }>(PR_MOVE, (e) => latest.current.merge?.move(e.payload.boardId, e.payload.cardId, e.payload.columnId));
+    return () => {
+      off.then((f) => f());
+    };
   }, []);
 
   useEffect(() => {
@@ -156,9 +136,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
           setReleases((current) => ({ ...current, ...readReleases }));
         }
         if (!events.length) return;
-        pending.current = [...pending.current, ...noticesOf(events, Date.now().toString(36))];
-        await invoke("open_pr_popup").catch(() => {});
-        sendPending(pending.current);
+        await showInPopup(noticesOf(events, Date.now().toString(36)));
       } finally {
         busy = false;
       }

@@ -31,7 +31,6 @@ tauri-plugin-log = "2"
 log = "0.4"
 tauri-plugin-opener = "2"
 base64 = "0.23"
-tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 # The main window comes back where it was closed (size, place, screen, maximized),
 # kept in this computer's app config folder, never in the Drive folder.

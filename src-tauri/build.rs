@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "archive_card_files",
     "move_card_to_board",
     "open_pr_popup",
+    "show_main_window",
     "pr_popup_layout",
 ];
 
