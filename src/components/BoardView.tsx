@@ -791,6 +791,7 @@ export function BoardView({
                 colorFor={(card) => cardColor(board, card)}
                 total={cards.filter((c) => c.columnId === col.id).length}
                 onUpdate={(patch) => updateColumn(col.id, patch)}
+                dragged={activeCard?.id}
               />
             ))}
           </SortableContext>
