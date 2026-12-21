@@ -179,8 +179,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               le tableau en rapport, comme l'export de l'app :
                                               Markdown (--details : descriptions et checklists)
                                               ou CSV ; texte sur la sortie standard
-  todoom import <fichier> [--name <nom>]      nouveau tableau depuis un export Trello (JSON) ou
-                                              GitLab (CSV ou JSON), comme « Importer » de l'app
+  todoom import <fichier> [--name <nom>]      nouveau tableau depuis un export Trello (JSON), GitLab
+                                              (CSV ou JSON) ou des issues GitHub (JSON de l'API ou de
+                                              gh issue list --json), comme « Importer » de l'app
   todoom snapshots                            instantanés gardés par l'app sur cet ordinateur
   todoom snapshot                             en fait un maintenant (« à la main »)
   todoom snapshot restore <nom>               remet tout le dossier comme dans cet instantané,

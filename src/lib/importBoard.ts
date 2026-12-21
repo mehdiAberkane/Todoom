@@ -29,6 +29,8 @@ function dateOr(date: string, at: string): string {
   return Number.isNaN(time) ? at : new Date(time).toISOString();
 }
 
+const SOURCES = { trello: "Trello", gitlab: "GitLab", github: "GitHub" } as const;
+
 /** `existing`: the boards already there, the new one goes after them. `more`: fields of the board the import doesn't give. */
 export function prepareImport(imported: ImportedBoard, existing: Board[], author: Author, at: string, more: Partial<Board> = {}): PreparedImport {
   const orders = existing.map((b) => b.order).filter((o): o is number => o !== undefined);
@@ -40,6 +42,8 @@ export function prepareImport(imported: ImportedBoard, existing: Board[], author
     columns,
     labels,
     ...(orders.length ? { order: Math.max(...orders) + 1 } : {}),
+    // The repository of GitHub issues (TOD-265): its pull requests show on the board.
+    ...(imported.repo ? { repo: imported.repo } : {}),
     createdAt: at,
     updatedAt: at,
     ...more,
@@ -84,7 +88,7 @@ export function prepareImport(imported: ImportedBoard, existing: Board[], author
         cardId: card.id,
         createdAt: dateOr(m.date, at),
         author,
-        text: t("import.commentBy", { author: m.author, source: imported.source === "trello" ? "Trello" : "GitLab", text: m.text }),
+        text: t("import.commentBy", { author: m.author, source: SOURCES[imported.source], text: m.text }),
       };
       if (commentProblem(comment)) result.skipped.comments++;
       else result.comments.push(comment);

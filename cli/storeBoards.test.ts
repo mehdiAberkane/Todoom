@@ -612,6 +612,26 @@ describe("import (TOD-109)", () => {
     expect(column("Fermé")).toBe("Terminé");
   });
 
+  it("makes a board from GitHub issues (gh issue list --json), with labels, comments, the issue links and the repository (TOD-265)", () => {
+    const issues = [
+      { number: 7, title: "Plantage au démarrage", body: "Ça plante.", state: "OPEN", stateReason: "", url: "https://github.com/o/app/issues/7", labels: [{ name: "bug", color: "d73a4a" }, { name: "in progress", color: "000000" }], comments: [{ author: { login: "alice" }, body: "Je regarde", createdAt: "2026-12-01T10:00:00Z" }] },
+      { number: 8, title: "Idée", body: "", state: "CLOSED", stateReason: "NOT_PLANNED", url: "https://github.com/o/app/issues/8", labels: [], comments: [] },
+      { number: 9, title: "Fait", body: "", state: "CLOSED", stateReason: "COMPLETED", url: "https://github.com/o/app/issues/9", labels: [{ name: "bug", color: "d73a4a" }], comments: [] },
+    ];
+    const result = store.importBoard(file("app.json", JSON.stringify(issues)));
+    expect(result.imported).toEqual({ source: "github", cards: 3, comments: 1 });
+    const board = store.board("app");
+    expect(board.repo).toBe("https://github.com/o/app");
+    expect(board.labels.map((l) => [l.name, l.color])).toEqual([["bug", "#d73a4a"]]);
+    const cards = store.cards(board);
+    const one = cards.find((c) => c.title === "Plantage au démarrage")!;
+    const column = (title: string) => board.columns.find((c) => c.id === cards.find((x) => x.title === title)!.columnId)!.name;
+    expect([column("Plantage au démarrage"), column("Idée"), column("Fait")]).toEqual(["En cours", "Abandonné", "Terminé"]);
+    expect(one.description).toBe("Ça plante.\n\n—\n#7 : https://github.com/o/app/issues/7");
+    expect(store.comments(board, one.id)[0]).toMatchObject({ createdAt: "2026-12-01T10:00:00.000Z", text: "**alice** (GitHub) :\n\nJe regarde" });
+    for (const c of cards) expect(cardProblem(onDiskIn(board.id, c.id))).toBeNull();
+  });
+
   it("refuses a file it can't read, an empty one, a name taken, and writes nothing then", () => {
     const before = boardCount();
     expect(() => store.importBoard(file("bad.json", "{ pas du json"))).toThrow(/pas du JSON lisible/);

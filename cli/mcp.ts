@@ -1344,7 +1344,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     {
       title: "Import a board",
       description:
-        "Makes a new board from a file of this computer, as the app's « Importer »: a Trello board exported as JSON, or GitLab issues (the CSV of « Export as CSV », or the JSON of the issues API). Columns, labels, cards, checklists and comments are brought over; nothing is written if a card is refused. Only when the user asks for it. Refused if a board of that name exists: give another name.",
+        "Makes a new board from a file of this computer, as the app's « Importer »: a Trello board exported as JSON, GitLab issues (the CSV of « Export as CSV », or the JSON of the issues API), or GitHub issues (the JSON of the issues API, or of `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments`: the repository becomes the board's, each card keeps its issue's address). Columns, labels, cards, checklists and comments are brought over; nothing is written if a card is refused. Only when the user asks for it. Refused if a board of that name exists: give another name.",
       inputSchema: {
         path: z.string().describe("Absolute path of the file on this computer (20 MB at most)"),
         name: z.string().optional().describe("Name of the new board; the one in the file if left out"),
