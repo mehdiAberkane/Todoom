@@ -4,6 +4,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import "./src/lib/allTexts";
 
 process.env.TODOOM_TRASH_DIR = mkdtempSync(join(tmpdir(), "todoom-trash-"));
 process.env.TODOOM_SNAPSHOT_DIR = join(process.env.TODOOM_TRASH_DIR, "..", `${basename(process.env.TODOOM_TRASH_DIR)}-snapshots`);

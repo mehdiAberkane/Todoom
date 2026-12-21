@@ -219,7 +219,7 @@ Todoom/
 | `src-tauri/capabilities/` | Ce que chaque fenêtre a le droit de faire (`default` : principale, `capture`, `prpopup`). CSP dans `tauri.conf.json`. |
 | `src/lib/` | La logique, testée (`*.test.ts` à côté) : `store.ts` (chargement, écriture, file d'attente), `validate.ts` (format des fichiers), `backend.ts` (Tauri ou navigateur), `reviews.ts`, `reviewWatch.ts`, `myWorkView.ts`, `inbox.ts`, `reading.ts`… |
 | `src/components/` | L'interface React 19. `main.tsx` choisit la fenêtre (principale, capture, popup PR) selon son nom. |
-| `src/lib/i18n.ts` | Tous les textes, en français puis en anglais : chaque clé ajoutée l'est dans les deux. |
+| `src/lib/texts.fr.ts`, `src/lib/texts.en.ts` | Tous les textes de l’interface : chaque clé ajoutée l’est dans les deux. L’interface ne charge que sa langue (`i18n.ts`) ; la commande, le serveur et les tests ont les deux (`allTexts.ts`). |
 | `src/App.css`, `src/themes.css` | Le style. Toute couleur, police ou ombre passe par une variable du haut d'`App.css` : un thème (`themes.css`) n'est qu'un bloc de ces variables, déclaré aussi dans `PALETTES` (`src/lib/appearance.ts`). |
 | `cli/` | La commande `todoom` et le serveur MCP (`store.ts`, `mcp.ts`, `todoom.ts`). |
 | `server/` | `todoom serve` : l'interface dans un navigateur (`serve.ts`) et les règles de fichiers de `data.rs` en Node (`files.ts`). Une règle changée d'un côté l'est de l'autre. |

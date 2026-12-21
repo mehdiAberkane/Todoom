@@ -45,6 +45,7 @@ import { archiveDir, isCold } from "../src/lib/coldStorage";
 import { emptyInfo, INFO_SECTIONS, infoPath, isInfoSection, writeSection, type BoardInfo } from "../src/lib/boardInfo";
 import { boardInfoProblem } from "../src/lib/validate";
 import { applyTemplate, boardSetup, CARD_TEMPLATES, checkTemplates, defaultTemplate, fromSetup, MAX_TEMPLATES, putTemplate, sameName, templateOf, type CardTemplate } from "../src/lib/templates";
+import "../src/lib/allTexts";
 import { setLang, t } from "../src/lib/i18n";
 import { parseRepo } from "../src/lib/reviews";
 import { byOrder, COLUMN_SORTS, columnSort, dropPlan, orderColumn, type ColumnSort } from "../src/lib/sorting";

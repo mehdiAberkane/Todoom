@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { Card, Column, Label, Priority } from "../types";
 import { CardTile } from "./CardTile";
@@ -10,6 +10,14 @@ import { COLUMN_SORTS, columnSort, type ColumnSort } from "../lib/sorting";
 import { CLOSED_PAGE, shownCards } from "../lib/shownCards";
 import { COLUMN_ROLES, columnRole, roleOfName } from "../lib/links";
 import { locale, t, tn } from "../lib/i18n";
+
+/** What a column can be asked, the same object for all of them and at every render. */
+export interface ColumnActions {
+  add: (columnId: string, title: string) => void;
+  update: (columnId: string, patch: Partial<Column>) => void;
+  sort: (column: Column, sort: ColumnSort) => void;
+  remove: (columnId: string) => void;
+}
 
 interface Props {
   column: Column;
@@ -26,21 +34,38 @@ interface Props {
   onOpen: (id: string) => void;
   selectedIds: ReadonlySet<string>;
   onSelect: (id: string, range: boolean) => void;
-  onAdd: (title: string) => void;
-  onRename: (name: string) => void;
-  onDelete: () => void;
+  actions: ColumnActions;
   /** The color of a card's band: its own, else its priority's. */
   colorFor: (card: Card) => string | null;
-  /** Changes how the column orders its cards. */
-  onSort: (sort: ColumnSort) => void;
   /** Cards in the column, filters aside: what the limit counts. */
   total: number;
-  onUpdate: (patch: Partial<Column>) => void;
   /** The card being dragged, if any: always drawn. */
   dragged?: string;
 }
 
-export function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, onAdd, onRename, onDelete, onSort, colorFor, total, onUpdate, dragged }: Props) {
+/**
+ * Is there nothing new to draw? The maps are those of the whole board, made anew at each
+ * card saved: only what they say of this column's cards counts (TOD-252).
+ */
+export function sameColumn(a: Props, b: Props): boolean {
+  const { blockers, checklistDone, comments, attachments, unsavedIds, selectedIds } = a;
+  const byCard: string[] = ["blockers", "checklistDone", "comments", "attachments", "unsavedIds", "selectedIds"] satisfies (keyof Props)[];
+  // Both sides' keys: `dragged` is only there while a card is dragged.
+  if (Object.keys({ ...a, ...b }).some((k) => !byCard.includes(k) && a[k as keyof Props] !== b[k as keyof Props])) return false;
+  return b.cards.every(
+    ({ id }) =>
+      blockers.get(id)?.join("\n") === b.blockers.get(id)?.join("\n") &&
+      checklistDone.get(id) === b.checklistDone.get(id) &&
+      (comments[id]?.length ?? 0) === (b.comments[id]?.length ?? 0) &&
+      (attachments[id]?.length ?? 0) === (b.attachments[id]?.length ?? 0) &&
+      unsavedIds.has(id) === b.unsavedIds.has(id) &&
+      selectedIds.has(id) === b.selectedIds.has(id),
+  );
+}
+
+export const ColumnView = memo(function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, actions, colorFor, total, dragged }: Props) {
+  const onUpdate = (patch: Partial<Column>) => actions.update(column.id, patch);
+  const onSort = (sort: ColumnSort) => actions.sort(column, sort);
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
     attributes: { roleDescription: t("drag.role") },
@@ -89,7 +114,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
       className={`column ${isDragging ? "ghost" : ""} ${over ? "over-limit" : ""}`}
     >
       <header className="column-head" {...attributes} {...listeners}>
-        <InlineEdit value={column.name} onSave={onRename} className="column-title" label={t("ui.columnName")} />
+        <InlineEdit value={column.name} onSave={(name) => onUpdate({ name })} className="column-title" label={t("ui.columnName")} />
         <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
           {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
         </span>
@@ -107,7 +132,7 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
         <ColumnMenu column={column} onSort={onSort} onUpdate={onUpdate} />
         <DangerButton
           className="icon-btn"
-          onConfirm={onDelete}
+          onConfirm={() => actions.remove(column.id)}
           confirmLabel={t("column.deleteQ")}
           title={t("column.deleteTitle")}
         >
@@ -142,10 +167,10 @@ export function ColumnView({ column, cards, labels, priorities, blockers, checkl
           {cards.length === 0 && <div className="empty-col">{emptyColumnLine(column.id)}</div>}
         </div>
       </SortableContext>
-      <QuickAdd onAdd={onAdd} />
+      <QuickAdd onAdd={(title) => actions.add(column.id, title)} />
     </section>
   );
-}
+}, sameColumn)
 
 export function ColumnPreview({ column, count }: { column: Column; count: number }) {
   return (

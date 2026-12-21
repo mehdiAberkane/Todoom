@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Board, BoardCategory, Card, CustomTemplate } from "./types";
 
-import "./App.css";
-import "./themes.css";
 import { backend, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
@@ -12,25 +10,20 @@ import { useUpdater } from "./lib/updater";
 import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
 import { useSettingsLayers } from "./lib/settingsLayers";
-import { getLang, setLang, systemLang, t } from "./lib/i18n";
+import { getLang, systemLang, t } from "./lib/i18n";
+import { useLanguage } from "./lib/useLanguage";
 import { localGet, localSet, toISODate } from "./lib/utils";
 import { Sidebar } from "./components/Sidebar";
 import { SWEEP_MS, SWEEP_RETRY_MS, nextSweepBoard, sweepBusy } from "./lib/sweep";
 import { BoardView } from "./components/BoardView";
 import { Setup } from "./components/Setup";
-import { HealthSection } from "./components/HealthSection";
-import { SettingsPage } from "./components/SettingsPage";
 import { defaultTemplate } from "./lib/templates";
 import { useAppearance } from "./lib/theme";
 import { veilOf } from "./lib/appearance";
-import { MetricsPage } from "./components/MetricsPage";
-import { CategoryPage } from "./components/CategoryPage";
 import { addCategory, moveCategory, removeCategory, renameCategory } from "./lib/categories";
 import { uid } from "./lib/ids";
-import { CalendarPage } from "./components/CalendarPage";
 import { UndoToast } from "./components/UndoToast";
 import { RefusedToast } from "./components/RefusedToast";
-import { ActivityPage } from "./components/ActivityPage";
 import { ViewPage } from "./components/ViewPage";
 import { rescheduled } from "./lib/calendar";
 import { filterFor, loadViews, saveViews, type SavedView } from "./lib/views";
@@ -64,6 +57,14 @@ import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
 
 /** One empty list, so a board is not drawn again for nothing. */
+// Pages read when they are first shown (TOD-252).
+const SettingsPage = lazy(() => import("./components/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const HealthSection = lazy(() => import("./components/HealthSection").then((m) => ({ default: m.HealthSection })));
+const MetricsPage = lazy(() => import("./components/MetricsPage").then((m) => ({ default: m.MetricsPage })));
+const CategoryPage = lazy(() => import("./components/CategoryPage").then((m) => ({ default: m.CategoryPage })));
+const CalendarPage = lazy(() => import("./components/CalendarPage").then((m) => ({ default: m.CalendarPage })));
+const ActivityPage = lazy(() => import("./components/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+
 const NO_TEMPLATES: CustomTemplate[] = [];
 const NO_CATEGORIES: BoardCategory[] = [];
 
@@ -131,8 +132,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   }, [inlineImage]);
   const appSettings = layers.settings;
   // Before the settings are read, keep the language last used here rather than flicker.
-  const language = status === "loading" ? getLang() : (appSettings.language ?? systemLang());
-  setLang(language);
+  const language = useLanguage(status === "loading" ? getLang() : (appSettings.language ?? systemLang()));
   useEffect(() => {
     backend.setLanguage(language).catch(() => {});
   }, [language]);
@@ -593,6 +593,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             </button>
           </div>
         )}
+        <Suspense fallback={null}>
         {shownCategory ? (
           <CategoryPage
             category={shownCategory}
@@ -717,6 +718,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             </button>
           </div>
         )}
+        </Suspense>
       </main>
       {showPalette && (
         <CommandPalette
