@@ -378,10 +378,10 @@ function Field({ spec, value, onChange, board, boards }: { spec: FieldSpec; valu
                 </select>
               </td>
               <td>
-                <input value={checks[name]?.tool ?? ""} placeholder={t("sheet.field.tool")} onChange={(e) => setCheck(name, { tool: e.target.value })} />
+                <input aria-label={t("sheet.field.tool")} value={checks[name]?.tool ?? ""} placeholder={t("sheet.field.tool")} onChange={(e) => setCheck(name, { tool: e.target.value })} />
               </td>
               <td>
-                <input value={checks[name]?.where ?? ""} placeholder={t("sheet.field.where")} onChange={(e) => setCheck(name, { where: e.target.value })} />
+                <input aria-label={t("sheet.field.where")} value={checks[name]?.where ?? ""} placeholder={t("sheet.field.where")} onChange={(e) => setCheck(name, { where: e.target.value })} />
               </td>
             </tr>
           ))}
@@ -409,7 +409,7 @@ function Field({ spec, value, onChange, board, boards }: { spec: FieldSpec; valu
                 ))}
               </select>
             ) : (
-              <input key={c.key} value={row[c.key] ?? ""} placeholder={tk(`sheet.field.${c.key}`)} onChange={(e) => setRow(i, c.key, e.target.value)} />
+              <input aria-label={tk(`sheet.field.${c.key}`)} key={c.key} value={row[c.key] ?? ""} placeholder={tk(`sheet.field.${c.key}`)} onChange={(e) => setRow(i, c.key, e.target.value)} />
             ),
           )}
           {spec.kind === "rows" && (

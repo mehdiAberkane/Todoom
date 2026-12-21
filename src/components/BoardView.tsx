@@ -609,10 +609,10 @@ export function BoardView({
     <div className={`board ${dragGroup > 1 ? "group-drag" : ""}`}>
       <header className="board-head">
         <div className="board-title-row">
-          <InlineEdit value={board.name} onSave={(name) => actions.saveBoard({ ...board, name })} className="board-title" />
+          <InlineEdit value={board.name} onSave={(name) => actions.saveBoard({ ...board, name })} className="board-title" label={t("ui.boardName")} />
           {board.key && (
             <span className={`board-key ${keyError ? "invalid" : ""}`} title={keyError ? t("board.keyInvalid") : t("board.keyTitle", { key: board.key })}>
-              <InlineEdit value={board.key} onSave={saveKey} />
+              <InlineEdit value={board.key} onSave={saveKey} label={t("ui.boardKey")} />
             </span>
           )}
           <span className="board-stats" title={t("card.selectHint")}>
@@ -639,13 +639,13 @@ export function BoardView({
           <button className="btn-primary" onClick={startCard} disabled={!board.columns.length} title={t("board.newCardTitle")}>
             {t("board.newCard")}
           </button>
-          <input
+          <input aria-label={t("board.search")}
             className="search"
             placeholder={t("board.search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select className={`due-filter ${laneMode ? "on" : ""}`} value={laneMode} onChange={(e) => changeLaneMode(e.target.value as LaneMode)}>
+          <select aria-label={t("lanes.pick")} className={`due-filter ${laneMode ? "on" : ""}`} value={laneMode} onChange={(e) => changeLaneMode(e.target.value as LaneMode)}>
             <option value="">{t("lanes.none")}</option>
             <option value="priority">{t("lanes.priority")}</option>
             <option value="label">{t("lanes.label")}</option>
@@ -667,6 +667,7 @@ export function BoardView({
             {priorities.map((p) => (
               <button
                 key={p.id}
+                aria-pressed={priorityFilter.includes(p.id)}
                 className={`filter-chip priority-chip ${priorityFilter.includes(p.id) ? "on" : ""}`}
                 style={{ "--chip": p.color } as React.CSSProperties}
                 onClick={() => togglePriority(p.id)}
@@ -679,6 +680,7 @@ export function BoardView({
             {board.labels.map((l) => (
               <button
                 key={l.id}
+                aria-pressed={labelFilter.includes(l.id)}
                 className={`filter-chip ${labelFilter.includes(l.id) ? "on" : ""}`}
                 style={{ "--chip": l.color } as React.CSSProperties}
                 onClick={() => toggleFilter(l.id)}
@@ -796,7 +798,7 @@ export function BoardView({
             ))}
           </SortableContext>
           <div className="add-column">
-            <input
+            <input aria-label={t("board.newColumn")}
               placeholder={t("board.newColumn")}
               value={newColumn}
               onChange={(e) => setNewColumn(e.target.value)}

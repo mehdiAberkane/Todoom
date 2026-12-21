@@ -107,7 +107,7 @@ export function LinkSection({ card, index, onLink, onUnlink, onOpen }: LinkProps
           ))}
         </select>
         <div className="link-search">
-          <input
+          <input aria-label={t("links.search")}
             placeholder={t("links.search")}
             value={query}
             onChange={(e) => {
