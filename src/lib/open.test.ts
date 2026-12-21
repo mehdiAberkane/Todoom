@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ask = vi.fn<(message: string) => Promise<boolean>>();
 const openUrl = vi.fn(async (_url: string) => {});
-vi.mock("@tauri-apps/plugin-dialog", () => ({ ask }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, args: { message: string; url: string }) => (cmd === "ask_user" ? ask(args.message) : cmd === "open_web_address" ? openUrl(args.url) : undefined),
+}));
 vi.mock("./backend", () => ({ isTauri: true }));
 
 const { openExternal } = await import("./open");

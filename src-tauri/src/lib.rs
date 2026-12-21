@@ -24,6 +24,7 @@ mod data;
 mod export;
 mod folder;
 mod inbox;
+mod links;
 mod local_settings;
 mod local_trash;
 mod reading;
@@ -38,6 +39,7 @@ use data::*;
 use export::*;
 use folder::*;
 use inbox::*;
+use links::*;
 use local_settings::*;
 use local_trash::*;
 use reading::*;
@@ -275,6 +277,8 @@ pub fn run() {
             update_note,
             save_update_note,
             restart_app,
+            ask_user,
+            open_web_address,
             read_archive,
             read_conflicts,
             archive_card_files,

@@ -39,6 +39,8 @@ const COMMANDS: &[&str] = &[
     "update_note",
     "save_update_note",
     "restart_app",
+    "ask_user",
+    "open_web_address",
     "read_archive",
     "read_conflicts",
     "archive_card_files",
