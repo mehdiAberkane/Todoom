@@ -1184,6 +1184,7 @@ const fr = {
   "drag.nowhere": "{item} : hors de toute place.",
   "drag.end": "Déposé : {item}, au niveau de {place}.",
   "drag.cancel": "Annulé : {item} reste à sa place.",
+  "error.hugeImage": "Image non affichée : plus de {max} pixels de côté, ou taille illisible.",
   "error.badImage": "Image illisible : essaie un JPEG, un PNG ou un WebP.",
   "dev.browserDataDir": "localStorage (mode navigateur)",
   // @end-fr
@@ -2373,6 +2374,7 @@ const en: Record<Key, string> = {
   "drag.nowhere": "{item}: over no place.",
   "drag.end": "Dropped: {item}, at {place}.",
   "drag.cancel": "Cancelled: {item} stays in its place.",
+  "error.hugeImage": "Picture not shown: more than {max} pixels on a side, or an unreadable size.",
   "error.badImage": "Unreadable image: try a JPEG, PNG or WebP.",
   "dev.browserDataDir": "localStorage (browser mode)",
   // @end-en

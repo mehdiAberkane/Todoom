@@ -48,6 +48,7 @@ import { usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
+import { mayShowImage } from "./lib/imageSize";
 import { agenda, dueCards } from "./lib/calendar";
 import { nextOfRoutine, pendingRepeats } from "./lib/recurring";
 import { workLeftByBoard } from "./lib/workLeft";
@@ -445,7 +446,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     return () => window.clearTimeout(timer);
     // The effect starts again on each board shown, by the sweep or by hand: a minute for each.
   }, [sweeping, board?.id]);
-  const { background, backgroundDim } = appSettings;
+  const { backgroundDim } = appSettings;
+  // Its file is shared: a picture declaring a huge size is left out rather than decoded (TOD-245).
+  const background = useMemo(() => (appSettings.background && mayShowImage(appSettings.background) ? appSettings.background : null), [appSettings.background]);
   useAppearance(appSettings);
   const backgroundStyle = background ? { backgroundImage: `${veilOf(backgroundDim)}, url("${background}")` } : undefined;
 
