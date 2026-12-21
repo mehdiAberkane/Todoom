@@ -611,6 +611,8 @@ textarea { resize: vertical; }
   color: var(--muted);
   text-align: left;
 }
+.show-more { flex-shrink: 0; background: transparent; border: 1px dashed var(--border); border-radius: 8px; padding: 8px; color: var(--muted); font-size: 12px; }
+.show-more:hover { color: var(--text); border-color: var(--muted); }
 .add-card:hover { background: var(--card); color: var(--text); }
 .quick-add { padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .quick-add textarea { resize: none; }
@@ -628,6 +630,8 @@ textarea { resize: vertical; }
   box-shadow: var(--card-shadow);
   user-select: none;
 }
+/* Out of sight, a card isn't laid out nor painted (TOD-250); its last size is kept, else this one. */
+.card-list > .card { flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 60px; }
 .card:hover { background: var(--card-hover); border-color: var(--border); }
 .card.ghost { opacity: 0.3; }
 .card.overlay { cursor: grabbing; box-shadow: 0 14px 34px rgb(var(--shadow-rgb) / 0.55); transform: rotate(3deg); border-color: var(--accent); }
