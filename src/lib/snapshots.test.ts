@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import cases from "./snapshot.cases.json";
 import { needsDaily, parseName, restorePlan, snapshotName, snapshotOf, toPrune, attemptOf, backupAlert, checkSnapshot, healthOf, newestSnapshots, openSnapshot, snapshotDate, SnapshotRefused } from "./snapshots";
+import { checkSnapshotData, checkSnapshotFile, MAX_DATA_BYTES, MAX_SNAPSHOT_BYTES, snapshotDataBytes } from "./snapshots";
 
 describe("snapshots", () => {
   it("are the same as the app's, which each side restores (TOD-253)", () => {
@@ -121,3 +122,38 @@ describe("the backups' witness (TOD-259)", () => {
   });
 });
 const at0 = "2026-12-21T08:00:00.000Z";
+
+describe("one data limit for a load and a snapshot (TOD-270)", () => {
+  const files = [
+    { path: "settings.json", content: '{"a":"é"}' },
+    { path: "boards/b1/board.json", content: "{}" },
+  ];
+
+  it("counts the data as on the disk, and keeps room to read the file back", () => {
+    const snap = snapshotOf(files, "PC");
+    expect(snapshotDataBytes(snap)).toBe(12);
+    expect(MAX_DATA_BYTES).toBe(200 * 1024 * 1024);
+    expect(MAX_SNAPSHOT_BYTES).toBeGreaterThanOrEqual(2 * MAX_DATA_BYTES);
+    // The longest string V8 holds: a snapshot file must stay readable by the command and the server.
+    expect(MAX_SNAPSHOT_BYTES).toBeLessThan(2 ** 29 - 24);
+  });
+
+  it("saves and restores a folder just under the limit, and says why past it", () => {
+    const snap = snapshotOf(files, "PC");
+    const bytes = snapshotDataBytes(snap);
+    expect(() => checkSnapshotData(snap, bytes)).not.toThrow();
+    expect(openSnapshot(JSON.stringify(snap)).entries).toHaveLength(2);
+    let refused: unknown;
+    try {
+      checkSnapshotData(snap, bytes - 1);
+    } catch (e) {
+      refused = e;
+    }
+    expect(refused).toBeInstanceOf(SnapshotRefused);
+    expect((refused as SnapshotRefused).message).toMatch(/1 Mo de données, plus que la limite de 1 Mo/);
+    expect((refused as SnapshotRefused).en).toMatch(/MB of data/);
+    expect(() => checkSnapshotFile(MAX_SNAPSHOT_BYTES)).not.toThrow();
+    expect(() => checkSnapshotFile(MAX_SNAPSHOT_BYTES + 1)).toThrow(/481 Mo, plus que la limite de 480 Mo/);
+  });
+});
+
