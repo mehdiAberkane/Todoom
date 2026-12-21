@@ -10,6 +10,10 @@ import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
 import { recordSize, statsOf, type LoadStats } from "./loadStats";
+import { presencePath } from "./version";
+
+declare const __TODOOM_VERSION__: string | undefined;
+const APP_VERSION = typeof __TODOOM_VERSION__ === "string" ? { version: __TODOOM_VERSION__ } : {};
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
 import { newClaim } from "./claim";
@@ -61,7 +65,6 @@ const HEARTBEAT_MS = 60_000;
 const boardDir = (boardId: string) => `boards/${boardId}`;
 const boardPath = (boardId: string) => `${boardDir(boardId)}/board.json`;
 const cardPath = (c: Card) => `${boardDir(c.boardId)}/cards/${c.id}.json`;
-const presencePath = (host: string) => `.presence/${host.replace(/[^\w-]/g, "_")}.json`;
 
 /**
  * Files rewritten every minute whatever happens: the computers' presence and the
@@ -358,7 +361,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     const beat = async () => {
       name ||= await backend.hostname();
       setHost(name);
-      await backend.write(presencePath(name), JSON.stringify({ host: name, at: now() })).catch(() => {});
+      // With the app's version: the todoom command of this computer says when it is older (TOD-263).
+      await backend.write(presencePath(name), JSON.stringify({ host: name, at: now(), ...APP_VERSION })).catch(() => {});
     };
     beat();
     const timer = window.setInterval(beat, HEARTBEAT_MS);

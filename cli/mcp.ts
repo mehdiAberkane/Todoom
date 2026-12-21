@@ -15,8 +15,7 @@ import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 import { attachable, attachRoots } from "./attachSource";
 import { AGENT_DELETE_DELAY_MS } from "./agentRun";
 
-declare const __TODOOM_VERSION__: string;
-const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
+import { VERSION } from "./version";
 
 // Everything in the data folder (a shared Drive) is written by whoever can write it:
 // told to every model at once, as it may never read Todoom's AGENTS.md (TOD-232).
@@ -196,7 +195,10 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   // A trapped card must not chain « trash then delete » in one go (TOD-150).
   const minAgeMs = opts.immediateDelete ? 0 : AGENT_DELETE_DELAY_MS;
   let lastSearch: { asked: string; found: ReturnType<Store["search"]>; at: number } | undefined;
-  const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS });
+  // Older than the app of this computer (TOD-263): the agent tells the user.
+  const app = store.appAhead(VERSION);
+  const behind = app ? ` The todoom command serving these tools (${VERSION}) is older than the Todoom app of this computer (${app}): tell the user to update it, from todoom.mjs of the latest release.` : "";
+  const server = new McpServer({ name: "todoom", version: VERSION }, { instructions: INSTRUCTIONS + behind });
   // Every tool below gets strict parameters: one it doesn't know is an error, not ignored.
   const register = server.registerTool.bind(server);
   // Tools the mode takes away are not announced at all, and a call by name is refused (TOD-163).

@@ -1,5 +1,5 @@
 // The data folder itself: its lock, its files read and written with the app's rules, the boards and cards found in it, and a card saved with its history.
-import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { close, closeSync, existsSync, fstat, fstatSync, fsyncSync, lstat, lstatSync, mkdirSync, open, openSync, readdir, readdirSync, readFile, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -20,6 +20,7 @@ import { isAsleep, type Repeat } from "../../src/lib/recurring";
 import { toISODate, validDue } from "../../src/lib/utils";
 import { acquireLock, type LockOptions } from "../lock";
 import { LocalTrash } from "../localTrash";
+import { appAhead, presencePath } from "../../src/lib/version";
 
 export class TodoomError extends Error {}
 
@@ -938,6 +939,16 @@ export abstract class FolderStore {
     await warmFiles(files);
     this.listedFolder = files;
     this.forgetSoon();
+  }
+
+  /** The version of this computer's app when it is later than `command` (TOD-263), from its presence file; else null. */
+  appAhead(command: string): string | null {
+    try {
+      const path = join(this.dir, ...presencePath(hostname()).split("/"));
+      return statSync(path).size > 4096 ? null : appAhead(JSON.parse(readFileSync(path, "utf8")), command);
+    } catch {
+      return null;
+    }
   }
 
   /** A card in a list of several boards: what tells it apart, without its description. */

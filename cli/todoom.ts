@@ -14,8 +14,8 @@ import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
 import { claimLabel } from "../src/lib/claim";
 
-declare const __TODOOM_VERSION__: string;
-export const VERSION = typeof __TODOOM_VERSION__ === "string" ? __TODOOM_VERSION__ : "dev";
+import { VERSION } from "./version";
+export { VERSION };
 
 const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (sortie JSON)
 
@@ -349,6 +349,16 @@ export async function main(argv: string[]): Promise<number> {
   // Run by an agent (no terminal, TODOOM_AGENT, --as): the MCP server's guards (TOD-231).
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
+
+  // Older than the app of this computer (TOD-263): said once, on the error output, JSON untouched.
+  if (!["serve", "mcp"].includes(command)) {
+    try {
+      const app = store().appAhead(VERSION);
+      if (app) console.error(`⚠ La commande todoom (${VERSION}) est plus ancienne que l'application Todoom de cet ordinateur (${app}) : mets-la à jour avec todoom.mjs de la dernière release.`);
+    } catch {
+      /* no data folder: the command says it below */
+    }
+  }
 
   switch (command) {
     case "serve": {

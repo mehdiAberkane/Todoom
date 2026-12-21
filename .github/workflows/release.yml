@@ -266,9 +266,18 @@ jobs:
 
   # The Docker image (TOD-147), built from the tagged sources without any write
   # permission, then handed to the next job as a file with its SBOM. No cache.
+  # Built on each architecture's own runner (TOD-263): x86-64, and arm64 for a
+  # Raspberry Pi, a NAS or an Apple Silicon Mac; publish-image joins them in one tag.
   image:
     needs: checks
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -286,15 +295,33 @@ jobs:
             --tag todoom:release .
           docker save todoom:release | gzip > todoom-image.tar.gz
 
+      # Starts on its own architecture: the image answers its health check.
+      - name: Start it
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          # As the CI's docker job: an empty data folder the container (uid 1000) can write.
+          mkdir -p "$RUNNER_TEMP/data/boards" && chmod -R 777 "$RUNNER_TEMP/data"
+          docker run --detach --name todoom-check -e TODOOM_TOKEN=release-check-not-a-secret -v "$RUNNER_TEMP/data:/data" todoom:release
+          for _ in $(seq 30); do
+            [ "$(docker inspect --format '{{.State.Health.Status}}' todoom-check)" = healthy ] && break
+            sleep 2
+          done
+          [ "$(docker inspect --format '{{.State.Health.Status}}' todoom-check)" = healthy ] || { docker logs todoom-check; echo "::error::L'image $ARCH ne démarre pas"; exit 1; }
+          docker exec todoom-check node /app/todoom.mjs --version
+          docker rm --force todoom-check > /dev/null
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: todoom-image
+          name: todoom-image-${{ matrix.arch }}
           path: todoom-image.tar.gz
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
 
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      # One SBOM, of the x86-64 image: both have the same JavaScript files.
+      - if: matrix.arch == 'amd64'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: todoom:release
           format: cyclonedx-json
@@ -308,22 +335,35 @@ jobs:
       # node_modules behind: Syft can't see them. Their lists, written at build time
       # (scripts/bundledPackages.mjs), are added to the image's SBOM (TOD-209).
       - name: Add the bundled packages to the image's SBOM
+        if: matrix.arch == 'amd64'
         run: |
           id=$(docker create todoom:release)
           docker cp "$id:/app/todoom.cdx.json" cli.cdx.json
           docker cp "$id:/app/dist/bundled-packages.cdx.json" web.cdx.json
+          # The command itself, the very file of the image (TOD-263): one file, run by a plain node.
+          docker cp "$id:/app/todoom.mjs" todoom.mjs
           docker rm "$id" > /dev/null
           node scripts/mergeSbom.mjs todoom-image-sbom.cdx.json cli.cdx.json web.cdx.json
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: todoom-image-sbom.cdx.json
           path: todoom-image-sbom.cdx.json
           retention-days: 1
           if-no-files-found: error
 
-  # Pushes that very image to ghcr.io, with a signed provenance, and attaches its
-  # SBOM to the release (which the build job has created by then).
+      - if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: todoom.mjs
+          path: todoom.mjs
+          retention-days: 1
+          if-no-files-found: error
+
+  # Pushes those very images to ghcr.io under one tag for both architectures, with a
+  # signed provenance, and attaches the SBOM and todoom.mjs to the release (which the
+  # build job has created by then); the attest job then sums and attests them.
   publish-image:
     needs: [image, build]
     runs-on: ubuntu-latest
@@ -336,8 +376,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: todoom-image
+          pattern: todoom-image-*64
           path: image
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: todoom.mjs
+          path: cli
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -352,17 +397,24 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           name="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker load --input image/todoom-image.tar.gz
+          version="${TAG#v}"
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for tag in "${TAG#v}" latest; do
-            docker tag todoom:release "$name:$tag"
-            docker push "$name:$tag"
+          # Each architecture under its own tag, then one tag for both (a manifest list):
+          # docker pull takes the one of the machine.
+          for arch in amd64 arm64; do
+            docker load --input "image/todoom-image-$arch/todoom-image.tar.gz"
+            docker tag todoom:release "$name:$version-$arch"
+            docker push "$name:$version-$arch"
+            docker rmi todoom:release > /dev/null
           done
-          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$name:latest" | grep "^$name@" | head -n 1)
-          [ -n "$digest" ] || { echo "::error::Empreinte de l'image introuvable"; exit 1; }
+          docker buildx imagetools create --tag "$name:$version" --tag "$name:latest" "$name:$version-amd64" "$name:$version-arm64"
+          digest=$(docker buildx imagetools inspect "$name:latest" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" == sha256:* ]] || { echo "::error::Empreinte de l'image introuvable"; exit 1; }
+          platforms=$(docker buildx imagetools inspect "$name:latest" --format '{{json .Manifest}}' | jq -r '[.manifests[].platform.architecture] | sort | join(" ")')
+          [ "$platforms" = "amd64 arm64" ] || { echo "::error::Architectures publiées : $platforms"; exit 1; }
           {
             echo "name=$name"
-            echo "digest=${digest#*@}"
+            echo "digest=$digest"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -382,6 +434,17 @@ jobs:
           [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::SBOM de l'image introuvable"; exit 1; }
           cp "$1" "$file"
           gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber
+
+      # The todoom command and its MCP server without the repository (TOD-263): one file
+      # under a fixed name, so releases/latest/download/todoom.mjs is always the last one.
+      - name: Attach todoom.mjs to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ -s cli/todoom.mjs ] || { echo "::error::todoom.mjs introuvable dans l'artefact"; exit 1; }
+          gh release upload "$TAG" cli/todoom.mjs --repo "$GITHUB_REPOSITORY" --clobber
 
   # What a first installation can be checked against (TOD-241): the update signature only
   # protects updates. Takes the draft's files, writes their SHA256SUMS and signs a
@@ -445,7 +508,7 @@ jobs:
                       "_amd64.AppImage" "_amd64.AppImage.sig" "_amd64.deb" "_sbom.cdx.json" "_docker_sbom.cdx.json"; do
             grep -qxF "Todoom_${version}${want}" <<< "$names" || missing="$missing Todoom_${version}${want}"
           done
-          for want in latest.json SHA256SUMS; do grep -qxF "$want" <<< "$names" || missing="$missing $want"; done
+          for want in latest.json SHA256SUMS todoom.mjs; do grep -qxF "$want" <<< "$names" || missing="$missing $want"; done
           [ -z "$missing" ] || { echo "::error::Fichiers absents du brouillon :$missing. Il reste en brouillon : relance les jobs en échec."; exit 1; }
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
           gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
