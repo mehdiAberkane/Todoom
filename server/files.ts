@@ -15,7 +15,7 @@ import { LocalTrash, TrashError } from "../cli/localTrash";
 import { BilingualError } from "../src/lib/bilingual";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
-import { MAX_SNAPSHOT_BYTES, openSnapshot, snapshotOf, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
+import { checkSnapshotData, checkSnapshotFile, MAX_DATA_BYTES, MAX_SNAPSHOT_BYTES, openSnapshot, snapshotOf, SnapshotRefused, type SnapshotCheck, type SnapshotInfo } from "../src/lib/snapshots";
 import { conflictDestination } from "../src/lib/conflicts";
 import type { FileEntry, Loaded } from "../src/types";
 
@@ -184,7 +184,7 @@ interface Listed {
 
 /** The most a load takes (MAX_DATA_FILES and MAX_TOTAL_BYTES of load.rs): past it, it is refused with a message. */
 export const MAX_DATA_FILES = 100_000;
-const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
+const MAX_TOTAL_BYTES = MAX_DATA_BYTES;
 
 /** A folder that can hold Todoom's files (is_data_dir of paths.rs): the others are not entered, whatever they hold. */
 function isDataDir(rel: string): boolean {
@@ -438,16 +438,26 @@ export async function takeSnapshot(root: string, state: string, loader: Loader, 
   const { files, pending } = await loader.load();
   if (pending.length) return false;
   // The archive kept apart too (TOD-122): refused over the caps of a load, the snapshot fails rather than leaving it out.
-  writeSnapshot(path, JSON.stringify(snapshotOf([...files, ...readArchive(root)], host)));
+  const snapshot = snapshotOf([...files, ...readArchive(root)], host);
+  refusedAs(() => checkSnapshotData(snapshot));
+  writeSnapshot(path, JSON.stringify(snapshot));
   return true;
 }
 
 function writeSnapshot(path: string, content: string) {
-  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
+  refusedAs(() => checkSnapshotFile(Buffer.byteLength(content)));
   writeAtomic(path, content);
 }
 
-const tooBigSnapshot = () => new Refused("Instantané refusé : plus de 200 Mo.", "Snapshot refused: over 200 MB.");
+/** A snapshot's refusal, as the server's own. */
+function refusedAs<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SnapshotRefused) throw new Refused(e.message, e.en);
+    throw e;
+  }
+}
 
 export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
 
@@ -456,7 +466,7 @@ function openStored(state: string, name: string) {
   const path = snapshotPath(state, name);
   const size = sizeOf(path);
   if (size === null) throw new Refused(`${name} introuvable`, `${name} not found`);
-  if (size > MAX_SNAPSHOT_BYTES) throw tooBigSnapshot();
+  refusedAs(() => checkSnapshotFile(size));
   try {
     return openSnapshot(readFileSync(path, "utf8"));
   } catch (e) {

@@ -10,6 +10,7 @@ import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
 import { addToJournal, afterUndo, clearJournal, decidedEntry, loadJournal, takeBack, type JournalEntry, type JournalField } from "./conflictJournal";
+import { recordSize, statsOf, type LoadStats } from "./loadStats";
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
 import { newClaim } from "./claim";
@@ -238,6 +239,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   const revision = useRef<string | undefined>(undefined);
   /** How long the last load took: to receive the files, then to read and draw them, in ms. */
   const took = useRef<[number, number] | undefined>(undefined);
+  const [loadStats, setLoadStats] = useState<LoadStats | null>(null);
   /** Reads the folder again; false when it didn't (a write in progress, an error). */
   const readFolder = useCallback(async (): Promise<boolean> => {
     // A reload racing a write in progress could briefly resurrect the old state.
@@ -273,7 +275,15 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       revision.current = loaded.revision;
       setData(next);
       // Once drawn: the next load writes it in the log (TOD-247).
-      if (!loaded.unchanged) window.setTimeout(() => (took.current = [Math.round(received - asked), Math.round(performance.now() - received)]));
+      if (!loaded.unchanged) {
+        // The figures of this load for « Santé du dossier » (TOD-262), once drawn.
+        const stats = statsOf(loaded.files, received - asked, loaded.stats);
+        window.setTimeout(() => {
+          took.current = [Math.round(received - asked), Math.round(performance.now() - received)];
+          setLoadStats({ ...stats, drawnMs: took.current[1] });
+          recordSize(stats);
+        });
+      }
       try {
         onLoadedRef.current?.(prev, next, prevComplete);
       } catch {
@@ -1041,7 +1051,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal, loadStats };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

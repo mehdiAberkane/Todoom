@@ -7,7 +7,7 @@ import { isId, MAX_DATA_FILE_BYTES } from "../../src/lib/validate";
 import { diagnose, findingText, FOLLOWERS, type Finding, type Follower } from "../../src/lib/doctor";
 import { parse } from "../../src/lib/loadFolder";
 import { conflictDestination } from "../../src/lib/conflicts";
-import { attemptOf, backupAlert, healthOf, isSnapshotData, MAX_SNAPSHOT_BYTES, newestSnapshots, openSnapshot, parseName, snapshotName, snapshotOf, SnapshotRefused, toPrune, type SnapshotAttempt, type SnapshotKind } from "../../src/lib/snapshots";
+import { attemptOf, backupAlert, checkSnapshotData, checkSnapshotFile, healthOf, isSnapshotData, MAX_SNAPSHOT_BYTES, newestSnapshots, openSnapshot, parseName, snapshotName, snapshotOf, SnapshotRefused, toPrune, type SnapshotAttempt, type SnapshotKind } from "../../src/lib/snapshots";
 import { takeColumn } from "../../src/lib/links";
 import { refOf } from "../../src/lib/shortid";
 import { isCold } from "../../src/lib/coldStorage";
@@ -15,6 +15,7 @@ import { setLang } from "../../src/lib/i18n";
 import { abandonedLock } from "../lock";
 import { TrashError } from "../localTrash";
 import { TRASH_KEEP_DAYS, trashExpiry } from "../../src/lib/localTrash";
+import { formatBytes, mostDone, SIZE_BOUND, statsOf } from "../../src/lib/loadStats";
 import { CardView, TodoomError, checked, dataFiles, mkdirUnder, normalize, refuseLinks, shown, writeAtomic } from "./base";
 import { SettingsStore } from "./settings";
 
@@ -22,6 +23,16 @@ import { SettingsStore } from "./settings";
 const OLD_TMP_MS = 10 * 60_000;
 
 /** What gets a folder back on its feet: its check and repair, the snapshots and the local trash. */
+/** A snapshot's refusal (TOD-270), as the command's own. */
+function refusedAsTodoom<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SnapshotRefused) throw new TodoomError(e.message);
+    throw e;
+  }
+}
+
 export abstract class BackupStore extends SettingsStore {
   /** Snapshots are of the whole folder: not for a Store restricted to one board. */
   protected refuseScopedSnapshot() {
@@ -30,7 +41,7 @@ export abstract class BackupStore extends SettingsStore {
 
   /** Everything wrong in the data folder, judged as the app does; nothing is changed (TOD-162). */
   checkFolder() {
-    const { findings, data } = this.examine();
+    const { findings, data, files, timing } = this.examine();
     setLang(this.language());
     const find = (id: string) => Object.values(data.cards).flat().find((c) => c.id === id);
     const board = (id: string) => data.boards.find((b) => b.id === id);
@@ -42,7 +53,19 @@ export abstract class BackupStore extends SettingsStore {
         return card && its ? `${refOf(its, card) ?? card.id} « ${card.title} »` : id;
       },
     };
-    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth() };
+    // The folder as the app loads it (TOD-262), against TOD-114's bound.
+    const stats = statsOf(files, 0);
+    const load = {
+      files: stats.files,
+      bytes: stats.bytes,
+      size: formatBytes(stats.bytes),
+      underBound: stats.bytes <= SIZE_BOUND,
+      bound: formatBytes(SIZE_BOUND),
+      ...timing,
+      boards: stats.boards.slice(0, 10).map((b) => ({ board: b.id ? names.board(b.id) : "", files: b.files, bytes: b.bytes })),
+      mostDone: mostDone(data.boards, data.cards).map((d) => ({ board: d.board.name, done: d.done })),
+    };
+    return { dir: this.dir, count: findings.length, findings: findings.map((f) => ({ ...f, message: findingText(f, names) })), backups: this.backupHealth(), load };
   }
 
   protected examine() {
@@ -50,7 +73,11 @@ export abstract class BackupStore extends SettingsStore {
     const files: FileEntry[] = [];
     const tooBig: { path: string; size: number }[] = [];
     const copies: string[] = [];
-    for (const { rel, text } of this.listedFolder?.map((f) => ({ rel: shown(this.dir, f.path), text: f.text })) ?? dataFiles(this.dir).filter(checked).map((rel) => ({ rel, text: undefined }))) {
+    // Timed as the app's load (TOD-262): listing, reading, then reading the JSON as the app does.
+    const started = performance.now();
+    const listing = this.listedFolder?.map((f) => ({ rel: shown(this.dir, f.path), text: f.text })) ?? dataFiles(this.dir).filter(checked).map((rel) => ({ rel, text: undefined as string | undefined }));
+    const listed = performance.now();
+    for (const { rel, text } of listing) {
       // A copy merged as the app does is a « conflict »; the others (a comment's…) are only listed.
       if (/ \(\d{1,4}\)\.json$/.test(rel) && !conflictDestination(rel, 0)) copies.push(rel);
       const path = join(this.dir, ...rel.split("/"));
@@ -62,7 +89,10 @@ export abstract class BackupStore extends SettingsStore {
         /* gone meanwhile */
       }
     }
+    const read = performance.now();
     const data = parse(files, [], tooBig);
+    const parsed = performance.now();
+    const timing = { listingMs: Math.round(listed - started), readMs: Math.round(read - listed), parseMs: Math.round(parsed - read) };
 
     const followers: Follower[] = [];
     const coldIds = new Set<string>();
@@ -85,7 +115,7 @@ export abstract class BackupStore extends SettingsStore {
     findings.push(...oldTemporaries(this.dir).map((path) => ({ kind: "tmp" as const, path })));
     const lock = abandonedLock(this.dir, this.lock.dir);
     if (lock) findings.push({ kind: "lock", path: lock });
-    return { findings, data };
+    return { findings, data, files, timing };
   }
 
   /**
@@ -207,8 +237,12 @@ export abstract class BackupStore extends SettingsStore {
       }
     }
     const snapshot = snapshotOf(files, this.who.author.host);
-    const content = JSON.stringify(snapshot);
-    if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) throw new TodoomError(`Instantané refusé : plus de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
+    const content = refusedAsTodoom(() => {
+      checkSnapshotData(snapshot);
+      const text = JSON.stringify(snapshot);
+      checkSnapshotFile(Buffer.byteLength(text));
+      return text;
+    });
     let name = snapshotName(kind);
     // Two in the same second (a restore right after a snapshot): the second one takes the next second.
     for (let n = 1; existsSync(join(this.snapshotDir, `${name}.json`)); n++) name = snapshotName(kind, new Date(Date.now() + n * 1000));

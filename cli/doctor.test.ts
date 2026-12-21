@@ -33,6 +33,12 @@ describe("todoom doctor (TOD-162)", () => {
     const report = store.checkFolder();
     expect(report.findings.map((f) => f.kind).sort()).toEqual(["conflict", "ignored", "orphan", "tmp"]);
     expect(existsSync(path("cards", `${made.id} (1).json`))).toBe(true);
+    // The folder as the app loads it (TOD-262).
+    expect(report.load).toMatchObject({ underBound: true, mostDone: [] });
+    expect(report.load.files).toBeGreaterThan(1);
+    expect(report.load.boards[0]).toMatchObject({ board: "Todoom" });
+    expect(report.load.bytes).toBe(report.load.boards.reduce((n, b) => n + b.bytes, 0));
+    for (const ms of [report.load.listingMs, report.load.readMs, report.load.parseMs]) expect(ms).toBeGreaterThanOrEqual(0);
 
     const repaired = store.repairFolder();
     expect(repaired.snapshot).toBeTruthy();

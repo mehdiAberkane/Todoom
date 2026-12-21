@@ -37,17 +37,48 @@ pub(crate) fn snapshot_path(app: &AppHandle, name: &str) -> Result<PathBuf, Stri
     Ok(snapshots_dir(app)?.join(format!("{name}.json")))
 }
 
-/// The biggest snapshot written or restored. Today's folder makes a few MB; a data
-/// file is at most MAX_DATA_FILE_BYTES, so this leaves room for a big folder while
-/// keeping a runaway one (or a file put in the snapshots folder) out of memory.
-pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 200 * 1024 * 1024;
+/// The most data a snapshot holds: the same as a load (TOD-270), so that a folder
+/// that loads is also saved and restored. Today's folder makes a few MB.
+pub(crate) const MAX_SNAPSHOT_DATA_BYTES: u64 = MAX_TOTAL_BYTES;
 
-/// Refuses a snapshot over MAX_SNAPSHOT_BYTES, before it is parsed.
+/// The biggest snapshot file written or read back. Its data, escaped inside JSON
+/// strings, takes more room than the files: this leaves that room, under the longest
+/// string JavaScript holds (about 512 MB), so that the command and the server can read
+/// it too, while keeping a runaway file (or one put in the snapshots folder) out of memory.
+pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 480 * 1024 * 1024;
+const _: () = assert!(
+    MAX_SNAPSHOT_BYTES >= 2 * MAX_SNAPSHOT_DATA_BYTES && MAX_TOTAL_BYTES == 200 * 1024 * 1024
+);
+
+fn mb(n: u64) -> u64 {
+    n.div_ceil(1024 * 1024)
+}
+
+/// Refuses a snapshot holding more data than a load takes, saying how much, rather
+/// than writing part of it.
+pub(crate) fn check_snapshot_data(bytes: u64, max: u64) -> Result<(), String> {
+    if bytes <= max {
+        return Ok(());
+    }
+    Err(tr(
+        format!(
+            "Instantané refusé : {} Mo de données, plus que la limite de {} Mo. Archive ou supprime des cartes terminées pour l'alléger.",
+            mb(bytes),
+            mb(max)
+        ),
+        format!(
+            "Snapshot refused: {} MB of data, over the {} MB limit. Archive or delete finished cards to lighten it.",
+            mb(bytes),
+            mb(max)
+        ),
+    ))
+}
+
+/// Refuses a snapshot file over MAX_SNAPSHOT_BYTES, before it is parsed.
 pub(crate) fn check_snapshot_size(size: u64) -> Result<(), String> {
     if size <= MAX_SNAPSHOT_BYTES {
         return Ok(());
     }
-    let mb = |n: u64| n.div_ceil(1024 * 1024);
     Err(tr(
         format!(
             "Instantané refusé : {} Mo, plus que la limite de {} Mo.",
@@ -109,6 +140,13 @@ pub(crate) struct Snapshot {
     files: BTreeMap<String, String>,
 }
 
+impl Snapshot {
+    /// The data it holds, in bytes as on the disk.
+    pub(crate) fn data_bytes(&self) -> u64 {
+        self.files.values().map(|c| c.len() as u64).sum()
+    }
+}
+
 /// The files a restore may write back, the presence files apart. Not the agent's state,
 /// the conflict copies, nor a file with a name Todoom doesn't write (TOD-216).
 pub(crate) fn restorable(rel: &str) -> bool {
@@ -158,6 +196,7 @@ pub(crate) async fn take_snapshot(app: AppHandle, name: String) -> Result<bool, 
         };
         files.extend(read_archive_files(&root, None)?);
         let snapshot = snapshot_of(files, hostname(), SystemTime::now());
+        check_snapshot_data(snapshot.data_bytes(), MAX_SNAPSHOT_DATA_BYTES)?;
         let content = serde_json::to_string(&snapshot).map_err(|e| e.to_string())?;
         check_snapshot_size(content.len() as u64)?;
         write_atomic(&path, &content)?;
@@ -334,7 +373,33 @@ mod tests {
         assert!(check_snapshot_size(0).is_ok());
         assert!(check_snapshot_size(MAX_SNAPSHOT_BYTES).is_ok());
         let err = check_snapshot_size(MAX_SNAPSHOT_BYTES + 1).unwrap_err();
-        assert!(err.contains("201") && err.contains("200"), "{err}");
+        assert!(err.contains("481") && err.contains("480"), "{err}");
+    }
+
+    #[test]
+    fn a_snapshot_holds_what_a_load_takes_and_says_when_it_is_more() {
+        // One limit for both, checked when it compiles (see MAX_SNAPSHOT_BYTES).
+        assert!(check_snapshot_data(MAX_SNAPSHOT_DATA_BYTES, MAX_SNAPSHOT_DATA_BYTES).is_ok());
+        let err =
+            check_snapshot_data(MAX_SNAPSHOT_DATA_BYTES + 1, MAX_SNAPSHOT_DATA_BYTES).unwrap_err();
+        assert!(
+            err.contains("201 Mo de données") && err.contains("200 Mo"),
+            "{err}"
+        );
+
+        // Just under a (small) limit: saved, and restored as it was; one byte more: refused.
+        let files = vec![
+            FileEntry::new("settings.json".into(), "{\"a\":\"é\"}".into()),
+            FileEntry::new("boards/b1/board.json".into(), "{}".into()),
+        ];
+        let snapshot = snapshot_of(files, "PC".into(), SystemTime::UNIX_EPOCH);
+        let bytes = snapshot.data_bytes();
+        assert_eq!(bytes, "{\"a\":\"é\"}".len() as u64 + 2);
+        assert!(check_snapshot_data(bytes, bytes).is_ok());
+        assert!(check_snapshot_data(bytes, bytes - 1).is_err());
+        let text = serde_json::to_string(&snapshot).unwrap();
+        let back: SnapshotFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.files.len(), 2);
     }
 
     #[test]

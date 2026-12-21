@@ -119,7 +119,7 @@ export default function App() {
 }
 
 function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal } = useTodoom(backend, notifyChanges);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, loadStats } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -677,7 +677,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             boards={activeBoards}
             onRestored={reload}
             onSnapshots={refreshBackups}
-            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} onOpenJournal={() => setShowJournal(true)} />}
+            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} onOpenJournal={() => setShowJournal(true)} loadStats={loadStats} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}

@@ -10,6 +10,8 @@ import { t } from "../lib/i18n";
 import { backupAlert, type SnapshotHealth } from "../lib/snapshots";
 import { backupText } from "../lib/backupText";
 import { formatDateTime } from "../lib/utils";
+import type { LoadStats } from "../lib/loadStats";
+import { LoadFigures } from "./LoadFigures";
 
 /** A conflict copy put away by the app, the command or the agent, and when. */
 interface Copy {
@@ -19,7 +21,7 @@ interface Copy {
 }
 
 /** « Folder health » (TOD-162): what is wrong in the data folder, and the conflict copies to compare. */
-export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJournal }: { data: Data; backups: SnapshotHealth | null; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void; onOpenJournal?: () => void }) {
+export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJournal, loadStats = null }: { data: Data; backups: SnapshotHealth | null; onSave: (card: Card) => void; onSaveBoard: (board: Board) => void; onOpenJournal?: () => void; loadStats?: LoadStats | null }) {
   const [result, setResult] = useState<{ findings: Finding[]; copies: Copy[] } | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -72,6 +74,8 @@ export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJourna
         </p>
       )}
       <p className="muted">{t("health.intro")}</p>
+      <h3>{t("load.statsTitle")}</h3>
+      <LoadFigures stats={loadStats} boards={data.boards} cards={data.cards} />
       {heavy.length > 0 && (
         <div className="health-heavy">
           <p>{t("health.heavyIntro", { days: DONE_ARCHIVE_DAYS })}</p>

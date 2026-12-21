@@ -1037,7 +1037,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "check_folder",
     {
       title: "Check the data folder",
-      description: "What is wrong in the data folder: ignored files and why, conflict copies, duplicate numbers, links to missing cards, folders without a card, temporary files, cards held for long or left in « Agent ». Changes nothing.",
+      description: "What is wrong in the data folder: ignored files and why, conflict copies, duplicate numbers, links to missing cards, folders without a card, temporary files, cards held for long or left in « Agent »; and load: the folder as the app loads it (files, bytes against the 20 MB bound, listing / reading / parsing times, size by board, boards keeping the most finished cards). Changes nothing.",
       inputSchema: {},
       annotations: readOnly,
     },

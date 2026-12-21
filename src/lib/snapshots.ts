@@ -103,8 +103,45 @@ export function restorePlan(snapshot: Pick<Snapshot, "files">, current: string[]
   };
 }
 
-/** The biggest snapshot written or restored, as in the app (snapshots.rs). */
-export const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
+/**
+ * The most JSON data a load takes and a snapshot holds (TOD-270), as in the app (load.rs,
+ * snapshots.rs): one limit, so that a folder that loads is also saved and restored.
+ */
+export const MAX_DATA_BYTES = 200 * 1024 * 1024;
+
+/**
+ * The biggest snapshot file read back. Its data, escaped inside JSON strings, takes more
+ * room than the files themselves: this leaves that room, under the longest string
+ * JavaScript holds (about 512 MB), so that the command and the server can still read it.
+ */
+export const MAX_SNAPSHOT_BYTES = 480 * 1024 * 1024;
+
+const mb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
+
+/** The data a snapshot holds, in bytes as on the disk. */
+export const snapshotDataBytes = (snapshot: Pick<Snapshot, "files">) => {
+  const encoder = new TextEncoder();
+  return Object.values(snapshot.files).reduce((n, content) => n + encoder.encode(content).length, 0);
+};
+
+/** Refuses a snapshot holding more data than a load takes, saying how much, rather than writing part of it. */
+export function checkSnapshotData(snapshot: Pick<Snapshot, "files">, max = MAX_DATA_BYTES) {
+  const bytes = snapshotDataBytes(snapshot);
+  if (bytes > max)
+    throw new SnapshotRefused(
+      `Instantané refusé : ${mb(bytes)} Mo de données, plus que la limite de ${mb(max)} Mo. Archive ou supprime des cartes terminées pour l'alléger.`,
+      `Snapshot refused: ${mb(bytes)} MB of data, over the ${mb(max)} MB limit. Archive or delete finished cards to lighten it.`,
+    );
+}
+
+/** Refuses a snapshot file too big to be read back. */
+export function checkSnapshotFile(size: number, max = MAX_SNAPSHOT_BYTES) {
+  if (size > max)
+    throw new SnapshotRefused(
+      `Instantané refusé : ${mb(size)} Mo, plus que la limite de ${mb(max)} Mo.`,
+      `Snapshot refused: ${mb(size)} MB, over the ${mb(max)} MB limit.`,
+    );
+}
 
 /** A snapshot that a restore would refuse, and why. */
 export class SnapshotRefused extends BilingualError {}
