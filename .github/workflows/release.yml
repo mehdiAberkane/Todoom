@@ -47,6 +47,7 @@ jobs:
   # installed, and there is no secret here.
   guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -78,6 +79,7 @@ jobs:
   create-release:
     needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # create the draft release
     outputs:
@@ -151,6 +153,7 @@ jobs:
             args: --bundles appimage,deb
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -240,6 +243,7 @@ jobs:
   sbom:
     needs: [checks, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # upload the SBOM to the release
     steps:
@@ -265,6 +269,7 @@ jobs:
   image:
     needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -293,7 +298,6 @@ jobs:
         with:
           image: todoom:release
           format: cyclonedx-json
-          syft-version: v1.57.2
           output-file: todoom-image-sbom.cdx.json
           artifact-name: todoom-image-sbom.cdx.json
           upload-artifact: false
@@ -323,6 +327,7 @@ jobs:
   publish-image:
     needs: [image, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write # upload the SBOM to the release
       packages: write # push the image to ghcr.io
@@ -384,6 +389,7 @@ jobs:
   publish:
     needs: [create-release, build, sbom, publish-image]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # publish the release
     steps:

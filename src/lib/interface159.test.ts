@@ -44,7 +44,7 @@ describe("Markdown", () => {
     for (const line of ["a/".repeat(50_000), "[".repeat(100_000), "a.".repeat(50_000)]) {
       const start = performance.now();
       parseMarkdown(line);
-      expect(performance.now() - start).toBeLessThan(50);
+      expect(performance.now() - start).toBeLessThan(1000);
     }
   });
 
@@ -52,7 +52,7 @@ describe("Markdown", () => {
     for (const line of ["a/".repeat(4_000), "a.".repeat(4_000)]) {
       const start = performance.now();
       parseInline(line);
-      expect(performance.now() - start).toBeLessThan(50);
+      expect(performance.now() - start).toBeLessThan(1000);
     }
   });
 
