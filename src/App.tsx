@@ -53,6 +53,8 @@ import { mergedHistory } from "./lib/activity";
 import { MyWork, myWork, myWorkColumns } from "./components/MyWork";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { CommandPalette, ShortcutsHelp, type Command } from "./components/CommandPalette";
+import { JournalWindow } from "./components/JournalWindow";
+import { journalSeenAt, unseen } from "./lib/conflictJournal";
 import { isTyping, modalOpen } from "./lib/keys";
 import type { Waiting } from "./lib/folderSwitch";
 
@@ -117,7 +119,7 @@ export default function App() {
 }
 
 function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload } = useTodoom(backend, notifyChanges);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal } = useTodoom(backend, notifyChanges);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
@@ -168,6 +170,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const [showSearch, setShowSearch] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // The conflict journal (TOD-268), and when it was last opened: what came after is new.
+  const [showJournal, setShowJournal] = useState(false);
+  const [journalSeen, setJournalSeen] = useState(journalSeenAt);
   const [showCapture, setShowCapture] = useState(false);
 
   // App-wide keys: Ctrl + Shift + F searches every board, Ctrl + K opens the palette
@@ -557,6 +562,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         }}
         onOpenSearch={() => setShowSearch(true)}
         onShowKeys={() => setShowHelp(true)}
+        journal={{ total: conflictJournal.length, unseen: unseen(conflictJournal, [], journalSeen) }}
+        onOpenJournal={() => setShowJournal(true)}
         onMove={(movedId, ids, category) => actions.moveBoard(activeBoards, movedId, ids, category)}
         categories={categories}
         openCategoryId={shownCategory?.id}
@@ -670,7 +677,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             boards={activeBoards}
             onRestored={reload}
             onSnapshots={refreshBackups}
-            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} />}
+            health={<HealthSection backups={backups} data={data} onSave={actions.saveCard} onSaveBoard={actions.saveBoard} onOpenJournal={() => setShowJournal(true)} />}
             captureBoardId={target?.id ?? null}
             inboxIssues={inboxIssues}
             dataDir={dataDir}
@@ -732,6 +739,17 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         />
       )}
       {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
+      {showJournal && (
+        <JournalWindow
+          journal={conflictJournal}
+          boards={data.boards}
+          cards={data.cards}
+          onTakeBack={actions.takeBack}
+          onClear={actions.clearJournal}
+          onOpenCard={(boardId, cardId) => (setShowJournal(false), openElsewhere(boardId, cardId))}
+          onClose={() => (setShowJournal(false), setJournalSeen(journalSeenAt()))}
+        />
+      )}
       <UndoToast lastAction={lastAction} onUndo={actions.undo} onRedo={actions.redo} />
       <RefusedToast refused={refused} />
       <RoutineToast notice={routineNotice} onStop={stopRoutine} />

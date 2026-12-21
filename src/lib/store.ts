@@ -9,6 +9,7 @@ import type { Waiting } from "./folderSwitch";
 import { capped, changesBetween, commentPath, commentsDir, eventsFor, historyDir, historyPath, writerName } from "./activity";
 import { t } from "./i18n";
 import { inverseOf, withLink, withoutLink } from "./links";
+import { addToJournal, afterUndo, clearJournal, decidedEntry, loadJournal, takeBack, type JournalEntry, type JournalField } from "./conflictJournal";
 import type { ImportedBoard } from "./importer";
 import { ImportRefused, prepareImport, type PreparedImport } from "./importBoard";
 import { newClaim } from "./claim";
@@ -213,6 +214,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // The changes waiting for the disk (writeQueue.ts, TOD-240); one for the app's life, writing with the backend of the moment.
   const reloadRef = useRef<() => Promise<boolean>>(async () => false);
   const queueRef = useRef<WriteQueue | null>(null);
+  // What was settled on its own when two writes crossed, on this computer (TOD-268).
+  const [conflictJournal, setJournal] = useState<JournalEntry[]>(loadJournal);
   queueRef.current ??= new WriteQueue(backend, {
     status: setStatus,
     unsaved: setUnsaved,
@@ -222,6 +225,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
     },
     refused: (reason) => setRefused({ reason }),
     reload: () => void reloadRef.current(),
+    decided: (path, name, fields, ours, theirs) => setJournal((j) => addToJournal(j, decidedEntry(path, name, fields, ours, theirs))),
   });
   const writes = queueRef.current;
   writes.backend = backend;
@@ -702,6 +706,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const group = journal.current.pop();
         if (!group) return null;
         const { written, stale } = revert(group);
+        setJournal((j) => afterUndo(j, group, stale));
         if (written.entries.length) redoable.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group, stale };
@@ -715,6 +720,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         const undone = redoable.current.pop();
         if (!undone) return null;
         const { written, stale } = revert(undone);
+        setJournal((j) => afterUndo(j, undone, stale));
         if (written.entries.length) journal.current.push(written);
         setLastAction(journal.current[journal.current.length - 1] ?? null);
         return { group: written.entries.length ? written : undone, stale };
@@ -725,6 +731,17 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
        * while settings.json is left out (⚠) or not yet downloaded: the app shows the defaults
        * then, and writing them would wipe the categories, templates… of every computer.
        */
+      /** Puts back a value the journal set aside on a card (TOD-268); false when the card or the field can't take it. */
+      takeBack(boardId: string, cardId: string, field: JournalField): boolean {
+        const back = [takeBack(currentCard(cardId, boardId), field)].filter((c): c is Card => !!c);
+        back.forEach((c) => saveCard(c));
+        return back.length > 0;
+      },
+
+      clearJournal() {
+        setJournal(clearJournal());
+      },
+
       saveSettings(settings: AppSettings): boolean {
         if (!settingsWritable(dataRef.current.issues, pendingRef.current)) {
           setRefused({ reason: { code: "settings_unread" } });
@@ -1024,7 +1041,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
   // Ids of the cards and boards with a change the disk hasn't confirmed yet.
   const unsavedIds = useMemo(() => new Set(unsaved.map(idOfPath).filter((id): id is string => !!id)), [unsaved]);
 
-  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting };
+  return { data, status, error, host, actions, reload, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, conflictJournal };
 }
 
 function blankCard(board: Board, columnId: string, title: string, order: number, number?: number): Card {

@@ -63,6 +63,9 @@ interface Props {
   onOpenMetrics: () => void;
   onOpenSearch: () => void;
   onShowKeys: () => void;
+  /** The conflict journal (TOD-268): its entries, and those since it was last opened. */
+  journal?: { total: number; unseen: number };
+  onOpenJournal?: () => void;
   myWorkCount: number;
   onOpenMyWork: () => void;
   views: SavedView[];
@@ -310,6 +313,11 @@ export function Sidebar(props: Props) {
         {props.backups && backupAlert(props.backups) && (
           <button className="issues-btn" onClick={props.onOpenSettings} title={backupText(props.backups)}>
             {props.backups.problem ? t("backups.failedBadge") : t("backups.staleBadge")}
+          </button>
+        )}
+        {!!props.journal?.total && props.onOpenJournal && (
+          <button className={`settings-link journal-link ${props.journal.unseen ? "unseen" : ""}`} onClick={props.onOpenJournal} title={t("journal.buttonTitle")}>
+            {t("journal.button", { n: props.journal.unseen || props.journal.total })}
           </button>
         )}
         {others.length > 0 && (
