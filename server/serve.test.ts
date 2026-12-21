@@ -4,7 +4,7 @@ import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTodoomServer, type ServeOptions } from "./serve";
+import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
 import { allowed, createLoader, readArchive, readConflicts, writeData } from "./files";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
@@ -18,7 +18,7 @@ writeFileSync(join(staticDir, "index.html"), "<!doctype html><html><head>\n<titl
 writeFileSync(join(staticDir, "assets", "app.js"), "1;");
 writeFileSync(join(temp, "secret.txt"), "secret");
 
-const options: ServeOptions = { dataDir, staticDir, stateDir, host: "127.0.0.1", port: 0, name: "pc-web", pollMs: 20 };
+const options: ServeOptions = { dataDir, staticDir, stateDir, host: "127.0.0.1", port: 0, name: "pc-web", pollMs: 20, refusalMs: 5 };
 const servers: Server[] = [];
 async function start(over: Partial<ServeOptions> = {}) {
   const server = createTodoomServer({ ...options, ...over });
@@ -381,5 +381,58 @@ describe("a write made from a file gone since (TOD-224)", () => {
     expect(writeData(root, rel, JSON.stringify({ id: "c1", updatedAt: "2" }), "")).toBeNull();
     expect(existsSync(join(root, "boards/b1/cards/c1.json"))).toBe(true);
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("its limits (TOD-242)", () => {
+  const basic = (password: string) => ({ authorization: `Basic ${Buffer.from(`me:${password}`).toString("base64")}` });
+  const token = "a-long-enough-token";
+  /** An open event stream, its status once answered, and its end. */
+  const stream = (at: number) => {
+    let ended: () => void;
+    const end = new Promise<void>((done) => (ended = done));
+    const status = new Promise<number>((done, fail) => {
+      const req = request({ host: "127.0.0.1", port: at, path: "/api/events" }, (res) => {
+        res.resume();
+        res.on("close", () => ended());
+        done(res.statusCode ?? 0);
+      });
+      req.on("error", fail);
+      req.end();
+    });
+    return { status, end };
+  };
+
+  it("answers a wrong password late, asks for one at once, and refuses past a few at a time", async () => {
+    const at = await start({ token, refusalMs: 60_000 });
+    expect((await raw(at, "/")).status).toBe(401);
+    const waiting = Array.from({ length: MAX_REFUSALS }, () => {
+      const req = request({ host: "127.0.0.1", port: at, path: "/", headers: basic("wrong") });
+      req.on("error", () => {});
+      req.end();
+      return req;
+    });
+    let status = 0;
+    // Refused at once only when all the places are taken: tries until then don't wait for their answer.
+    while (status !== 429) {
+      const tried = await Promise.race([raw(at, "/", basic("wrong")).then((r) => r.status), new Promise<number>((r) => setTimeout(r, 50, 0))]);
+      status = tried;
+    }
+    // The right one is never held up.
+    expect((await raw(at, "/", basic(token))).status).toBe(200);
+    for (const req of waiting) req.destroy();
+  });
+
+  it("keeps a bounded number of open pages, and lets them go when it stops", async () => {
+    const server = createTodoomServer(options);
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const at = (server.address() as AddressInfo).port;
+    const open = Array.from({ length: MAX_CLIENTS }, () => stream(at));
+    expect(new Set(await Promise.all(open.map((s) => s.status)))).toEqual(new Set([200]));
+    expect(await stream(at).status).toBe(503);
+    // Without the streams closed, this would wait for the pages to leave.
+    await stopServer(server, 60_000);
+    await Promise.all(open.map((s) => s.end));
+    await expect(raw(at, "/health")).rejects.toThrow();
   });
 });
