@@ -5,6 +5,21 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Les catégories se glissent dans la liste de gauche.** Prends une catégorie par son nom et dépose-la plus haut ou plus bas, avec ses tableaux ; l'ordre vaut pour tous tes ordinateurs. Au clavier : Espace, les flèches, puis Espace. Les tableaux sans catégorie restent en tête de liste.
+- **Le dossier Todoom a une seule limite de taille : 200 Mo de données.** Au-delà, il n'est plus chargé (avant : 500 Mo) et son instantané est refusé avec un message qui dit combien il pèse. Tout dossier qui se charge peut donc être sauvegardé et restauré. Ton dossier pèse quelques Mo.
+- Carte parente : une carte peut en regrouper d'autres sous un même but (lien « Contient » / « Fait partie de », même sur deux tableaux). Elle montre combien sont terminées, sur la carte du tableau (▣ 3/5) et dans sa fenêtre, d'où un bouton ne montre qu'elles sur le tableau. La commande et le serveur MCP savent aussi les créer, les lier et les filtrer.
+- Temps passé par carte : un chrono à lancer et arrêter dans la fenêtre d'une carte (un seul à la fois), ou des minutes ajoutées à la main. La carte montre le temps passé à côté de l'estimation (en rouge au-delà). La page Métriques donne l'écart moyen à l'estimation, par tableau et par étiquette, et exporte le temps d'une période en CSV. Les agents notent le leur par la commande (todoom time) ou le serveur MCP, à part du tien.
+- Journal des conflits : quand deux écritures se croisent, Todoom garde ta version et note désormais ce qu'il a écarté (champ par champ, élément de checklist compris), comme les annulations refusées. Un compteur dans la barre de gauche l'ouvre ; la valeur écartée s'y reprend en un clic, et les copies de conflit Drive d'une carte s'y comparent champ par champ. Le journal reste sur l'ordinateur.
+- Santé du dossier montre le dernier chargement : fichiers et taille envoyés à la page, temps de lecture et d'affichage (avec les repères de 20 Mo et 100 ms), temps de listage et de lecture sur le disque, la taille par tableau et son évolution sur 7 et 30 jours, et les tableaux qui gardent le plus de cartes terminées. todoom doctor et check_folder donnent les mêmes chiffres.
+- Import depuis GitHub Issues : le JSON de l'API ou de gh issue list --json donne un tableau, avec les étiquettes (et leurs couleurs), les commentaires, l'état vers la colonne (fermée comme « not planned » : Abandonné) et, sur chaque carte, l'adresse de l'issue. Le dépôt devient celui du tableau. Par la commande aussi (todoom import).
+- L'agent Python ne prend plus que les cartes approuvées sur son ordinateur, telles qu'elles sont : bouton « 🤖 Approuver pour l'agent » de la carte, ou todoom agent approve TOD-12 au clavier. Si le titre, la description ou le contexte du tableau changent, il faut approuver de nouveau ; une carte non approuvée reste dans « En cours » et l'agent dit pourquoi sur la carte. "card_approval": false dans la configuration de l'agent coupe ce contrôle.
+- La commande todoom et son serveur MCP s'installent sans le dépôt : chaque release joint todoom.mjs (un seul fichier, à lancer avec node), avec son attestation de provenance. La commande prévient quand l'application de l'ordinateur est plus récente qu'elle.
+- L'image Docker est publiée aussi pour arm64 (Raspberry Pi, NAS, Mac Apple Silicon).
+- todoom serve envoie les rappels et les cartes dues du jour au téléphone par ntfy (TODOOM_NTFY), même quand aucun ordinateur n'est ouvert.
+- Sur un téléphone, l'interface servie par todoom serve prend une mise en page étroite (liste des tableaux par ☰, une colonne par écran, fiche en plein écran) et s'installe comme application ; sur écran tactile, une carte se glisse après l'avoir tenue un instant.
+
 ## v0.34.0
 
 - **Un nom de branche douteux n'est plus jamais rendu tel quel.** Une carte dont la branche contient un espace, commence par un tiret ou porte un caractère que le terminal interprète est lue comme une carte sans branche : `todoom branch`, l'application et les agents proposent alors le nom au format du tableau. Un tel nom est refusé à l'enregistrement.
