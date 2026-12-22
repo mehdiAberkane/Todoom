@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
 import { defaultSnapshotDir, isRestorable, Store, TodoomError } from "./store";
@@ -285,9 +285,15 @@ describe("the app's pages, read from the command (TOD-101)", () => {
   };
 
   it("activity: what was done today, newest first, filtered by kind, writer and period", () => {
+    // A millisecond between the steps: two events at the same time have no set order.
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
     const a = store.create("Todoom", "Une");
+    vi.setSystemTime(start + 1);
     store.move(a.id, "En cours");
+    vi.setSystemTime(start + 2);
     store.comment(a.id, "Fait.");
+    vi.useRealTimers();
     const all = store.activity();
     expect(all.total).toBe(3);
     expect(all.items.map((i) => i.kind)).toEqual(["comment", "moved", "created"]);
