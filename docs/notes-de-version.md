@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.35.1
 
 - **Les catégories se glissent dans la liste de gauche.** Prends une catégorie par son nom et dépose-la plus haut ou plus bas, avec ses tableaux ; l'ordre vaut pour tous tes ordinateurs. Au clavier : Espace, les flèches, puis Espace. Les tableaux sans catégorie restent en tête de liste.
 - **Le dossier Todoom a une seule limite de taille : 200 Mo de données.** Au-delà, il n'est plus chargé (avant : 500 Mo) et son instantané est refusé avec un message qui dit combien il pèse. Tout dossier qui se charge peut donc être sauvegardé et restauré. Ton dossier pèse quelques Mo.
