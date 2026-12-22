@@ -8,7 +8,7 @@ services:
     # The release script sets the version (scripts/release.mjs). Its digest only exists once
     # the release is out: to pin it, « docker compose pull », then replace « :x.y.z » by the
     # « @sha256:… » shown by « docker compose images --format json » or by the package's page.
-    image: ghcr.io/mehdiaberkane/todoom:0.34.0
+    image: ghcr.io/mehdiaberkane/todoom:0.35.0
     ports:
       # This computer only. Not « 8080:8080 », which would open it to the network.
       - "127.0.0.1:8080:8080"
