@@ -410,7 +410,8 @@ jobs:
           docker buildx imagetools create --tag "$name:$version" --tag "$name:latest" "$name:$version-amd64" "$name:$version-arm64"
           digest=$(docker buildx imagetools inspect "$name:latest" --format '{{json .Manifest}}' | jq -r .digest)
           [[ "$digest" == sha256:* ]] || { echo "::error::Empreinte de l'image introuvable"; exit 1; }
-          platforms=$(docker buildx imagetools inspect "$name:latest" --format '{{json .Manifest}}' | jq -r '[.manifests[].platform.architecture] | sort | join(" ")')
+          # Provenance attestations sit in the index too, as platform unknown: not an image.
+          platforms=$(docker buildx imagetools inspect "$name:latest" --format '{{json .Manifest}}' | jq -r '[.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest") | .platform.architecture] | sort | join(" ")')
           [ "$platforms" = "amd64 arm64" ] || { echo "::error::Architectures publiées : $platforms"; exit 1; }
           {
             echo "name=$name"
