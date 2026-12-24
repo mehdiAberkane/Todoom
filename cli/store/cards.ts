@@ -69,6 +69,13 @@ export interface NewCard {
   parent?: string;
 }
 
+/** How cards are created, alone or in a batch. */
+export interface CreateOptions {
+  createLabels?: boolean;
+  /** Set for an agent (TOD-283): a card without a priority is refused, unless the board has no level. The app leaves it optional. */
+  needPriority?: boolean;
+}
+
 /** The most cards or links one batch takes (TOD-164). */
 export const MAX_BATCH = 50;
 
@@ -106,7 +113,7 @@ export abstract class CardStore extends BoardStore {
     });
   }
 
-  create(boardName: string, title: string, opts: Omit<NewCard, "title"> & { createLabels?: boolean } = {}): CardView {
+  create(boardName: string, title: string, opts: Omit<NewCard, "title"> & CreateOptions = {}): CardView {
     const board = this.boardForNewCards(boardName);
     // The parent is found before anything is written: a wrong one creates nothing.
     const parent = opts.parent ? this.card(opts.parent) : undefined;
@@ -114,6 +121,7 @@ export abstract class CardStore extends BoardStore {
     const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
     // Read once: on Google Drive each read of the folder costs.
     const card = this.newCard({ ...board, labels: [...board.labels, ...created] }, { ...opts, title }, this.cards(board));
+    if (opts.needPriority) this.checkPriority(board, card);
     const view = this.saveWithLabels(board, created, card);
     if (!parent) return view;
     this.link(card.id, "partOf", parent.card.id);
@@ -127,7 +135,7 @@ export abstract class CardStore extends BoardStore {
   }
 
   /** Several cards at once, under one lock, all checked before any is written (TOD-164). */
-  createMany(boardName: string, wanted: NewCard[], opts: { createLabels?: boolean } = {}): CardView[] {
+  createMany(boardName: string, wanted: NewCard[], opts: CreateOptions = {}): CardView[] {
     batchSize(wanted);
     const board = this.boardForNewCards(boardName);
     const created = opts.createLabels ? this.newLabels(board, wanted.flatMap((w) => w.labels ?? [])) : [];
@@ -137,6 +145,7 @@ export abstract class CardStore extends BoardStore {
       inBatch(`Carte ${i + 1}`, () => {
         if (!w.title?.trim()) throw new TodoomError("Titre vide");
         const card = this.newCard(known, w, onBoard);
+        if (opts.needPriority) this.checkPriority(board, card);
         checkCard(card);
         onBoard.push(card);
         return card;
@@ -144,6 +153,24 @@ export abstract class CardStore extends BoardStore {
     );
     const { board: written, labelId } = this.writeLabels(board, created);
     return cards.map((card) => this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(labelId))] }), written));
+  }
+
+  /** Refuses a new card without a priority, with the levels to choose from; one given by its template counts. */
+  private checkPriority(board: Board, card: Card) {
+    const levels = prioritiesOf(board).map((p) => p.name);
+    if (card.priority || !levels.length) return;
+    throw new TodoomError(`Priorité manquante : un agent en donne une à chaque carte qu'il crée. Tableau « ${board.name} », de la plus haute à la plus basse : ${levels.join(", ")} (--priority pour la commande, priority pour le MCP)`);
+  }
+
+  /** For an agent that created cards without a label: those of the board, and how to set them (TOD-283). Null when all have one. */
+  labelSuggestion(boardName: string, cards: Pick<CardView, "id" | "ref" | "labels">[]): { cards: string[]; labels: string[]; how: string } | null {
+    const bare = cards.filter((c) => !c.labels.length).map((c) => c.ref ?? c.id);
+    if (!bare.length) return null;
+    return {
+      cards: bare,
+      labels: this.board(boardName).labels.map((l) => l.name),
+      how: "Optional: labels help the user sort the board. Set those that fit with update_card (addLabels; createLabels: true for one the board lacks), or todoom update <card> --label <name> [--create-labels].",
+    };
   }
 
   protected boardForNewCards(boardName: string): Board {

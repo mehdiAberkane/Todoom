@@ -98,7 +98,7 @@ describe("the same by the MCP server (TOD-164)", () => {
       const answer = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
       return { isError: !!answer.isError, text: answer.content[0].text };
     };
-    expect(JSON.parse((await call("create_cards", { board: "Todoom", cards: [{ title: "Un" }, { title: "Deux" }] })).text).map((c: { ref: string }) => c.ref)).toEqual(["TOD-1", "TOD-2"]);
+    expect(JSON.parse((await call("create_cards", { board: "Todoom", cards: [{ title: "Un", priority: "P1" }, { title: "Deux", priority: "P3" }] })).text).map((c: { ref: string }) => c.ref)).toEqual(["TOD-1", "TOD-2"]);
     expect((await call("link_cards", { links: [{ card: "TOD-2", type: "dependsOn", other: "TOD-1" }] })).isError).toBe(false);
     expect((await call("link_cards", { card: "TOD-2", type: "relatesTo", other: "TOD-1" })).isError).toBe(false);
     expect((await call("link_cards", { card: "TOD-2" })).isError).toBe(true);

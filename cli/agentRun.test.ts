@@ -68,7 +68,7 @@ describe("the command run by an agent has the MCP server's guards (TOD-231)", ()
 
   it("refuses to delete for good a card archived less than 24 h ago, with the MCP server's message", async () => {
     fresh();
-    const ref = JSON.parse(run(["create", "Todoom", "Carte"]).out).ref;
+    const ref = JSON.parse(run(["create", "Todoom", "Carte", "--priority", "P2"]).out).ref;
     expect(run(["archive", ref]).status).toBe(0);
     const refused = run(["delete", ref]);
     expect(refused.status).toBe(1);
@@ -78,6 +78,20 @@ describe("the command run by an agent has the MCP server's guards (TOD-231)", ()
     expect(run(["show", ref]).status).toBe(0);
     expect(run(["delete", ref, "--by-hand"]).status).toBe(0);
     expect(run(["show", ref]).status).toBe(1);
+  }, 60_000);
+
+  it("creates a card only with a priority, and suggests the board's labels beside the JSON (TOD-283)", () => {
+    fresh();
+    const refused = run(["create", "Todoom", "Carte"]);
+    expect(refused.status).toBe(1);
+    expect(refused.error).toMatch(/Priorité manquante.*P1, P2, P3/);
+    const made = spawnSync(process.execPath, [todoom, "create", "Todoom", "Carte", "--priority", "P2", "--dir", data], { cwd: base, encoding: "utf8", env: { ...process.env, TODOOM_AGENT: "Claude" } });
+    expect(JSON.parse(made.stdout)).toMatchObject({ ref: "TOD-1", priority: "P2" });
+    expect(JSON.parse(made.stdout)).not.toHaveProperty("suggestion");
+    expect(JSON.parse(made.stderr).suggestion).toMatchObject({ cards: ["TOD-1"], labels: [] });
+    // The user, typing it: neither asked nor told.
+    const byHand = run(["create", "Todoom", "À la main", "--by-hand"]);
+    expect([byHand.status, byHand.error]).toEqual([0, null]);
   }, 60_000);
 
   it("refuses to purge a board just put in the trash", () => {
@@ -95,7 +109,7 @@ describe("the command run by an agent has the MCP server's guards (TOD-231)", ()
     mkdirSync(outside, { recursive: true });
     writeFileSync(join(work, "capture.png"), "x");
     writeFileSync(join(outside, "secret.txt"), "x");
-    const ref = JSON.parse(run(["create", "Todoom", "Carte"]).out).ref;
+    const ref = JSON.parse(run(["create", "Todoom", "Carte", "--priority", "P2"]).out).ref;
     const refused = run(["attach", ref, join(outside, "secret.txt")], {}, work);
     expect(refused.status).toBe(1);
     expect(refused.error).toMatch(/hors des dossiers autorisés/);

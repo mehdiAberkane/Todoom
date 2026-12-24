@@ -222,6 +222,13 @@ prend d'abord un instantané), et `todoom attach` ne prend qu'un fichier des dos
 dossier courant), avec les mêmes refus. Tapée à la main dans un terminal, elle ne les demande pas ; `--by-hand`
 les lève aussi pour un script de l'utilisateur. Un agent ne passe jamais `--by-hand`.
 
+**Une carte créée par un agent** (TOD-283), par le serveur MCP ou par la commande, doit avoir une priorité :
+`create_card`, `create_cards`, `todoom create` et `todoom create-many` refusent celle qui n'en a pas et donnent les
+niveaux du tableau. La priorité du modèle (`template`) compte ; un tableau sans aucun niveau n'en demande pas. Les
+étiquettes restent facultatives : une carte créée sans étiquette revient avec `suggestion`, les étiquettes du tableau et
+comment les poser (dans la réponse MCP, sur la sortie d'erreur pour la commande). Dans l'application, et pour la
+commande tapée à la main, la priorité reste facultative.
+
 **Un paramètre inconnu est refusé**, jamais ignoré : l'appel échoue sans rien écrire, et l'erreur nomme le
 paramètre, celui qui était sans doute voulu, et ceux que l'outil prend. Exemple : `labels` dans `update_card`
 donne « did you mean addLabels? », `column` y donne « use move_card ». Le schéma publié aux clients le dit

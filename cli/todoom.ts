@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
-import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type DeletionGuard, type NewCard } from "./store";
+import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type CardView, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
@@ -94,6 +94,7 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               --create-labels : crée les étiquettes qui manquent
                                               --template : part d'un modèle de carte
                                               --parent : fait partie de cette carte (lien part-of)
+                                              --priority : obligatoire pour un agent (voir plus bas)
   todoom templates                            modèles de carte : les tiens, puis bug, feature et audit
   todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>]
                 [--item <texte>]... [--label <nom>]... [--priority <nom> | --no-priority]
@@ -216,7 +217,8 @@ Lancée par un agent (sans terminal, ou avec TODOOM_AGENT ou --as), la commande 
 les garde-fous du serveur MCP : « delete » et « board purge » attendent 24 h
 après l'archivage ou la corbeille (la purge prend d'abord un instantané), et
 « attach » ne joint qu'un fichier des dossiers --attach-from (sinon le dossier
-courant). --by-hand les lève : à taper soi-même, jamais par un agent.`;
+courant). « create » et « create-many » y demandent une priorité par carte, et
+suggèrent les étiquettes du tableau. --by-hand les lève : à taper soi-même, jamais par un agent.`;
 
 /** "-" means: read the text from stdin, for long descriptions and reports. */
 const text = (v: string | undefined) => (v === "-" ? readFileSync(0, "utf8") : v);
@@ -267,6 +269,13 @@ export async function main(argv: string[]): Promise<number> {
   // Run by an agent (no terminal, TODOOM_AGENT, --as): the MCP server's guards (TOD-231).
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
+
+  /** Shows new cards; an agent that gave them no label is told those of the board, on the error output (TOD-283). */
+  const created = (board: string, made: CardView | CardView[]) => {
+    out(made);
+    const suggestion = byAgent ? store().labelSuggestion(board, [made].flat()) : null;
+    if (suggestion) console.error(JSON.stringify({ suggestion }));
+  };
 
   // Older than the app of this computer (TOD-263): said once, on the error output, JSON untouched.
   if (!["serve", "mcp"].includes(command)) {
@@ -565,7 +574,7 @@ export async function main(argv: string[]): Promise<number> {
 
     case "create-many":
       need(2, "create-many <tableau> <fichier.json | -> [--create-labels]");
-      out(store().createMany(rest[0], jsonList(rest[1]) as NewCard[], { createLabels: o["create-labels"] }));
+      created(rest[0], store().createMany(rest[0], jsonList(rest[1]) as NewCard[], { createLabels: o["create-labels"], needPriority: byAgent }));
       return 0;
 
     case "link-many":
@@ -661,7 +670,8 @@ export async function main(argv: string[]): Promise<number> {
 
     case "create":
       need(2, "create <tableau> <titre> [--column <nom>]");
-      out(
+      created(
+        rest[0],
         store().create(rest[0], rest.slice(1).join(" "), {
           column: o.column,
           description: text(o.description),
@@ -671,6 +681,7 @@ export async function main(argv: string[]): Promise<number> {
           due: o.due ?? null,
           template: o.template,
           parent: o.parent,
+          needPriority: byAgent,
         }),
       );
       return 0;
