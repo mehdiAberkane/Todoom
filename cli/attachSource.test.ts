@@ -89,7 +89,7 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
 
   it("attach_file takes a file of --attach-from and refuses the others", async () => {
     const call = await connect({ attachFrom: [work] });
-    const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte" })).text).ref;
+    const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte", priority: "P2" })).text).ref;
     const ok = await call("attach_file", { card, path: put(join(work, "capture.png")) });
     expect(ok.error).toBe(false);
     expect(JSON.parse(ok.text).name).toBe("capture.png");
@@ -101,7 +101,7 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
 
   it("does not delete for good what was just trashed or archived (TOD-150)", async () => {
     const call = await connect({});
-    const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte" })).text).ref;
+    const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte", priority: "P2" })).text).ref;
     await call("archive_card", { card });
     const soon = await call("delete_card", { card });
     expect(soon.error).toBe(true);

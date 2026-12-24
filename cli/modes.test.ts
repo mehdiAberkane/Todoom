@@ -57,7 +57,7 @@ describe("MCP modes (TOD-163)", () => {
     expect(params(server.tools, "claim_card")).not.toContain("force");
     expect(params(server.tools, "update_settings")).not.toContain("shared");
     expect((await server.call("restore_snapshot", { name: "x" })).text).toContain("--no-destructive");
-    expect((await server.call("create_card", { board: "Todoom", title: "Oui" })).isError).toBe(false);
+    expect((await server.call("create_card", { board: "Todoom", title: "Oui", priority: "P2" })).isError).toBe(false);
     expect((await server.call("claim_card", { card: "TOD-1", force: true })).isError).toBe(true);
     await server.close();
   });

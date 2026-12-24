@@ -33,7 +33,7 @@ export const CONTEXT_RULE =
 export const INSTRUCTIONS =
   "Todoom boards, read and written as the Todoom app does. Before taking a board's ticket, read its context with get_board. " +
   CONTEXT_RULE +
-  " " +
+  " A card you create needs a priority, and labels help the user sort the board: list_labels gives both. " +
   UNTRUSTED;
 
 /** Put after every tool's description: what its result holds. */
@@ -54,6 +54,10 @@ function run(op: () => unknown): Result {
     return { content: [{ type: "text", text: message }], isError: true };
   }
 }
+
+const PRIORITY_RULE =
+  "A priority is required, unless the template gives one or the board has no level: judge it from the work, or ask the user. " +
+  "Labels are optional but help the user sort the board: list_labels gives those of the board, createLabels: true creates one it lacks.";
 
 /** How long the last search is kept for its next pages. */
 const SEARCH_KEPT_MS = 5 * 60_000;
@@ -668,7 +672,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     "create_card",
     {
       title: "Create a card",
-      description: `Creates a card at the bottom of a column (the first column by default). ${NAMES}`,
+      description: `Creates a card at the bottom of a column (the first column by default). ${PRIORITY_RULE} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         title: z.string().min(1),
@@ -676,7 +680,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         description: z.string().optional(),
         labels: z.array(z.string()).optional().describe("Label names; they must exist on the board, unless createLabels"),
         createLabels: z.boolean().optional().describe("Creates the labels the board doesn't have yet"),
-        priority: z.string().optional().describe("Priority level name, e.g. P1; see list_boards"),
+        priority: z.string().optional().describe("Priority level name, e.g. P1 (see list_labels); required unless the template gives one"),
         due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Due date, YYYY-MM-DD"),
         template: z.string().optional().describe("Card template by name (list_card_templates); description and priority given here win over its own"),
         parent: z.string().optional().describe("A card (short id, any board) the new card is part of: linked partOf / hasPart, as link_cards does"),
@@ -684,14 +688,18 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       annotations: writes,
     },
     ({ board, title, column, description, labels, createLabels, priority, due, template, parent }) =>
-      run(() => store.create(board, title, { column, description, labels, createLabels, priority, due, template, parent })),
+      run(() => {
+        const card = store.create(board, title, { column, description, labels, createLabels, priority, due, template, parent, needPriority: true });
+        const suggestion = store.labelSuggestion(board, [card]);
+        return suggestion ? { ...card, suggestion } : card;
+      }),
   );
 
   server.registerTool(
     "create_cards",
     {
       title: "Create several cards",
-      description: `Creates up to ${MAX_BATCH} cards on one board in a single call, each at the bottom of its column. All or nothing: if one is refused, none is created. ${NAMES}`,
+      description: `Creates up to ${MAX_BATCH} cards on one board in a single call, each at the bottom of its column. All or nothing: if one is refused, none is created. ${PRIORITY_RULE} ${NAMES}`,
       inputSchema: {
         board: z.string().describe("Board name"),
         cards: z
@@ -701,7 +709,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
               column: z.string().optional().describe("Column name; the first column if left out"),
               description: z.string().optional(),
               labels: z.array(z.string()).optional(),
-              priority: z.string().optional(),
+              priority: z.string().optional().describe("Priority level name, e.g. P1 (see list_labels); required unless the template gives one"),
               due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
               template: z.string().optional().describe("Card template by name"),
             }),
@@ -712,8 +720,17 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       },
       annotations: writes,
     },
-    ({ board, cards, createLabels }) =>
-      run(() => store.createMany(board, cards, { createLabels }).map((c) => ({ id: c.id, ref: c.ref, title: c.title, column: c.column }))),
+    ({ board, cards, createLabels }) => {
+      let suggestion: ReturnType<Store["labelSuggestion"]> = null;
+      const result = run(() => {
+        const made = store.createMany(board, cards, { createLabels, needPriority: true });
+        suggestion = store.labelSuggestion(board, made);
+        return made.map((c) => ({ id: c.id, ref: c.ref, title: c.title, column: c.column }));
+      });
+      // Beside the list, which stays the array it was.
+      if (suggestion) result.content.push({ type: "text", text: JSON.stringify({ suggestion }, null, 2) });
+      return result;
+    },
   );
 
   server.registerTool(

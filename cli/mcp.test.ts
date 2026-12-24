@@ -52,7 +52,7 @@ const text = (r: { content: { text: string }[] }) => r.content.map((c) => c.text
 
 describe("unknown parameters (TOD-118)", () => {
   it("are refused by name, with the one meant, and nothing is written", async () => {
-    const made = await call("create_card", { board: "Todoom", title: "Carte" });
+    const made = await call("create_card", { board: "Todoom", title: "Carte", priority: "P2" });
     expect(made.isError).toBeFalsy();
     const ref = JSON.parse(text(made)).ref;
 
@@ -69,7 +69,7 @@ describe("unknown parameters (TOD-118)", () => {
   });
 
   it("point to the tool that makes the change, or to a name that differs only by its case", async () => {
-    const ref = JSON.parse(text(await call("create_card", { board: "Todoom", title: "Carte" }))).ref;
+    const ref = JSON.parse(text(await call("create_card", { board: "Todoom", title: "Carte", priority: "P2" }))).ref;
     expect(text(await call("update_card", { card: ref, column: "En cours" }))).toMatch(/"column" \(use move_card\)/);
     expect(text(await call("update_card", { card: ref, merge_request_url: "https://x/1" }))).toMatch(/"merge_request_url" \(did you mean mergeRequestUrl\?\)/);
     expect(text(await call("add_comment", { card: ref, body: "Fait" }))).toMatch(/"body" \(did you mean text\?\)/);
