@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- La page Métriques donne le nombre total de cartes de chaque tableau (colonne « Total » du tableau par tableau) : terminées et abandonnées comprises, sans les archivées.
+
 ## v0.35.1
 
 - **Les catégories se glissent dans la liste de gauche.** Prends une catégorie par son nom et dépose-la plus haut ou plus bas, avec ses tableaux ; l'ordre vaut pour tous tes ordinateurs. Au clavier : Espace, les flèches, puis Espace. Les tableaux sans catégorie restent en tête de liste.

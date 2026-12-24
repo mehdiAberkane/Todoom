@@ -44,6 +44,13 @@ const now = new Date("2026-11-18T10:00:00.000Z");
 const m = boardMetrics(board, cards, (id) => history[id] ?? [], now);
 
 describe("board metrics", () => {
+  it("counts every card on the board, done included, archived and waiting ones left out", () => {
+    expect(m.total).toBe(3);
+    const waiting = card("e", "todo", { wakeOn: "2026-11-25" }); // a routine's next card, off the board until then
+    expect(boardMetrics(board, [...cards, waiting], (id) => history[id] ?? [], now).total).toBe(3);
+    expect(combined([m, m]).total).toBe(6);
+  });
+
   it("counts cards per column, open and overdue ones", () => {
     expect(m.byColumn.map((c) => c.count)).toEqual([1, 1, 1]); // the archived card isn't on the board
     expect(m.open).toBe(2);

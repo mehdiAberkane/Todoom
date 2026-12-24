@@ -228,6 +228,8 @@ export const fr = {
   "metrics.categories": "Catégories",
   "metrics.boards": "Tableaux",
   "metrics.open": "Ouverts",
+  "metrics.total": "Total",
+  "metrics.totalTitle": "Toutes les cartes du tableau, terminées et abandonnées comprises, sans les archivées",
   "metrics.overdue": "En retard",
   "metrics.doneThisWeek": "Terminés cette semaine",
   "metrics.doneWeeks": "{n} sur 8 semaines",

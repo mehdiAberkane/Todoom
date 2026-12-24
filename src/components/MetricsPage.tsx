@@ -142,6 +142,7 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
               <thead>
                 <tr>
                   <th>{t("metrics.board")}</th>
+                  <th title={t("metrics.totalTitle")}>{t("metrics.total")}</th>
                   <th>{t("metrics.open")}</th>
                   <th>{t("metrics.overdue")}</th>
                   <th>{t("metrics.done8")}</th>
@@ -158,6 +159,7 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
                           {m.board.name}
                         </button>
                       </td>
+                      <td>{m.total}</td>
                       <td>{m.open}</td>
                       <td className={m.overdue ? "warn" : ""}>{m.overdue}</td>
                       <td>{m.weekly.reduce((n, w) => n + w.count, 0)}</td>

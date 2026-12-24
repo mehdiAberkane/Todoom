@@ -227,6 +227,8 @@ export const en: Record<Key, string> = {
   "metrics.categories": "Categories",
   "metrics.boards": "Boards",
   "metrics.open": "Open",
+  "metrics.total": "Total",
+  "metrics.totalTitle": "Every card on the board, done and abandoned ones included, archived ones left out",
   "metrics.overdue": "Overdue",
   "metrics.doneThisWeek": "Done this week",
   "metrics.doneWeeks": "{n} over 8 weeks",
