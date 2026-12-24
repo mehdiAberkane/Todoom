@@ -2,6 +2,7 @@
 // and durations come from the cards' history (see timeline.ts).
 import type { Board, Card, Column, HistoryEvent } from "../types";
 import { isClosed, roleByName } from "./links";
+import { isAsleep } from "./recurring";
 import { datesOf, finishedPerWeek, staysOf, timeByColumn, weekOf } from "./timeline";
 import { toISODate } from "./utils";
 
@@ -18,6 +19,8 @@ export interface BoardMetrics {
   board: Board;
   /** Cards on the board now (not archived) by column, in column order. */
   byColumn: { column: Column; count: number }[];
+  /** Every card on the board now, open, done and abandoned: not archived, not a routine's next card still waiting. */
+  total: number;
   open: number;
   overdue: number;
   /** Oldest first, for the last 8 weeks. */
@@ -55,6 +58,7 @@ export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: st
   return {
     board,
     byColumn,
+    total: live.filter((c) => !isAsleep(c, today)).length,
     open: openCards.length,
     overdue,
     weekly: finishedPerWeek(board, cards, historyOf, 8, now),
@@ -68,6 +72,7 @@ export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: st
 export function combined(list: BoardMetrics[]) {
   const weekly = (list[0]?.weekly ?? []).map((w, i) => ({ week: w.week, count: list.reduce((n, m) => n + (m.weekly[i]?.count ?? 0), 0) }));
   return {
+    total: list.reduce((n, m) => n + m.total, 0),
     open: list.reduce((n, m) => n + m.open, 0),
     overdue: list.reduce((n, m) => n + m.overdue, 0),
     weekly,
