@@ -145,6 +145,8 @@ noms possibles quand un nom n'est pas reconnu.
 - **Cartes** : par leur identifiant court (`SOL-42`, casse ignorée), leur identifiant, ou un début unique d'au moins 4 caractères de celui-ci. Les réponses donnent l'identifiant court dans `ref`.
 - **Liens** : une carte qui dépend d'une carte non terminée est marquée « Bloquée » sur le tableau. Une carte compte comme terminée quand elle est archivée ou dans une colonne nommée « Terminé », « Done », « Fait »…
 - **Archive à part** : 30 jours après son archivage, l'application range une carte dans `boards/<id>/archive/<carte>/`, avec ses commentaires, son historique et ses pièces jointes. Ce dossier n'est lu qu'à la demande : `cards --archived`, `search --archived`, `show`, `restore` et `delete` y trouvent encore la carte (`show` dit `filedAway: true`). Un lien vers elle compte comme terminé.
+- **Options** : une option que la commande lancée n'utilise pas est refusée, avec celle qui convient quand
+  elle se devine, et rien n'est écrit : `todoom claim <carte> --column …` répond « tu voulais dire --move ? ».
 - **Texte long** : `-` à la place du texte le lit sur l'entrée standard :
   `Get-Content rapport.md | todoom comment <carte> -`.
 

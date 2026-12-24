@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - La page Métriques donne le nombre total de cartes de chaque tableau (colonne « Total » du tableau par tableau) : terminées et abandonnées comprises, sans les archivées.
+- La commande `todoom` refuse une option que la commande lancée n'utilise pas, au lieu de l'ignorer : `todoom claim TOD-12 --column "En cours"` prenait la carte sans la déplacer. Le message nomme l'option, propose la bonne (`--move`) et liste celles qui existent ; rien n'est écrit.
 
 ## v0.35.1
 

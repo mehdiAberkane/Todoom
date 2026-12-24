@@ -9,6 +9,7 @@ import { findDataDir, identity, listed, normalize, Store, TodoomError, type Boar
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { serveMcp } from "./mcp";
+import { OPTIONS, refuseUnknown, refuseUnused } from "./options";
 import { ntfyTarget, startNtfy } from "./ntfy";
 import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
@@ -245,111 +246,17 @@ function out(value: unknown) {
 }
 
 export async function main(argv: string[]): Promise<number> {
+  refuseUnknown(argv);
   const { values: o, positionals: args } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: {
-      dir: { type: "string" },
-      as: { type: "string" },
-      all: { type: "boolean" },
-      archived: { type: "boolean" },
-      column: { type: "string" },
-      search: { type: "string" },
-      title: { type: "string" },
-      description: { type: "string" },
-      append: { type: "string" },
-      label: { type: "string", multiple: true },
-      "create-labels": { type: "boolean" },
-      color: { type: "string" },
-      "color-by-priority": { type: "string" },
-      unlabel: { type: "string", multiple: true },
-      priority: { type: "string" },
-      "no-priority": { type: "boolean" },
-      branch: { type: "string" },
-      "no-branch": { type: "boolean" },
-      mr: { type: "string" },
-      "mr-state": { type: "string" },
-      "no-mr": { type: "boolean" },
-      move: { type: "string" },
-      board: { type: "string" },
-      "attach-from": { type: "string", multiple: true },
-      "allow-immediate-delete": { type: "boolean" },
-      "by-hand": { type: "boolean" },
-      "read-only": { type: "boolean" },
-      "no-destructive": { type: "boolean" },
-      conversation: { type: "string" },
-      claimed: { type: "string" },
-      since: { type: "string" },
-      timeout: { type: "string" },
-      force: { type: "boolean" },
-      shared: { type: "boolean" },
-      due: { type: "string" },
-      "no-due": { type: "boolean" },
-      start: { type: "string" },
-      "no-start": { type: "boolean" },
-      estimate: { type: "string" },
-      "no-estimate": { type: "boolean" },
-      remind: { type: "string" },
-      "no-remind": { type: "boolean" },
-      repeat: { type: "string" },
-      "no-repeat": { type: "boolean" },
-      "no-color": { type: "boolean" },
-      sort: { type: "string" },
-      limit: { type: "string" },
-      period: { type: "string" },
-      who: { type: "string" },
-      kind: { type: "string" },
-      days: { type: "string" },
-      "no-limit": { type: "boolean" },
-      "archive-after": { type: "string" },
-      "no-archive": { type: "boolean" },
-      role: { type: "string" },
-      collapse: { type: "boolean" },
-      expand: { type: "boolean" },
-      key: { type: "string" },
-      "no-repo": { type: "boolean" },
-      "branch-format": { type: "string" },
-      "no-branch-format": { type: "boolean" },
-      "on-merge": { type: "string" },
-      "merge-column": { type: "string" },
-      "dependency-done-at": { type: "string" },
-      category: { type: "string" },
-      "no-category": { type: "boolean" },
-      working: { type: "string" },
-      "no-working": { type: "boolean" },
-      name: { type: "string" },
-      waiting: { type: "boolean" },
-      before: { type: "string" },
-      after: { type: "string" },
-      add: { type: "string", multiple: true },
-      check: { type: "string", multiple: true },
-      uncheck: { type: "string", multiple: true },
-      remove: { type: "string", multiple: true },
-      top: { type: "boolean" },
-      save: { type: "boolean" },
-      csv: { type: "boolean" },
-      details: { type: "boolean" },
-      template: { type: "string" },
-      parent: { type: "string" },
-      from: { type: "string" },
-      rename: { type: "string" },
-      item: { type: "string", multiple: true },
-      repo: { type: "string" },
-      section: { type: "string" },
-      set: { type: "string" },
-      replace: { type: "boolean" },
-      guide: { type: "boolean" },
-      fix: { type: "boolean" },
-      host: { type: "string" },
-      port: { type: "string" },
-      static: { type: "string" },
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-    },
+    options: OPTIONS,
   });
   const [command, ...rest] = args;
   if (o.version) return (console.log(VERSION), 0);
   if (o.help || !command || command === "help") return (console.log(HELP), 0);
+  // Before anything is read or written: an option of another command was dropped without a word (TOD-282).
+  refuseUnused(command, rest, Object.keys(o));
 
   const need = (n: number, usage: string) => {
     if (rest.length < n) throw new TodoomError(`Usage : todoom ${usage}`);
