@@ -1,0 +1,4 @@
+{
+  "gitlabRuns": "query($path: ID!) { project(fullPath: $path) { pipelines(first: 30) { nodes { iid name status source ref refPath sha path createdAt startedAt finishedAt updatedAt mergeRequest { iid } commit { title } } } } }",
+  "gitlabJobs": "query($path: ID!, $run: ID!) { project(fullPath: $path) { pipeline(iid: $run) { stages { nodes { name } } jobs(first: 100, retried: false) { count nodes { id name status stage { name } createdAt queuedAt startedAt finishedAt webPath allowFailure } } } } }"
+}

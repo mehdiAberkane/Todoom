@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Board, BoardCategory, Card, CustomTemplate } from "./types";
 
-import { backend, isTauri } from "./lib/backend";
+import { backend, isServed, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
@@ -62,6 +62,7 @@ import type { Waiting } from "./lib/folderSwitch";
 // Pages read when they are first shown (TOD-252).
 const SettingsPage = lazy(() => import("./components/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const HealthSection = lazy(() => import("./components/HealthSection").then((m) => ({ default: m.HealthSection })));
+const CiPage = lazy(() => import("./components/CiPage").then((m) => ({ default: m.CiPage })));
 const MetricsPage = lazy(() => import("./components/MetricsPage").then((m) => ({ default: m.MetricsPage })));
 const CategoryPage = lazy(() => import("./components/CategoryPage").then((m) => ({ default: m.CategoryPage })));
 const CalendarPage = lazy(() => import("./components/CalendarPage").then((m) => ({ default: m.CalendarPage })));
@@ -148,7 +149,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   }, [waiting, waitingRef]);
   const [boardId, setBoardId] = useState(() => localGet("todoom-board"));
   // The page shown in place of a board, if any; the metrics page carries its scope ("all", a board id or "category:<id>").
-  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | { metrics: string } | { view: string } | { category: string }>(null);
+  const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | "ci" | { metrics: string } | { view: string } | { category: string }>(null);
   // Saved views (TOD-166). `viewRound` redraws a board whose filter a view has just changed.
   const [views, setViews] = useState(loadViews);
   const [viewRound, setViewRound] = useState(0);
@@ -160,6 +161,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const showMyWork = page === "myWork";
   const showCalendar = page === "calendar";
   const showActivity = page === "activity";
+  const showCi = page === "ci";
   const metrics = page && typeof page === "object" && "metrics" in page ? page.metrics : null;
   const shownView = page && typeof page === "object" && "view" in page ? views.find((v) => v.id === page.view) : undefined;
   // Categories of boards (TOD-203): their list is in the shared settings, each board says its own.
@@ -494,6 +496,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     { id: "mywork", label: t("palette.myWork"), run: () => setPage("myWork") },
     { id: "calendar", label: t("palette.calendar"), run: () => setPage("calendar") },
     { id: "activity", label: t("palette.activity"), run: () => setPage("activity") },
+    ...(isServed ? [] : [{ id: "ci", label: t("palette.ci"), run: () => setPage("ci") }]),
     { id: "metrics", label: t("palette.metrics"), run: () => openMetrics(board && !page ? board.id : "all") },
     ...activeBoards.map((b) => ({ id: `board:${b.id}`, label: t("palette.goTo", { name: b.name }), hint: b.key, run: () => openBoard(b.id) })),
     ...categories.map((c) => ({ id: `category:${c.id}`, label: t("palette.goToCategory", { name: c.name }), run: () => setPage({ category: c.id }) })),
@@ -553,6 +556,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         calendarOpen={showCalendar}
         calendarCount={urgentCount}
         onOpenCalendar={() => setPage("calendar")}
+        ciOpen={showCi}
+        onOpenCi={isServed ? undefined : () => setPage("ci")}
         activityOpen={showActivity}
         onOpenActivity={() => setPage("activity")}
         onOpenMetrics={() => openMetrics("all")}
@@ -655,6 +660,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             onOpenCard={openElsewhere}
             onReschedule={(card, due) => actions.saveCard(rescheduled(card, due))}
           />
+        ) : showCi ? (
+          <CiPage boards={activeBoards} />
         ) : metrics ? (
           <MetricsPage
             boards={activeBoards}

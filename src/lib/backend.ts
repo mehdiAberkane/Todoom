@@ -79,6 +79,8 @@ export interface Backend {
   /** The open pull/merge requests of a repository, as gh or glab print them (see reviews.ts). */
   /** The open and recently merged PR/MR of a repository, as gh's or glab's GraphQL answer. */
   listReviews(forge: string, host: string, path: string): Promise<string>;
+  /** The CI of a repository, as gh or glab answers: its latest runs, or the jobs of one of them (ci.ts). */
+  readCi(forge: string, host: string, path: string, run?: string): Promise<string>;
   /** Writes how long a look at the repositories took in the app's log (TOD-251). */
   logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
@@ -148,6 +150,7 @@ const tauriBackend: Backend = {
   readInbox: (name) => invoke<string>("read_inbox", { name }),
   removeInbox: (name) => invoke("remove_inbox", { name }),
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
+  readCi: (forge, host, path, run) => invoke<string>("read_ci", { forge, host, path, run: run ?? null }),
   logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
@@ -289,6 +292,21 @@ function writeFs(fs: Record<string, string>) {
   localStorage.setItem(FS_KEY, JSON.stringify(fs));
 }
 
+/** What a test says gh or glab answered, with the application's questions about the host and the repository. */
+function forgeOutput(store: string, forge: string, host: string, path: string, suffix = ""): string {
+  // The same rule as the app: a host other than the default ones is asked first.
+  const choice = readForgeHosts()[host];
+  if (!["github.com", "gitlab.com"].includes(host) && choice !== true) throw new Error(`${choice === false ? "refused" : "unapproved"}:${host}`);
+  const repo = `${host}/${path}`.toLowerCase();
+  const repoChoice = readForgeRepos()?.[`${forge}:${repo}`];
+  if (repoChoice !== true) throw new Error(`${repoChoice === false ? "refusedrepo" : "unapprovedrepo"}:${repo}`);
+  const all = JSON.parse(localStorage.getItem(store) ?? "{}") as Record<string, string>;
+  const output = all[`${forge}:${host}/${path}${suffix}`];
+  if (output === undefined) throw new Error("desktop");
+  if (output.startsWith("error:")) throw new Error(output.slice(6));
+  return output;
+}
+
 const browserBackend: Backend = {
   kind: "browser",
   getDataDir: async () => t("dev.browserDataDir"),
@@ -401,19 +419,9 @@ const browserBackend: Backend = {
   },
   // No gh or glab in a browser: a test puts their output in localStorage, by "forge:host/path".
   logReviewPass: async () => {},
-  listReviews: async (forge, host, path) => {
-    // The same rule as the app: a host other than the default ones is asked first.
-    const choice = readForgeHosts()[host];
-    if (!["github.com", "gitlab.com"].includes(host) && choice !== true) throw new Error(`${choice === false ? "refused" : "unapproved"}:${host}`);
-    const repo = `${host}/${path}`.toLowerCase();
-    const repoChoice = readForgeRepos()?.[`${forge}:${repo}`];
-    if (repoChoice !== true) throw new Error(`${repoChoice === false ? "refusedrepo" : "unapprovedrepo"}:${repo}`);
-    const all = JSON.parse(localStorage.getItem("todoom-reviews") ?? "{}") as Record<string, string>;
-    const output = all[`${forge}:${host}/${path}`];
-    if (output === undefined) throw new Error("desktop");
-    if (output.startsWith("error:")) throw new Error(output.slice(6));
-    return output;
-  },
+  listReviews: async (forge, host, path) => forgeOutput("todoom-reviews", forge, host, path),
+  // The same for the CI (TOD-285): "forge:host/path", then "#run" for a run's jobs.
+  readCi: async (forge, host, path, run) => forgeOutput("todoom-ci", forge, host, path, run ? `#${run}` : ""),
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
   forgeRepos: async () => readForgeRepos(),
