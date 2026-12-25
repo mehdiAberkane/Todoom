@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Board } from "../types";
 import { backend } from "../lib/backend";
-import { byStage, clock, elapsed, isFinished, isGoing, progressOf, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, isFinished, isGoing, progressOf, standingFailures, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
 import { forecast, jobKey, jobLate, type Forecast, type PastRun } from "../lib/ciPast";
-import { ciWatch, jobsKey } from "../lib/ciWatch";
+import { ciWatch, jobsKey, type CiState } from "../lib/ciWatch";
 import { t, tn } from "../lib/i18n";
 import { openExternal } from "../lib/open";
 import { hostAllowed } from "../lib/reviews";
@@ -103,6 +103,8 @@ export function CiPage({ boards }: { boards: Board[] }) {
         </section>
       )}
 
+      {watched.length > unread && <FinishedRuns watched={watched} state={state} now={now} />}
+
       {failed.length > 0 && (
         <section className="ci-errors" aria-label={t("ci.errors")}>
           <h2 className="ci-sub">{t("ci.errors")}</h2>
@@ -132,10 +134,94 @@ function StatusIcon({ status, optional }: { status: CiStatus; optional?: boolean
   );
 }
 
+/** Finished runs shown before « see more ». */
+const SHOWN_FINISHED = 15;
+const RESULTS = ["failure", "success", "canceled"] as const;
+
+/** The latest finished runs (TOD-287): the failures nobody has fixed yet, then the others. */
+function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: CiState; now: number }) {
+  const [project, setProject] = useState("");
+  const [result, setResult] = useState("");
+  const [limit, setLimit] = useState(SHOWN_FINISHED);
+  const from = watched.filter((w) => !project || w.key === project).map((w) => ({ w, runs: state.repos[w.key]?.runs ?? [] }));
+  // To the hour: the page redraws every second.
+  const hour = Math.floor(now / 3_600_000) * 3_600_000;
+  const latest = (a: { run: CiRun }, b: { run: CiRun }) => (b.run.finishedAt ?? b.run.createdAt).localeCompare(a.run.finishedAt ?? a.run.createdAt);
+  const failures = !result || result === "failure" ? from.flatMap(({ w, runs }) => standingFailures(runs, hour).map((run) => ({ w, run }))).sort(latest) : [];
+  const first = new Set(failures.map(({ w, run }) => jobsKey(w.repo, run)));
+  const others = from
+    .flatMap(({ w, runs }) => finishedRuns(runs).map((run) => ({ w, run })))
+    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && (!result || run.status === result))
+    .sort(latest);
+
+  // What broke those put first is read by itself, once.
+  const causes = failures.map(({ w, run }) => jobsKey(w.repo, run)).join(" ");
+  useEffect(() => {
+    void ciWatch.showJobs(failures.slice(0, SHOWN_FINISHED).map(({ w, run }) => ({ repo: w.repo, run })));
+    // The list through its keys: it is made again at each second.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [causes]);
+
+  const lines = (list: { w: WatchedRepo; run: CiRun }[]) => (
+    <ul className="ci-runs">
+      {list.map(({ w, run }) => (
+        <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} />
+      ))}
+    </ul>
+  );
+  return (
+    <section aria-label={t("ci.finished")}>
+      <div className="ci-finished-head">
+        <h2 className="ci-sub">{t("ci.finished")}</h2>
+        <select aria-label={t("ci.filterProject")} className="settings-select" value={project} onChange={(e) => setProject(e.target.value)}>
+          <option value="">{t("ci.allProjects")}</option>
+          {watched.map((w) => (
+            <option key={w.key} value={w.key}>
+              {w.board.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label={t("ci.filterResult")} className="settings-select" value={result} onChange={(e) => setResult(e.target.value)}>
+          <option value="">{t("ci.allResults")}</option>
+          {RESULTS.map((r) => (
+            <option key={r} value={r}>
+              {t(`ci.result.${r}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {failures.length > 0 && (
+        <>
+          <h3 className="ci-stage" title={t("ci.toFixTitle")}>
+            {t("ci.toFix", { n: failures.length })}
+          </h3>
+          {lines(failures)}
+          {others.length > 0 && <h3 className="ci-stage">{t("ci.latest")}</h3>}
+        </>
+      )}
+      {others.length > 0 ? lines(others.slice(0, limit)) : !failures.length && <p className="muted">{t("ci.noFinished")}</p>}
+      {others.length > limit && (
+        <button className="btn-ghost small ci-more" onClick={() => setLimit(limit + SHOWN_FINISHED)}>
+          {t("ci.more", { n: others.length - limit })}
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** One run: its project, where it is and since when; unfolded, its jobs. */
 function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number }) {
   const [open, setOpen] = useState(false);
-  const progress = jobs && progressOf(jobs);
+  const [unread, setUnread] = useState(false);
+  const going = isGoing(run.status);
+  const cause = run.status === "failure" && jobs ? causeOf(jobs) : null;
+  const toggle = () => {
+    setOpen(!open);
+    if (open || jobs || going) return;
+    setUnread(false);
+    void ciWatch.showJobs([{ repo: w.repo, run }], true).then(() => setUnread(!ciWatch.state.jobs[jobsKey(w.repo, run)]));
+  };
+  const progress = going && jobs ? progressOf(jobs) : undefined;
   const time = elapsed(run, now);
   const current = progress?.now[0];
   // GitLab names every job from the start; GitHub, only those whose turn has come.
@@ -144,7 +230,7 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
   return (
     <li className={`ci-run status-line status-${run.status}`}>
       <div className="ci-run-head">
-        <button className="ci-run-fold link-btn" onClick={() => setOpen(!open)} aria-expanded={open} title={t(open ? "ci.fold" : "ci.unfold")}>
+        <button className="ci-run-fold link-btn" onClick={toggle} aria-expanded={open} title={t(open ? "ci.fold" : "ci.unfold")}>
           <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           <StatusIcon status={run.status} />
           <strong>{w.board.name}</strong>
@@ -153,7 +239,8 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
           </span>
         </button>
         <span className="ci-time" title={t("ci.startedAt", { date: formatDateTime(run.startedAt ?? run.createdAt) })}>
-          {time === null ? t("ci.waitingFor", { time: clock(Math.max(0, now - Date.parse(run.createdAt))) }) : clock(time)}
+          {!going && run.finishedAt && <span className="muted">{formatDateTime(run.finishedAt)} · </span>}
+          {time === null ? !going ? "–" : t("ci.waitingFor", { time: clock(Math.max(0, now - Date.parse(run.createdAt))) }) : clock(time)}
         </span>
         {run.url && (
           <button className="icon-btn" onClick={() => openExternal(run.url)} title={t("ci.open")}>
@@ -176,7 +263,7 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
           <span className="muted">{t("ci.jobsDone", { done: progress.done, total })}</span>
         </div>
       )}
-      {jobs && (
+      {going && jobs && (
         <p className="ci-left">
           {usual ? (
             <>
@@ -189,6 +276,11 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
           )}
         </p>
       )}
+      {cause && (
+        <p className="ci-current ci-cause">
+          {t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job })}
+        </p>
+      )}
       {current && (
         <p className="ci-current">
           {current.job}
@@ -197,7 +289,7 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
         </p>
       )}
       {!current && !!progress?.queued && <p className="ci-current muted">{tn("ci.queued", progress.queued)}</p>}
-      {open && (jobs ? <JobList jobs={jobs} usual={usual} now={now} /> : <p className="muted">{t("ci.reading")}</p>)}
+      {open && (jobs ? <JobList jobs={jobs} usual={usual} now={now} /> : <p className="muted">{t(unread ? "ci.jobsUnread" : "ci.reading")}</p>)}
     </li>
   );
 }

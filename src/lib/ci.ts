@@ -264,6 +264,41 @@ export function progressOf({ jobs, total }: CiJobs): { done: number; total: numb
   };
 }
 
+/** A failure is put first for a week: after that, a branch left red is no news. */
+export const FAILURE_NEWS_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * The failed runs of a repository still to be looked at (TOD-287): of the last week, with no
+ * success since of the same CI on the same branch, the latest one only.
+ */
+export function standingFailures(runs: readonly CiRun[], now: number): CiRun[] {
+  const settled = new Set<string>();
+  // Newest first: the first one finished with a result says how that CI is on that branch.
+  return [...runs]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .filter((r) => {
+      if (r.status !== "failure" && r.status !== "success") return false;
+      const what = `${r.workflow} ${r.ref}`;
+      if (settled.has(what)) return false;
+      settled.add(what);
+      return r.status === "failure" && now - Date.parse(r.finishedAt ?? r.createdAt) <= FAILURE_NEWS_MS;
+    });
+}
+
+/** The finished runs, latest first. One skipped as a whole did nothing: left out. */
+export const finishedRuns = (runs: readonly CiRun[]): CiRun[] =>
+  runs.filter((r) => isFinished(r.status) && r.status !== "skipped").sort((a, b) => (b.finishedAt ?? b.createdAt).localeCompare(a.finishedAt ?? a.createdAt));
+
+/**
+ * What broke a run: its first job that failed (one allowed to fail doesn't count), and the
+ * step. Without any, the first one stopped: a machine that never came fails a run too.
+ */
+export function causeOf({ jobs }: CiJobs): { job: string; step: string | null } | null {
+  const first = (status: CiStatus) => jobs.filter((j) => j.status === status && !j.optional).sort((a, b) => (a.finishedAt ?? "").localeCompare(b.finishedAt ?? ""))[0];
+  const job = first("failure") ?? first("canceled");
+  return job ? { job: job.name, step: job.steps.find((s) => s.status === job.status)?.name ?? null } : null;
+}
+
 /** The time something has taken so far, or took; null when it hasn't started. */
 export function elapsed(of: Pick<CiStep, "startedAt" | "finishedAt"> & { status?: CiStatus }, now: number): number | null {
   if (!of.startedAt || of.status === "waiting") return null;

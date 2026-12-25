@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import cases from "./ciArgs.cases.json";
 import QUERIES from "./ciQueries.json";
-import { byStage, clock, elapsed, githubStatus, gitlabStatus, isGoing, parseJobs, parseRuns, progressOf } from "./ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, parseJobs, parseRuns, progressOf, standingFailures } from "./ci";
 import { ciArgs } from "./ciArgs";
 import { CI_FAST_MS, CI_LIMITED_MS, CI_SLOW_MS, CiWatch, jobsKey, nextCiLook } from "./ciWatch";
 import type { Repo } from "./reviews";
@@ -94,6 +94,48 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
     // GitHub dates a run that still waits.
     expect(elapsed({ status: "waiting", startedAt: T, finishedAt: null }, Date.parse(at(3)))).toBeNull();
     expect([7000, 760_000, 3_725_000].map(clock)).toEqual(["0:07", "12:40", "1:02:05"]);
+  });
+});
+
+describe("the finished runs (TOD-287)", () => {
+  const read = (...runs: unknown[]) => parseRuns("github", ghRuns(...runs), "github.com");
+  const now = Date.parse(at(60));
+
+  it("puts first the failures nobody has fixed since, on the same branch", () => {
+    const failed = (id: number, more = {}) => ghRun(id, "completed", "failure", more);
+    const ok = (id: number, more = {}) => ghRun(id, "completed", "success", more);
+    const ids = (...runs: unknown[]) => standingFailures(read(...runs), now).map((r) => r.id);
+    expect(ids(failed(1), ok(2))).toEqual([]);
+    expect(ids(ok(1), failed(2), failed(3))).toEqual(["3"]);
+    // Elsewhere, another CI, still running, canceled: none of them fixes it.
+    expect(ids(failed(1), ok(2, { head_branch: "feat" }), ok(3, { workflow_id: 8 }), ghRun(4, "in_progress"), ghRun(5, "completed", "cancelled"))).toEqual(["1"]);
+    // Old news.
+    expect(standingFailures(read(failed(1)), now + 8 * 86_400_000)).toEqual([]);
+  });
+
+  it("lists what finished, latest first, without what was skipped as a whole", () => {
+    expect(finishedRuns(read(ghRun(1, "completed", "success"), ghRun(2, "completed", "skipped"), ghRun(3, "completed", "cancelled"), ghRun(4, "queued"))).map((r) => r.id)).toEqual(["3", "1"]);
+  });
+
+  it("names the job and the step that broke", () => {
+    const j = (name: string, conclusion: string, end: number, steps: unknown[] = []) => ({ id: end, name, status: "completed", conclusion, started_at: T, completed_at: at(end), steps });
+    const jobs = parseJobs("github", ghJobs(j("checks", "failure", 9), j("test", "failure", 4, [{ name: "Tests", status: "completed", conclusion: "failure" }]), j("lint", "success", 1)), "github.com");
+    expect(causeOf(jobs)).toEqual({ job: "test", step: "Tests" });
+    expect(causeOf({ jobs: jobs.jobs.map((x) => ({ ...x, optional: true })), total: 3 })).toBeNull();
+    // No machine came: GitHub stops the job, and the run fails.
+    expect(causeOf({ jobs: jobs.jobs.map((x) => ({ ...x, status: x.name === "test" ? "canceled" : "success", steps: [] })), total: 3 })).toEqual({ job: "test", step: null });
+  });
+
+  it("reads the jobs of a finished run once, and again only later when that failed", async () => {
+    const readCi = vi.fn().mockRejectedValueOnce(new Error("failed:x")).mockResolvedValue(ghJobs());
+    const watch = new CiWatch({ readCi }, memory());
+    const wanted = [{ repo: GH, run: { id: "1" } }];
+    await watch.showJobs(wanted);
+    await watch.showJobs(wanted);
+    expect(readCi).toHaveBeenCalledTimes(1);
+    await watch.showJobs(wanted, true);
+    await watch.showJobs(wanted, true);
+    expect(readCi).toHaveBeenCalledTimes(2);
   });
 });
 

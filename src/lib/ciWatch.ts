@@ -158,6 +158,24 @@ export class CiWatch {
     }
   }
 
+  /** When the jobs of a finished run were last asked, and not had. */
+  private missed = new Map<string, number>();
+
+  /**
+   * The jobs of finished runs, when they are to be shown: asked once, they no longer change.
+   * One that couldn't be read is asked again later, or at once with `again`.
+   */
+  async showJobs(wanted: { repo: Repo; run: Pick<CiRun, "id"> }[], again = false): Promise<void> {
+    const due = wanted.filter(({ repo, run }) => {
+      const key = jobsKey(repo, run);
+      return !this.state.jobs[key] && (again || (this.missed.get(key) ?? 0) <= Date.now());
+    });
+    for (const { repo, run } of due) this.missed.set(jobsKey(repo, run), Date.now() + LEARN_AGAIN_MS);
+    await eachAtOnce(due, AT_ONCE, async ({ repo, run }) => {
+      await this.readJobs(repo, run).catch(() => {});
+    });
+  }
+
   /** The jobs of a run, asked now. */
   async readJobs(repo: Repo, run: Pick<CiRun, "id">): Promise<CiJobs> {
     const jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "jobs", run.id), repo.host);
