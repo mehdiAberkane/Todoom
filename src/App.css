@@ -1145,6 +1145,9 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .ci-progress { font-size: 12px; }
 .ci-progress .progress { flex: 1; margin: 0; }
 .ci-current { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.ci-finished-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.ci-cause { color: var(--danger-text); }
+.ci-more { margin-top: 8px; }
 .ci-left { margin: 4px 0 0; font-size: 12px; }
 .ci-late { color: var(--warn-text); }
 .ci-usual { min-width: 56px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
