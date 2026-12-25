@@ -2,8 +2,10 @@
 // where something runs, slowly elsewhere, never when the page is hidden. What was read
 // is kept while Todoom runs, so the page opens on it.
 import { backend, type Backend } from "./backend";
-import { isGoing, parseJobs, parseRuns, type CiJobs, type CiRun } from "./ci";
+import { isGoing, parseJobs, parseRuns, withJobs, workflowId, type CiJobs, type CiRun } from "./ci";
+import { keptPast, PAST_RUNS, pastOf, readPast, withPast, type PastByRepo, type PastRun } from "./ciPast";
 import { AT_ONCE, eachAtOnce } from "./reviewCache";
+import { localGet, localSet } from "./utils";
 import { repoKey, reviewError, type Repo, type ReviewError } from "./reviews";
 
 /** A repository with something under way. */
@@ -27,6 +29,8 @@ export interface CiRead {
 export interface CiState {
   repos: Record<string, CiRead>;
   jobs: Record<string, CiJobs>;
+  /** The successful runs the usual times come from, by repoKey (ciPast.ts). */
+  past: PastByRepo;
 }
 
 export const jobsKey = (repo: Repo, run: Pick<CiRun, "id">) => `${repoKey(repo)}#${run.id}`;
@@ -42,12 +46,29 @@ export function nextCiLook(read: CiRead | undefined): number {
 
 type Source = Pick<Backend, "readCi">;
 
+/** Where the past runs are kept: on this computer, never in Drive. */
+export interface PastStore {
+  load: () => string | null;
+  save: (text: string) => void;
+}
+const PAST_KEY = "todoom-ci-past";
+const onThisComputer: PastStore = { load: () => localGet(PAST_KEY), save: (text) => localSet(PAST_KEY, text) };
+/** Past runs that couldn't be read are asked again after this long. */
+export const LEARN_AGAIN_MS = 5 * 60_000;
+
 export class CiWatch {
-  state: CiState = { repos: {}, jobs: {} };
+  state: CiState;
+  /** When the past of a CI was last asked, by repository and workflow; Infinity once known for the run under way. */
+  private learned = new Map<string, number>();
   private listeners = new Set<() => void>();
   private looking: Promise<void> | null = null;
 
-  constructor(private from: Source = backend) {}
+  constructor(
+    private from: Source = backend,
+    private store: PastStore = onThisComputer,
+  ) {
+    this.state = { repos: {}, jobs: {}, past: readPast(store.load()) };
+  }
 
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -72,22 +93,74 @@ export class CiWatch {
   private async read(repo: Repo) {
     const key = repoKey(repo);
     try {
-      const runs = parseRuns(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path), repo.host);
+      const runs = parseRuns(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "runs"), repo.host);
       // Those that have just finished once more: their last job ended since.
       const before = new Set(this.state.repos[key]?.runs.filter((r) => isGoing(r.status)).map((r) => r.id));
       const wanted = runs.filter((r) => isGoing(r.status) || before.has(r.id)).slice(0, MAX_GOING);
       // The jobs before the runs: a line never shows without its progress.
       for (const run of wanted) await this.readJobs(repo, run).catch(() => {});
-      this.change({ repos: { ...this.state.repos, [key]: { at: Date.now(), runs, error: null } } });
+      const shown = runs.map((r) => withJobs(r, this.state.jobs[jobsKey(repo, r)]));
+      this.change({ repos: { ...this.state.repos, [key]: { at: Date.now(), runs: shown, error: null } } });
+      // Just finished: its times are those of the next ones.
+      this.keep(
+        key,
+        wanted.flatMap((run) => pastOf(run, this.state.jobs[jobsKey(repo, run)] ?? { jobs: [], total: 0 }) ?? []),
+      );
+      for (const run of wanted.filter((r) => isGoing(r.status))) await this.learn(repo, run, runs);
     } catch (e) {
       const runs = this.state.repos[key]?.runs ?? [];
       this.change({ repos: { ...this.state.repos, [key]: { at: Date.now(), runs, error: reviewError(e) } } });
     }
   }
 
+  private keep(key: string, more: PastRun[]) {
+    const news = more.filter((p) => p.jobs.length);
+    if (!news.length) return;
+    this.change({ past: { ...this.state.past, [key]: withPast(this.state.past[key] ?? [], news) } });
+    this.store.save(keptPast(this.state.past));
+  }
+
+  /**
+   * The last successful runs of a run's CI, for its usual times: among the latest runs,
+   * else asked for (a release comes long after the one before). Only those never read:
+   * a finished run doesn't change.
+   */
+  private async learn(repo: Repo, run: CiRun, latest: CiRun[]) {
+    const key = repoKey(repo);
+    const what = `${key} ${run.workflow} ${run.id}`;
+    if ((this.learned.get(what) ?? 0) > Date.now()) return;
+    this.learned.set(what, Date.now() + LEARN_AGAIN_MS);
+    const good = (runs: CiRun[]) => runs.filter((r) => r.workflow === run.workflow && r.status === "success" && r.id !== run.id);
+    try {
+      let from = good(latest);
+      if (from.length < PAST_RUNS && (this.state.past[key] ?? []).filter((p) => p.workflow === run.workflow).length < PAST_RUNS) {
+        const answer = await this.from.readCi(repo.forge, repo.host, repo.path, "past", workflowId(run));
+        from = good(parseRuns(repo.forge, answer, repo.host));
+      }
+      const have = new Set(this.state.past[key]?.map((p) => p.id));
+      let found = 0;
+      // A few more than needed: some say nothing (launched again in part).
+      for (const old of from.slice(0, PAST_RUNS + 3)) {
+        if (found >= PAST_RUNS) break;
+        if (have.has(old.id)) {
+          found++;
+          continue;
+        }
+        const jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "jobs", old.id), repo.host);
+        const kept = pastOf(old, jobs);
+        if (!kept) continue;
+        found++;
+        this.keep(key, [kept]);
+      }
+      this.learned.set(what, Infinity);
+    } catch {
+      // Offline, or asked too much: the page says there is no estimate, and this is tried again later.
+    }
+  }
+
   /** The jobs of a run, asked now. */
   async readJobs(repo: Repo, run: Pick<CiRun, "id">): Promise<CiJobs> {
-    const jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, run.id), repo.host);
+    const jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "jobs", run.id), repo.host);
     this.change({ jobs: { ...this.state.jobs, [jobsKey(repo, run)]: jobs } });
     return jobs;
   }

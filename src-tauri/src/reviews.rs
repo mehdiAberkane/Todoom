@@ -137,15 +137,16 @@ pub(crate) fn review_command(
     Ok(command)
 }
 
-/// The same for the CI/CD page: the latest runs, or the jobs of one.
+/// The same for the CI/CD page (see ci_args).
 pub(crate) fn ci_command(
     forge: &str,
     host: &str,
     path: &str,
-    run: Option<&str>,
+    what: &str,
+    id: Option<&str>,
     cfg: &Config,
 ) -> Result<(&'static str, Vec<String>), String> {
-    let command = ci_args(forge, host, path, run).ok_or("badrepo")?;
+    let command = ci_args(forge, host, path, what, id).ok_or("badrepo")?;
     forge_allowed(forge, host, path, cfg)?;
     Ok(command)
 }
@@ -247,33 +248,44 @@ static CI_QUERIES: std::sync::LazyLock<HashMap<String, String>> = std::sync::Laz
     serde_json::from_str(include_str!("../../src/lib/ciQueries.json")).expect("ciQueries.json")
 });
 
-/// A CI run's number, as the forge gave it: digits only, never an option or a path.
-pub(crate) fn is_ci_run(run: &str) -> bool {
-    (1..=20).contains(&run.len()) && run.chars().all(|c| c.is_ascii_digit())
+/// A run's or a workflow's number, as the forge gave it: digits only, never an option or a path.
+pub(crate) fn is_ci_id(id: &str) -> bool {
+    (1..=20).contains(&id.len()) && id.chars().all(|c| c.is_ascii_digit())
 }
 
-/// The command line for the CI of a repository: its latest runs, or the jobs of one of
-/// them (with their steps on GitHub: GitLab gives none). Read by ci.ts. The same cases
+/// The command line for the CI of a repository: its latest runs ("runs"), the jobs of one
+/// ("jobs", with their steps on GitHub: GitLab gives none), or the successful runs of a
+/// workflow ("past": a GitLab project has a single CI, no id there). Read by ci.ts. The same cases
 /// check it here and in ciArgs.ts.
 pub(crate) fn ci_args(
     forge: &str,
     host: &str,
     path: &str,
-    run: Option<&str>,
+    what: &str,
+    id: Option<&str>,
 ) -> Option<(&'static str, Vec<String>)> {
-    if !is_forge_host(host) || !is_forge_path(forge, path) || !run.is_none_or(is_ci_run) {
+    if !is_forge_host(host) || !is_forge_path(forge, path) || !id.is_none_or(is_ci_id) {
         return None;
     }
     let (tool, args) = match forge {
         "github" => {
-            let page = match run {
-                None => format!("repos/{path}/actions/runs?per_page=30"),
-                Some(run) => format!("repos/{path}/actions/runs/{run}/jobs?per_page=100"),
+            let page = match (what, id) {
+                ("runs", _) => "runs?per_page=30".to_string(),
+                ("jobs", Some(run)) => format!("runs/{run}/jobs?per_page=100"),
+                ("past", Some(flow)) => {
+                    format!("workflows/{flow}/runs?status=success&per_page=20")
+                }
+                _ => return None,
             };
-            ("gh", vec![page])
+            ("gh", vec![format!("repos/{path}/actions/{page}")])
         }
         "gitlab" => {
-            let name = run.map_or("gitlabRuns", |_| "gitlabJobs");
+            let (name, run) = match (what, id) {
+                ("runs", _) => ("gitlabRuns", None),
+                ("past", _) => ("gitlabPast", None),
+                ("jobs", Some(run)) => ("gitlabJobs", Some(run)),
+                _ => return None,
+            };
             let mut args = vec![
                 "graphql".into(),
                 "-f".into(),
@@ -439,18 +451,19 @@ pub(crate) async fn list_reviews(
     .await
 }
 
-/// The CI of a repository, as the tool answers: its latest runs, or the jobs of `run`.
+/// The CI of a repository, as the tool answers (see ci_args for what can be asked).
 #[tauri::command]
 pub(crate) async fn read_ci(
     app: AppHandle,
     forge: String,
     host: String,
     path: String,
-    run: Option<String>,
+    what: String,
+    id: Option<String>,
 ) -> Result<String, String> {
     blocking(app, move |app| {
         let cfg = app.state::<AppState>().config.lock().unwrap().clone();
-        let (tool, args) = ci_command(&forge, &host, &path, run.as_deref(), &cfg)?;
+        let (tool, args) = ci_command(&forge, &host, &path, &what, id.as_deref(), &cfg)?;
         run_review_tool(tool, &host, &args)
     })
     .await
@@ -580,12 +593,12 @@ mod tests {
             serde_json::from_str(include_str!("../../src/lib/ciArgs.cases.json")).unwrap();
         let text = |v: &serde_json::Value| v.as_str().unwrap().to_string();
         for case in cases.as_array().unwrap() {
-            let run = case["run"].as_str();
             let got = ci_args(
                 &text(&case["forge"]),
                 &text(&case["host"]),
                 &text(&case["path"]),
-                run,
+                &text(&case["what"]),
+                case["id"].as_str(),
             );
             let want = case["args"].as_array().map(|args| {
                 args.iter()
@@ -608,6 +621,7 @@ mod tests {
                 "github",
                 "github.com",
                 "Some/Repo",
+                "runs",
                 None,
                 &Config::default()
             )

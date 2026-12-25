@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Board } from "../types";
 import { backend } from "../lib/backend";
-import { byStage, clock, elapsed, isGoing, progressOf, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
+import { byStage, clock, elapsed, isFinished, isGoing, progressOf, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
+import { forecast, jobKey, jobLate, type Forecast, type PastRun } from "../lib/ciPast";
 import { ciWatch, jobsKey } from "../lib/ciWatch";
 import { t, tn } from "../lib/i18n";
 import { openExternal } from "../lib/open";
 import { hostAllowed } from "../lib/reviews";
 import { boardRepos, watchedRepos, type WatchedRepo } from "../lib/reviewWatch";
+import { formatDuration } from "../lib/timeline";
 import { formatDateTime } from "../lib/utils";
 import { RepoAccess } from "./RepoAccess";
 import { Consent, ReviewErrorText } from "./ReviewsPanel";
@@ -92,7 +94,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
           {going.length > 0 ? (
             <ul className="ci-runs">
               {going.map(({ w, run }) => (
-                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} now={now} />
+                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={state.past[w.key]} now={now} />
               ))}
             </ul>
           ) : (
@@ -131,11 +133,14 @@ function StatusIcon({ status, optional }: { status: CiStatus; optional?: boolean
 }
 
 /** One run: its project, where it is and since when; unfolded, its jobs. */
-function RunLine({ w, run, jobs, now }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; now: number }) {
+function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number }) {
   const [open, setOpen] = useState(false);
   const progress = jobs && progressOf(jobs);
   const time = elapsed(run, now);
   const current = progress?.now[0];
+  // GitLab names every job from the start; GitHub, only those whose turn has come.
+  const usual = jobs && past ? forecast(run, jobs, past, now, w.repo.forge === "gitlab") : null;
+  const total = (progress?.total ?? 0) + (usual?.coming.length ?? 0);
   return (
     <li className={`ci-run status-line status-${run.status}`}>
       <div className="ci-run-head">
@@ -163,13 +168,26 @@ function RunLine({ w, run, jobs, now }: { w: WatchedRepo; run: CiRun; jobs: CiJo
         </span>
         <span className="muted ci-run-title">{run.title}</span>
       </div>
-      {progress && progress.total > 0 && (
+      {progress && total > 0 && (
         <div className="ci-progress">
-          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={t("ci.progress")}>
-            <div className="progress-bar" style={{ width: `${(100 * progress.done) / progress.total}%` }} />
+          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={progress.done} aria-label={t("ci.progress")}>
+            <div className="progress-bar" style={{ width: `${(100 * progress.done) / total}%` }} />
           </div>
-          <span className="muted">{t("ci.jobsDone", { done: progress.done, total: progress.total })}</span>
+          <span className="muted">{t("ci.jobsDone", { done: progress.done, total })}</span>
         </div>
+      )}
+      {jobs && (
+        <p className="ci-left">
+          {usual ? (
+            <>
+              <span title={t("ci.leftTitle")}>{t(usual.atLeast ? "ci.leftAtLeast" : "ci.left", { time: formatDuration(usual.left) })}</span>
+              <span className="muted"> · {t("ci.usual", { time: formatDuration(usual.usual) })}</span>
+              {usual.late && <strong className="ci-late"> · {t("ci.late")}</strong>}
+            </>
+          ) : (
+            <span className="muted">{t("ci.noPast")}</span>
+          )}
+        </p>
       )}
       {current && (
         <p className="ci-current">
@@ -179,13 +197,13 @@ function RunLine({ w, run, jobs, now }: { w: WatchedRepo; run: CiRun; jobs: CiJo
         </p>
       )}
       {!current && !!progress?.queued && <p className="ci-current muted">{tn("ci.queued", progress.queued)}</p>}
-      {open && (jobs ? <JobList jobs={jobs} now={now} /> : <p className="muted">{t("ci.reading")}</p>)}
+      {open && (jobs ? <JobList jobs={jobs} usual={usual} now={now} /> : <p className="muted">{t("ci.reading")}</p>)}
     </li>
   );
 }
 
-/** The jobs of a run, by stage on GitLab. */
-export function JobList({ jobs, now }: { jobs: CiJobs; now: number }) {
+/** The jobs of a run, by stage on GitLab, then those expected from the last one. */
+function JobList({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; now: number }) {
   if (!jobs.jobs.length) return <p className="muted">{t("ci.noJobs")}</p>;
   return (
     <div className="ci-stages">
@@ -194,17 +212,51 @@ export function JobList({ jobs, now }: { jobs: CiJobs; now: number }) {
           {stage && <h3 className="ci-stage">{stage}</h3>}
           <ul className="ci-jobs">
             {group.map((job) => (
-              <JobLine key={job.id} job={job} now={now} />
+              <JobLine key={job.id} job={job} usual={usual} now={now} />
             ))}
           </ul>
         </div>
       ))}
+      {!!usual?.coming.length && (
+        <div>
+          <h3 className="ci-stage" title={t("ci.comingTitle")}>
+            {t("ci.coming")}
+          </h3>
+          <ul className="ci-jobs">
+            {usual.coming.map((job) => (
+              <li key={jobKey(job)} className="ci-job ci-step-waiting">
+                <span className="ci-job-fold">
+                  <StatusIcon status="waiting" />
+                  <span className="ci-job-name">{job.name}</span>
+                </span>
+                <Usual ms={usual.jobs[jobKey(job)]?.ms} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {jobs.total > jobs.jobs.length && <p className="muted">{t("ci.moreJobs", { n: jobs.total - jobs.jobs.length })}</p>}
     </div>
   );
 }
 
-function JobLine({ job, now }: { job: CiJob; now: number }) {
+/** « ~ 6:40 »: what it usually takes. */
+function Usual({ ms }: { ms: number | undefined }) {
+  if (!ms) return null;
+  return (
+    <span className="ci-usual" title={t("ci.usualTitle")}>
+      ~ {clock(ms)}
+    </span>
+  );
+}
+
+/** A wait for a machine worth showing beside the work. */
+const LONG_WAIT_MS = 60_000;
+
+function JobLine({ job, usual: all, now }: { job: CiJob; usual: Forecast | null; now: number }) {
+  const usual = all?.jobs[jobKey(job)];
+  const waitedFor = job.startedAt && job.queuedAt ? Date.parse(job.startedAt) - Date.parse(job.queuedAt) : 0;
+  const late = jobLate(job, usual, now);
   // The one at work, and the one that broke, show their steps by themselves.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? (job.status === "running" || job.status === "failure");
@@ -227,7 +279,15 @@ function JobLine({ job, now }: { job: CiJob; now: number }) {
         ) : (
           <span className="ci-job-fold">{name}</span>
         )}
-        <span className="ci-time">{time !== null ? clock(time) : waited !== null ? <span className="muted">{t("ci.waitingFor", { time: clock(waited) })}</span> : ""}</span>
+        {waitedFor >= LONG_WAIT_MS && (
+          <span className="ci-time muted" title={t("ci.waitedTitle")}>
+            {t("ci.waited", { time: clock(waitedFor) })}
+          </span>
+        )}
+        <span className={`ci-time ${late ? "ci-late" : ""}`} title={late ? t("ci.late") : undefined}>
+          {time !== null ? clock(time) : waited !== null ? <span className="muted">{t("ci.waitingFor", { time: clock(waited) })}</span> : ""}
+        </span>
+        {!isFinished(job.status) && <Usual ms={usual?.ms} />}
         {job.url && (
           <button className="icon-btn" onClick={() => openExternal(job.url)} title={t("ci.openJob")}>
             ↗
@@ -243,6 +303,7 @@ function JobLine({ job, now }: { job: CiJob; now: number }) {
                 <StatusIcon status={step.status} />
                 <span className="ci-job-name">{step.name}</span>
                 <span className="ci-time">{spent === null ? "" : clock(spent)}</span>
+                {!isFinished(step.status) && <Usual ms={usual?.steps[step.name]} />}
               </li>
             );
           })}

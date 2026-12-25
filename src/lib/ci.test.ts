@@ -12,17 +12,19 @@ const T = "2026-12-25T10:00:00Z";
 const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString();
 
 const ghRun = (id: number, status: string, conclusion: string | null = null, more = {}) => ({
-  id, name: "CI", workflow_id: 7, run_number: id, display_title: "Fix", head_branch: "main", head_sha: "abcdef123456", status, conclusion,
+  id, name: "CI", workflow_id: 7, run_number: id, display_title: "Fix", event: "push", head_branch: "main", head_sha: "abcdef123456", status, conclusion,
   created_at: at(id), run_started_at: at(id), updated_at: at(id + 5), html_url: `https://github.com/o/r/actions/runs/${id}`, pull_requests: [], ...more,
 });
 const ghRuns = (...runs: unknown[]) => JSON.stringify({ total_count: runs.length, workflow_runs: runs });
 const ghJobs = (...jobs: unknown[]) => JSON.stringify({ total_count: jobs.length, jobs });
+/** Where the past runs go, in a test. */
+const memory = (text: string | null = null) => ({ load: () => text, save: vi.fn((t: string) => void (text = t)) });
 const gl = (project: unknown) => JSON.stringify({ data: { project } });
 
 describe("the CI of a repository, whatever the forge (TOD-285)", () => {
   it("asks what the application asks", () => {
     for (const c of cases) {
-      const got = ciArgs(c.forge, c.host, c.path, c.run);
+      const got = ciArgs(c.forge, c.host, c.path, c.what, c.id);
       const want = c.args?.map((a) => (a.startsWith("query=@") ? `query=${QUERIES[a.slice(7) as keyof typeof QUERIES]}` : a)) ?? null;
       expect(got?.args ?? null, JSON.stringify(c)).toEqual(want);
       expect(got?.tool ?? null).toBe(c.tool);
@@ -33,9 +35,9 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
     const runs = parseRuns("github", ghRuns(ghRun(1, "completed", "success"), ghRun(2, "in_progress", null, { pull_requests: [{ number: 12 }] }), ghRun(3, "queued")), "github.com");
     expect(runs.map((r) => [r.id, r.status, r.review])).toEqual([["3", "waiting", null], ["2", "running", 12], ["1", "success", null]]);
     // Waiting: GitHub gives a start already, it hasn't started.
-    expect(runs[0].startedAt).toBeNull();
+    expect(elapsed(runs[0], Date.parse(at(9)))).toBeNull();
     expect(runs[1].finishedAt).toBeNull();
-    expect(runs[2]).toMatchObject({ commit: "abcdef1", workflow: "7", finishedAt: at(6) });
+    expect(runs[2]).toMatchObject({ commit: "abcdef1", workflow: "7/push", finishedAt: at(6) });
     expect(() => parseRuns("github", "{}", "github.com")).toThrow();
   });
 
@@ -89,25 +91,28 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
     // A clock behind the forge's.
     expect(elapsed({ startedAt: T, finishedAt: null }, Date.parse(at(-1)))).toBe(0);
     expect(elapsed({ startedAt: null, finishedAt: null }, 0)).toBeNull();
+    // GitHub dates a run that still waits.
+    expect(elapsed({ status: "waiting", startedAt: T, finishedAt: null }, Date.parse(at(3)))).toBeNull();
     expect([7000, 760_000, 3_725_000].map(clock)).toEqual(["0:07", "12:40", "1:02:05"]);
   });
 });
 
 describe("when the repositories are asked (TOD-285)", () => {
   it("often where a CI runs, slowly elsewhere, hardly once the forge says stop", async () => {
-    const answers: Record<string, string> = { "o/r": ghRuns(ghRun(1, "completed", "success"), ghRun(2, "in_progress")), "o/r#2": ghJobs() };
-    const readCi = vi.fn(async (_f: string, _h: string, path: string, run?: string) => {
-      const answer = answers[run ? `${path}#${run}` : path];
+    const answers: Record<string, string> = { "o/r": ghRuns(ghRun(1, "completed", "success"), ghRun(2, "in_progress")), "o/r#2": ghJobs(), "o/r@7": ghRuns(ghRun(1, "completed", "success")), "o/r#1": ghJobs() };
+    const readCi = vi.fn(async (_f: string, _h: string, path: string, what: string, id?: string) => {
+      const answer = answers[what === "runs" ? path : `${path}${what === "jobs" ? "#" : "@"}${id}`];
       if (!answer) throw new Error("failed:HTTP 403: API rate limit exceeded");
       return answer;
     });
-    const watch = new CiWatch({ readCi });
+    const watch = new CiWatch({ readCi }, memory());
     const changed = vi.fn();
     const stop = watch.onChange(changed);
     await watch.look([GH, GL]);
     // Only the run under way has its jobs read.
-    expect(readCi.mock.calls.map((c) => [c[2], c[3]])).toEqual(expect.arrayContaining([["o/r", undefined], ["o/r", "2"], ["g/p", undefined]]));
-    expect(readCi).toHaveBeenCalledTimes(3);
+    expect(readCi.mock.calls.map((c) => [c[2], c[3], c[4]])).toEqual(expect.arrayContaining([["o/r", "runs", undefined], ["o/r", "jobs", "2"], ["g/p", "runs", undefined]]));
+    // And the last successful run of the same CI, for its usual times.
+    expect(readCi).toHaveBeenCalledTimes(5);
     expect(watch.state.jobs[jobsKey(GH, { id: "2" })]).toEqual({ jobs: [], total: 0 });
     const { "github:github.com/o/r": gh, "gitlab:gitlab.com/g/p": limited } = watch.state.repos;
     expect(nextCiLook(gh) - gh.at).toBe(CI_FAST_MS);
@@ -117,14 +122,14 @@ describe("when the repositories are asked (TOD-285)", () => {
 
     // Nothing is due yet; asked by hand, everything is.
     await watch.look([GH, GL]);
-    expect(readCi).toHaveBeenCalledTimes(3);
+    expect(readCi).toHaveBeenCalledTimes(5);
     // Finished since: its jobs are read a last time, then no more.
     answers["o/r"] = ghRuns(ghRun(2, "completed", "success"));
     await watch.look([GH], true);
-    expect(readCi).toHaveBeenLastCalledWith("github", "github.com", "o/r", "2");
-    expect(readCi).toHaveBeenCalledTimes(5);
+    expect(readCi).toHaveBeenLastCalledWith("github", "github.com", "o/r", "jobs", "2");
+    expect(readCi).toHaveBeenCalledTimes(7);
     await watch.look([GH], true);
-    expect(readCi).toHaveBeenCalledTimes(6);
+    expect(readCi).toHaveBeenCalledTimes(8);
 
     // An error keeps what was known.
     delete answers["o/r"];

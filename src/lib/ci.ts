@@ -58,6 +58,9 @@ export interface CiJobs {
 
 const FINISHED: CiStatus[] = ["success", "failure", "canceled", "skipped"];
 export const isFinished = (status: CiStatus) => FINISHED.includes(status);
+/** GitHub says a run waits as long as one of its jobs does, even with others at work: its jobs tell. */
+export const withJobs = (run: CiRun, jobs: CiJobs | undefined): CiRun =>
+  run.status === "waiting" && jobs?.jobs.some((j) => j.startedAt) ? { ...run, status: "running" } : run;
 /** Under way: running or waiting for a machine. One stopped at a manual step waits for someone, not for time. */
 export const isGoing = (status: CiStatus) => status === "running" || status === "waiting";
 
@@ -118,7 +121,8 @@ function githubRun(r: Raw): CiRun {
     id: String(r?.id ?? ""),
     number: Number(r?.run_number) || 0,
     name: str(r?.name),
-    workflow: String(r?.workflow_id ?? str(r?.name)),
+    // On a push it may leave out jobs it has on a pull request.
+    workflow: `${r?.workflow_id ?? ""}/${str(r?.event)}`,
     title: str(r?.display_title),
     ref: str(r?.head_branch),
     review: number || null,
@@ -127,7 +131,7 @@ function githubRun(r: Raw): CiRun {
     url: web(r?.html_url),
     createdAt: str(r?.created_at),
     // Of this attempt: a run launched again starts over.
-    startedAt: status === "waiting" ? null : date(r?.run_started_at),
+    startedAt: date(r?.run_started_at),
     finishedAt: isFinished(status) ? date(r?.updated_at) : null,
   };
 }
@@ -163,6 +167,9 @@ function gitlabProject(output: string): Raw {
   if (!data?.data?.project) throw new Error("notfound");
   return data.data.project;
 }
+
+/** GitHub's number of the workflow, to ask its past runs; none on GitLab. */
+export const workflowId = (run: Pick<CiRun, "workflow">) => run.workflow.match(/^(\d+)\//)?.[1];
 
 /** The latest runs of a repository, newest first. */
 export function parseRuns(forge: Forge, output: string, host: string): CiRun[] {
@@ -258,8 +265,8 @@ export function progressOf({ jobs, total }: CiJobs): { done: number; total: numb
 }
 
 /** The time something has taken so far, or took; null when it hasn't started. */
-export function elapsed(of: Pick<CiStep, "startedAt" | "finishedAt">, now: number): number | null {
-  if (!of.startedAt) return null;
+export function elapsed(of: Pick<CiStep, "startedAt" | "finishedAt"> & { status?: CiStatus }, now: number): number | null {
+  if (!of.startedAt || of.status === "waiting") return null;
   return Math.max(0, (of.finishedAt ? Date.parse(of.finishedAt) : now) - Date.parse(of.startedAt));
 }
 
