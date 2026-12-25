@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Board } from "../types";
 import { backend } from "../lib/backend";
-import { byStage, causeOf, clock, elapsed, finishedRuns, isFinished, isGoing, progressOf, standingFailures, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, isFinished, isGoing, progressOf, settledFailures, standingFailures, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
 import { forecast, jobKey, jobLate, type Forecast, type PastRun } from "../lib/ciPast";
 import { ciWatch } from "../lib/ciLive";
 import { jobsKey, type CiState } from "../lib/ciWatch";
@@ -144,15 +144,17 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
   const [project, setProject] = useState("");
   const [result, setResult] = useState("");
   const [limit, setLimit] = useState(SHOWN_FINISHED);
-  const from = watched.filter((w) => !project || w.key === project).map((w) => ({ w, runs: state.repos[w.key]?.runs ?? [] }));
+  const from = watched.filter((w) => !project || w.key === project).map((w) => ({ w, runs: state.repos[w.key]?.runs ?? [], branches: state.branches[w.key] }));
   // To the hour: the page redraws every second.
   const hour = Math.floor(now / 3_600_000) * 3_600_000;
   const latest = (a: { run: CiRun }, b: { run: CiRun }) => (b.run.finishedAt ?? b.run.createdAt).localeCompare(a.run.finishedAt ?? a.run.createdAt);
-  const failures = !result || result === "failure" ? from.flatMap(({ w, runs }) => standingFailures(runs, hour).map((run) => ({ w, run }))).sort(latest) : [];
+  const failures = !result || result === "failure" ? from.flatMap(({ w, runs, branches }) => standingFailures(runs, hour, branches).map((run) => ({ w, run }))).sort(latest) : [];
   const first = new Set(failures.map(({ w, run }) => jobsKey(w.repo, run)));
+  // Settled since: noise, unless failures are what is looked for (TOD-289).
+  const settled = new Set(from.flatMap(({ w, runs, branches }) => [...settledFailures(runs, branches)].map((id) => jobsKey(w.repo, { id }))));
   const others = from
     .flatMap(({ w, runs }) => finishedRuns(runs).map((run) => ({ w, run })))
-    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && (!result || run.status === result))
+    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && (result ? run.status === result : !settled.has(jobsKey(w.repo, run))))
     .sort(latest);
 
   // What broke those put first is read by itself, once.
@@ -201,6 +203,11 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
         </>
       )}
       {others.length > 0 ? lines(others.slice(0, limit)) : !failures.length && <p className="muted">{t("ci.noFinished")}</p>}
+      {!result && settled.size > 0 && (
+        <button className="link-btn muted ci-more" onClick={() => setResult("failure")} title={t("ci.settledTitle")}>
+          {tn("ci.settled", settled.size)}
+        </button>
+      )}
       {others.length > limit && (
         <button className="btn-ghost small ci-more" onClick={() => setLimit(limit + SHOWN_FINISHED)}>
           {t("ci.more", { n: others.length - limit })}
@@ -216,6 +223,8 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
   const [unread, setUnread] = useState(false);
   const going = isGoing(run.status);
   const cause = run.status === "failure" && jobs ? causeOf(jobs) : null;
+  // No machine came: to be launched again, nothing broke.
+  const shown: CiStatus = cause?.noMachine ? "canceled" : run.status;
   const toggle = () => {
     setOpen(!open);
     if (open || jobs || going) return;
@@ -229,11 +238,11 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
   const usual = jobs && past ? forecast(run, jobs, past, now, w.repo.forge === "gitlab") : null;
   const total = (progress?.total ?? 0) + (usual?.coming.length ?? 0);
   return (
-    <li className={`ci-run status-line status-${run.status}`}>
+    <li className={`ci-run status-line status-${shown}`}>
       <div className="ci-run-head">
         <button className="ci-run-fold link-btn" onClick={toggle} aria-expanded={open} title={t(open ? "ci.fold" : "ci.unfold")}>
           <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-          <StatusIcon status={run.status} />
+          <StatusIcon status={shown} />
           <strong>{w.board.name}</strong>
           <span>
             {run.name} <span className="muted">#{run.number}</span>
@@ -278,8 +287,8 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
         </p>
       )}
       {cause && (
-        <p className="ci-current ci-cause">
-          {t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job })}
+        <p className={`ci-current ${cause.noMachine ? "ci-late" : "ci-cause"}`}>
+          {cause.noMachine ? t("ci.noMachine", { job: cause.job }) : t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job })}
         </p>
       )}
       {current && (

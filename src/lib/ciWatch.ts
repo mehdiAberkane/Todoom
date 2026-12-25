@@ -2,7 +2,7 @@
 // the todoom command (cli/ci.ts): often where something runs, slowly elsewhere. What was
 // read is kept, so the page opens on it.
 import type { CiAsk } from "./ciArgs";
-import { isGoing, parseJobs, parseRuns, withJobs, workflowId, type CiJobs, type CiRun } from "./ci";
+import { isGoing, parseBranches, parseJobs, parseRuns, standingFailures, withJobs, workflowId, type CiBranches, type CiJobs, type CiRun } from "./ci";
 import { keptPast, PAST_RUNS, pastOf, readPast, withPast, type PastByRepo, type PastRun } from "./ciPast";
 import { AT_ONCE, eachAtOnce } from "./atOnce";
 import { repoKey, reviewError, type Repo, type ReviewError } from "./reviews";
@@ -30,6 +30,8 @@ export interface CiState {
   jobs: Record<string, CiJobs>;
   /** The successful runs the usual times come from, by repoKey (ciPast.ts). */
   past: PastByRepo;
+  /** Which branches are still worked on, by repoKey: asked only when a failure may be over. */
+  branches: Record<string, CiBranches>;
 }
 
 export const jobsKey = (repo: Repo, run: Pick<CiRun, "id">) => `${repoKey(repo)}#${run.id}`;
@@ -67,7 +69,7 @@ export class CiWatch {
     private from: CiSource,
     private store: PastStore,
   ) {
-    this.state = { repos: {}, jobs: {}, past: readPast(store.load()) };
+    this.state = { repos: {}, jobs: {}, past: readPast(store.load()), branches: {} };
   }
 
   onChange(listener: () => void): () => void {
@@ -99,6 +101,7 @@ export class CiWatch {
       const wanted = runs.filter((r) => isGoing(r.status) || before.has(r.id)).slice(0, MAX_GOING);
       // The jobs before the runs: a line never shows without its progress.
       for (const run of wanted) await this.readJobs(repo, run).catch(() => {});
+      await this.readBranches(repo, runs);
       const shown = runs.map((r) => withJobs(r, this.state.jobs[jobsKey(repo, r)]));
       this.change({ repos: { ...this.state.repos, [key]: { at: Date.now(), runs: shown, error: null } } });
       // Just finished: its times are those of the next ones.
@@ -110,6 +113,24 @@ export class CiWatch {
     } catch (e) {
       const runs = this.state.repos[key]?.runs ?? [];
       this.change({ repos: { ...this.state.repos, [key]: { at: Date.now(), runs, error: reviewError(e) } } });
+    }
+  }
+
+  /** When the branches were last asked, by repository. */
+  private branchesAt = new Map<string, number>();
+
+  /** Which branches are over, when a failure is on another one than the default. Never fails: the failure is then shown. */
+  private async readBranches(repo: Repo, runs: CiRun[]) {
+    const key = repoKey(repo);
+    const known = this.state.branches[key];
+    if (!standingFailures(runs, Date.now(), known).some((r) => r.ref !== known?.base)) return;
+    if (Date.now() - (this.branchesAt.get(key) ?? 0) < LEARN_AGAIN_MS) return;
+    this.branchesAt.set(key, Date.now());
+    try {
+      const branches = parseBranches(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "branches"));
+      this.change({ branches: { ...this.state.branches, [key]: branches } });
+    } catch {
+      /* see above */
     }
   }
 

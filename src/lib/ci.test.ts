@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import cases from "./ciArgs.cases.json";
 import QUERIES from "./ciQueries.json";
-import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, parseJobs, parseRuns, progressOf, standingFailures } from "./ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, parseBranches, parseJobs, parseRuns, progressOf, settledFailures, standingFailures } from "./ci";
 import { ciArgs } from "./ciArgs";
 import { CI_FAST_MS, CI_LIMITED_MS, CI_SLOW_MS, CiWatch, jobsKey, nextCiLook } from "./ciWatch";
 import type { Repo } from "./reviews";
@@ -113,6 +113,43 @@ describe("the finished runs (TOD-287)", () => {
     expect(standingFailures(read(failed(1)), now + 8 * 86_400_000)).toEqual([]);
   });
 
+  it("leaves out the failures settled since: another result, or the pull request over (TOD-289)", () => {
+    const failed = (id: number, more = {}) => ghRun(id, "completed", "failure", more);
+    const settled = (runs: unknown[], branches?: Parameters<typeof settledFailures>[1]) => [...settledFailures(read(...runs), branches)].sort();
+    expect(settled([failed(1), failed(2), ghRun(3, "completed", "success"), failed(4)])).toEqual(["1", "2"]);
+    const pr = (id: number, ref: string) => failed(id, { head_branch: ref, event: "pull_request" });
+    const runs = [failed(10), pr(11, "merged"), pr(12, "open"), pr(13, "reused"), pr(14, "alone"), pr(40, "again")];
+    const github = parseBranches("github", JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, open: { nodes: [{ number: 2, headRefName: "open" }, { number: 5, headRefName: "reused" }] },
+      ended: { nodes: [{ number: 1, headRefName: "merged", closedAt: at(30) }, { number: 3, headRefName: "reused", closedAt: at(30) }, { number: 4, headRefName: "again", closedAt: at(30) }, { number: 9, headRefName: "main", closedAt: at(30) }] } } } }));
+    // Kept: the default branch, a request still open, a branch without any, and what ran after the end.
+    expect(settled(runs, github)).toEqual(["11"]);
+    expect(standingFailures(read(...runs), now, github).map((r) => r.id)).toEqual(["40", "14", "13", "12", "10"]);
+    expect(settled(runs)).toEqual([]);
+    const gitlab = parseBranches("gitlab", gl({ repository: { rootRef: "main" }, open: { nodes: [] }, merged: { nodes: [{ iid: "1", sourceBranch: "merged", mergedAt: at(30) }] }, closed: { nodes: [{ iid: "3", sourceBranch: "alone", closedAt: at(30) }] } }));
+    expect(settled(runs, gitlab)).toEqual(["11", "14"]);
+    expect(() => parseBranches("github", '{"data":{"repository":null}}')).toThrow();
+  });
+
+  it("asks which branches are over only when a failure may be, and not at each look", async () => {
+    const ask = (ref: string) => vi.fn(async (_f: string, _h: string, _p: string, what: string) => {
+      if (what === "branches") return JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, open: { nodes: [] }, ended: { nodes: [] } } } });
+      return ghRuns(ghRun(1, "completed", "failure", { head_branch: ref, updated_at: new Date().toISOString() }));
+    });
+    const calls = async (ref: string) => {
+      const readCi = ask(ref);
+      const watch = new CiWatch({ readCi }, memory());
+      await watch.look([GH], true);
+      await watch.look([GH], true);
+      return readCi.mock.calls.map((c) => c[3]);
+    };
+    expect(await calls("feat")).toEqual(["runs", "branches", "runs"]);
+    // Without an answer the failure is shown.
+    const readCi = vi.fn(async (_f: string, _h: string, _p: string, what: string) => (what === "runs" ? ghRuns(ghRun(1, "completed", "failure", { head_branch: "feat" })) : Promise.reject(new Error("failed:x"))));
+    const watch = new CiWatch({ readCi }, memory());
+    await watch.look([GH], true);
+    expect(watch.state.repos["github:github.com/o/r"]).toMatchObject({ error: null, runs: [{ id: "1" }] });
+  });
+
   it("lists what finished, latest first, without what was skipped as a whole", () => {
     expect(finishedRuns(read(ghRun(1, "completed", "success"), ghRun(2, "completed", "skipped"), ghRun(3, "completed", "cancelled"), ghRun(4, "queued"))).map((r) => r.id)).toEqual(["3", "1"]);
   });
@@ -124,6 +161,15 @@ describe("the finished runs (TOD-287)", () => {
     expect(causeOf({ jobs: jobs.jobs.map((x) => ({ ...x, optional: true })), total: 3 })).toBeNull();
     // No machine came: GitHub stops the job, and the run fails.
     expect(causeOf({ jobs: jobs.jobs.map((x) => ({ ...x, status: x.name === "test" ? "canceled" : "success", steps: [] })), total: 3 })).toEqual({ job: "test", step: null });
+  });
+
+  it("tells a machine that never came from a job that broke", () => {
+    const stopped = { id: 1, name: "mac", status: "completed", conclusion: "cancelled", created_at: T, started_at: T, completed_at: at(15), runner_id: 0, steps: [] };
+    const jobs = parseJobs("github", ghJobs(stopped), "github.com");
+    expect(jobs.jobs[0]).toMatchObject({ startedAt: null, noMachine: true });
+    expect(causeOf(jobs)).toEqual({ job: "mac", step: null, noMachine: true });
+    // Stopped by someone while it worked.
+    expect(causeOf(parseJobs("github", ghJobs({ ...stopped, runner_id: 4, steps: [{ name: "Tests", status: "completed", conclusion: "cancelled" }] }), "github.com"))).toEqual({ job: "mac", step: "Tests" });
   });
 
   it("reads the jobs of a finished run once, and again only later when that failed", async () => {
