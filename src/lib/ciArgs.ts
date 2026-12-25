@@ -3,21 +3,31 @@
 // both to the same words.
 import QUERIES from "./ciQueries.json";
 
+/** Its latest runs, the jobs of a run (`id`), or the successful runs of a workflow (`id`, GitHub only: a GitLab project has one CI). */
+export type CiAsk = "runs" | "jobs" | "past";
+
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
 
-/** The tool and its arguments: the latest runs, or the jobs of `run`. Null when a name isn't a plain one. */
-export function ciArgs(forge: string, host: string, path: string, run: string | null = null): { tool: "gh" | "glab"; args: string[] } | null {
+/** The tool and its arguments. Null when a name isn't a plain one. */
+export function ciArgs(forge: string, host: string, path: string, what: string, id: string | null = null): { tool: "gh" | "glab"; args: string[] } | null {
   const parts = path.split("/");
-  if (!HOST.test(host) || !parts.every((p) => SEGMENT.test(p)) || (run !== null && !/^\d{1,20}$/.test(run))) return null;
+  if (!HOST.test(host) || !parts.every((p) => SEGMENT.test(p)) || (id !== null && !/^\d{1,20}$/.test(id))) return null;
   const start = ["api", "--hostname", host];
   if (forge === "github" && parts.length === 2) {
-    const page = run === null ? "runs?per_page=30" : `runs/${run}/jobs?per_page=100`;
-    return { tool: "gh", args: [...start, `repos/${path}/actions/${page}`] };
+    const page =
+      what === "runs"
+        ? "runs?per_page=30"
+        : what === "jobs" && id !== null
+          ? `runs/${id}/jobs?per_page=100`
+          : what === "past" && id !== null
+            ? `workflows/${id}/runs?status=success&per_page=20`
+            : null;
+    return page === null ? null : { tool: "gh", args: [...start, `repos/${path}/actions/${page}`] };
   }
   if (forge === "gitlab" && parts.length >= 2 && parts.length <= 20) {
-    const query = run === null ? QUERIES.gitlabRuns : QUERIES.gitlabJobs;
-    return { tool: "glab", args: [...start, "graphql", "-f", `query=${query}`, "-f", `path=${path}`, ...(run === null ? [] : ["-f", `run=${run}`])] };
+    const query = what === "runs" ? QUERIES.gitlabRuns : what === "past" ? QUERIES.gitlabPast : what === "jobs" && id !== null ? QUERIES.gitlabJobs : null;
+    return query === null ? null : { tool: "glab", args: [...start, "graphql", "-f", `query=${query}`, "-f", `path=${path}`, ...(what === "jobs" ? ["-f", `run=${id}`] : [])] };
   }
   return null;
 }

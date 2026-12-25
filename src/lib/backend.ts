@@ -1,3 +1,4 @@
+import type { CiAsk } from "./ciArgs";
 import { invoke } from "@tauri-apps/api/core";
 import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
@@ -79,8 +80,8 @@ export interface Backend {
   /** The open pull/merge requests of a repository, as gh or glab print them (see reviews.ts). */
   /** The open and recently merged PR/MR of a repository, as gh's or glab's GraphQL answer. */
   listReviews(forge: string, host: string, path: string): Promise<string>;
-  /** The CI of a repository, as gh or glab answers: its latest runs, or the jobs of one of them (ci.ts). */
-  readCi(forge: string, host: string, path: string, run?: string): Promise<string>;
+  /** The CI of a repository, as gh or glab answers: what can be asked is in ciArgs.ts. */
+  readCi(forge: string, host: string, path: string, what: CiAsk, id?: string): Promise<string>;
   /** Writes how long a look at the repositories took in the app's log (TOD-251). */
   logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
@@ -150,7 +151,7 @@ const tauriBackend: Backend = {
   readInbox: (name) => invoke<string>("read_inbox", { name }),
   removeInbox: (name) => invoke("remove_inbox", { name }),
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
-  readCi: (forge, host, path, run) => invoke<string>("read_ci", { forge, host, path, run: run ?? null }),
+  readCi: (forge, host, path, what, id) => invoke<string>("read_ci", { forge, host, path, what, id: id ?? null }),
   logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
@@ -420,8 +421,8 @@ const browserBackend: Backend = {
   // No gh or glab in a browser: a test puts their output in localStorage, by "forge:host/path".
   logReviewPass: async () => {},
   listReviews: async (forge, host, path) => forgeOutput("todoom-reviews", forge, host, path),
-  // The same for the CI (TOD-285): "forge:host/path", then "#run" for a run's jobs.
-  readCi: async (forge, host, path, run) => forgeOutput("todoom-ci", forge, host, path, run ? `#${run}` : ""),
+  // The same for the CI (TOD-285): "forge:host/path", then "#run" for a run's jobs, "@workflow" for past runs.
+  readCi: async (forge, host, path, what, id) => forgeOutput("todoom-ci", forge, host, path, what === "jobs" ? `#${id}` : what === "past" ? `@${id ?? ""}` : ""),
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
   forgeRepos: async () => readForgeRepos(),
