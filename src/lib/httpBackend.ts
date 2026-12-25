@@ -89,6 +89,9 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     listReviews: async () => {
       throw new Error("desktop");
     },
+    readCi: async () => {
+      throw new Error("desktop");
+    },
     forgeHosts: async () => ({}),
     setForgeHost: async () => {},
     forgeRepos: async () => ({}),

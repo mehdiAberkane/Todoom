@@ -1,0 +1,13 @@
+[
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "run": null, "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs?per_page=30"] },
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "run": "51537833600", "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs/51537833600/jobs?per_page=100"] },
+  { "forge": "gitlab", "host": "gitlab.example.com", "path": "g/sub/project", "run": null, "tool": "glab", "args": ["api", "--hostname", "gitlab.example.com", "graphql", "-f", "query=@gitlabRuns", "-f", "path=g/sub/project"] },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "g/project", "run": "464", "tool": "glab", "args": ["api", "--hostname", "gitlab.com", "graphql", "-f", "query=@gitlabJobs", "-f", "path=g/project", "-f", "run=464"] },
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "run": "", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "run": "1/../../x", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "run": "-1", "tool": null, "args": null },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "g/project", "run": "123456789012345678901", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "../repo", "run": null, "tool": null, "args": null },
+  { "forge": "github", "host": "-h", "path": "owner/repo", "run": null, "tool": null, "args": null },
+  { "forge": "bitbucket", "host": "bitbucket.org", "path": "owner/repo", "run": null, "tool": null, "args": null }
+]

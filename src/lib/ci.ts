@@ -1,0 +1,273 @@
+// The CI of the repositories the boards name (TOD-285): their runs (GitHub workflow runs,
+// GitLab pipelines), the jobs of a run and, on GitHub, their steps. One shape for every
+// forge: the page and the command never look at which one answered. The questions are in
+// ciArgs.ts and, for the application, ci_args in reviews.rs.
+import type { Forge } from "./reviews";
+
+export type CiStatus = "waiting" | "running" | "success" | "failure" | "canceled" | "skipped" | "manual";
+
+export interface CiRun {
+  /** What its jobs are asked with: the run's id on GitHub, the pipeline's iid on GitLab. */
+  id: string;
+  /** The number shown (#54). */
+  number: number;
+  /** The workflow's name; on GitLab the pipeline's own, else what started it (push, schedule…). */
+  name: string;
+  /** The runs of the same CI share it: their durations are comparable. */
+  workflow: string;
+  /** The commit's or the pull request's title. */
+  title: string;
+  /** Branch or tag. */
+  ref: string;
+  /** The pull/merge request it runs for, when the forge says it. */
+  review: number | null;
+  commit: string;
+  status: CiStatus;
+  url: string;
+  createdAt: string;
+  /** Null while it waits for a machine. */
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface CiStep {
+  name: string;
+  status: CiStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface CiJob extends CiStep {
+  id: string;
+  /** GitLab's stage; null on GitHub. */
+  stage: string | null;
+  /** Since when it could start: its wait for a machine is from there to startedAt. */
+  queuedAt: string | null;
+  url: string;
+  /** Allowed to fail: its failure doesn't fail the pipeline (GitLab says so, GitHub doesn't). */
+  optional: boolean;
+  /** Empty on GitLab, and before the job starts. */
+  steps: CiStep[];
+}
+
+export interface CiJobs {
+  jobs: CiJob[];
+  /** More than the jobs read, when the run has over a hundred. */
+  total: number;
+}
+
+const FINISHED: CiStatus[] = ["success", "failure", "canceled", "skipped"];
+export const isFinished = (status: CiStatus) => FINISHED.includes(status);
+/** Under way: running or waiting for a machine. One stopped at a manual step waits for someone, not for time. */
+export const isGoing = (status: CiStatus) => status === "running" || status === "waiting";
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** A date the interface can count from, or null. */
+const date = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Only a web address is ever opened. */
+const web = (v: unknown) => (/^https:\/\//i.test(str(v)) ? str(v) : "");
+
+export function githubStatus(status: unknown, conclusion: unknown): CiStatus {
+  if (status === "in_progress") return "running";
+  if (status !== "completed") return "waiting";
+  switch (conclusion) {
+    case "success":
+    case "neutral":
+      return "success";
+    case "skipped":
+      return "skipped";
+    case "cancelled":
+    case "stale":
+      return "canceled";
+    case "action_required":
+      return "manual";
+    default:
+      return "failure";
+  }
+}
+
+export function gitlabStatus(status: unknown): CiStatus {
+  switch (str(status).toUpperCase()) {
+    case "SUCCESS":
+      return "success";
+    case "FAILED":
+      return "failure";
+    case "CANCELED":
+      return "canceled";
+    case "SKIPPED":
+      return "skipped";
+    case "MANUAL":
+      return "manual";
+    case "RUNNING":
+    case "CANCELING":
+      return "running";
+    default:
+      // CREATED, PENDING, PREPARING, WAITING_FOR_RESOURCE, SCHEDULED…
+      return "waiting";
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+type Raw = any;
+
+function githubRun(r: Raw): CiRun {
+  const status = githubStatus(r?.status, r?.conclusion);
+  const number = Number(r?.pull_requests?.[0]?.number);
+  return {
+    id: String(r?.id ?? ""),
+    number: Number(r?.run_number) || 0,
+    name: str(r?.name),
+    workflow: String(r?.workflow_id ?? str(r?.name)),
+    title: str(r?.display_title),
+    ref: str(r?.head_branch),
+    review: number || null,
+    commit: str(r?.head_sha).slice(0, 7),
+    status,
+    url: web(r?.html_url),
+    createdAt: str(r?.created_at),
+    // Of this attempt: a run launched again starts over.
+    startedAt: status === "waiting" ? null : date(r?.run_started_at),
+    finishedAt: isFinished(status) ? date(r?.updated_at) : null,
+  };
+}
+
+function gitlabRun(p: Raw, host: string): CiRun {
+  const status = gitlabStatus(p?.status);
+  const path = str(p?.path);
+  const iid = str(p?.iid);
+  // A merge request's pipeline runs on refs/merge-requests/12/head: its number is there too.
+  const review = Number(p?.mergeRequest?.iid ?? str(p?.refPath).match(/^refs\/merge-requests\/(\d+)\//)?.[1]);
+  const name = str(p?.name) || str(p?.source).toLowerCase();
+  return {
+    id: iid,
+    number: Number(iid) || 0,
+    name,
+    workflow: name,
+    title: str(p?.commit?.title),
+    ref: str(p?.ref),
+    review: review || null,
+    commit: str(p?.sha).slice(0, 7),
+    status,
+    url: path.startsWith("/") ? `https://${host}${path}` : "",
+    createdAt: str(p?.createdAt),
+    startedAt: date(p?.startedAt),
+    finishedAt: isFinished(status) ? (date(p?.finishedAt) ?? date(p?.updatedAt)) : null,
+  };
+}
+
+/** The project of a GitLab answer, or its error. */
+function gitlabProject(output: string): Raw {
+  const data = JSON.parse(output);
+  if (data?.errors?.length) throw new Error(str(data.errors[0]?.message) || "GraphQL error");
+  if (!data?.data?.project) throw new Error("notfound");
+  return data.data.project;
+}
+
+/** The latest runs of a repository, newest first. */
+export function parseRuns(forge: Forge, output: string, host: string): CiRun[] {
+  let runs: CiRun[];
+  if (forge === "github") {
+    const data = JSON.parse(output);
+    if (!Array.isArray(data?.workflow_runs)) throw new Error("unexpected output");
+    runs = data.workflow_runs.map(githubRun);
+  } else {
+    // No pipelines at all when the project has its CI turned off.
+    runs = list(gitlabProject(output).pipelines?.nodes).map((p) => gitlabRun(p, host));
+  }
+  return runs.filter((r) => /^\d{1,20}$/.test(r.id) && date(r.createdAt)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** A start or an end only counts once the forge's state agrees: GitHub fills them in early. */
+function times(status: CiStatus, startedAt: unknown, finishedAt: unknown) {
+  const started = status === "waiting" || status === "skipped" ? null : date(startedAt);
+  return { startedAt: started, finishedAt: isFinished(status) ? date(finishedAt) : null };
+}
+
+/** « Run actions/checkout », without the 40 characters of the commit it is pinned to. */
+const stepName = (name: unknown) => str(name).replace(/@[0-9a-f]{40}$/, "");
+
+/** The jobs of a run, in the order they are read: by stage on GitLab, as declared on GitHub. */
+export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
+  if (forge === "github") {
+    const data = JSON.parse(output);
+    if (!Array.isArray(data?.jobs)) throw new Error("unexpected output");
+    const jobs = data.jobs.map((j: Raw): CiJob => {
+      const status = githubStatus(j?.status, j?.conclusion);
+      return {
+        id: String(j?.id ?? ""),
+        name: str(j?.name),
+        stage: null,
+        status,
+        queuedAt: date(j?.created_at),
+        ...times(status, j?.started_at, j?.completed_at),
+        url: web(j?.html_url),
+        optional: false,
+        steps: list(j?.steps).map((s: Raw): CiStep => {
+          const step = githubStatus(s?.status, s?.conclusion);
+          return { name: stepName(s?.name), status: step, ...times(step, s?.started_at, s?.completed_at) };
+        }),
+      };
+    });
+    return { jobs, total: Math.max(jobs.length, Number(data.total_count) || 0) };
+  }
+  const pipeline = gitlabProject(output).pipeline;
+  if (!pipeline) throw new Error("notfound");
+  const stages = list(pipeline.stages?.nodes).map((s: Raw) => str(s?.name));
+  const jobs = list(pipeline.jobs?.nodes).map((j: Raw): CiJob => {
+    const status = gitlabStatus(j?.status);
+    const path = str(j?.webPath);
+    return {
+      id: str(j?.id).split("/").pop() ?? "",
+      name: str(j?.name),
+      stage: str(j?.stage?.name) || null,
+      status,
+      queuedAt: date(j?.queuedAt),
+      ...times(status, j?.startedAt, j?.finishedAt),
+      url: path.startsWith("/") ? `https://${host}${path}` : "",
+      optional: j?.allowFailure === true,
+      steps: [],
+    };
+  });
+  const rank = (j: CiJob) => (j.stage ? stages.indexOf(j.stage) : -1);
+  // GitLab gives the latest first; ids follow the file's order.
+  jobs.sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
+  return { jobs, total: Math.max(jobs.length, Number(pipeline.jobs?.count) || 0) };
+}
+
+/** The jobs under their stage, in order; one group without a name on GitHub. */
+export function byStage(jobs: CiJob[]): { stage: string | null; jobs: CiJob[] }[] {
+  const out: { stage: string | null; jobs: CiJob[] }[] = [];
+  for (const job of jobs) {
+    const group = out.find((g) => g.stage === job.stage);
+    if (group) group.jobs.push(job);
+    else out.push({ stage: job.stage, jobs: [job] });
+  }
+  return out;
+}
+
+/** How far a run is: its jobs finished, out of those known, and what runs right now. */
+export function progressOf({ jobs, total }: CiJobs): { done: number; total: number; now: { job: string; step: string | null }[]; queued: number } {
+  return {
+    done: jobs.filter((j) => isFinished(j.status)).length,
+    total,
+    // Ready, and waiting for a machine: the others wait for these jobs or those under way.
+    queued: jobs.filter((j) => j.status === "waiting" && j.queuedAt).length,
+    now: jobs.filter((j) => j.status === "running").map((j) => ({ job: j.name, step: j.steps.find((s) => s.status === "running")?.name ?? null })),
+  };
+}
+
+/** The time something has taken so far, or took; null when it hasn't started. */
+export function elapsed(of: Pick<CiStep, "startedAt" | "finishedAt">, now: number): number | null {
+  if (!of.startedAt) return null;
+  return Math.max(0, (of.finishedAt ? Date.parse(of.finishedAt) : now) - Date.parse(of.startedAt));
+}
+
+/** « 0:07 », « 12:40 », « 1:02:05 »: a duration that is seen moving. */
+export function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}

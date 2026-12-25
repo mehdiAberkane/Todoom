@@ -54,6 +54,9 @@ interface Props {
   myWorkOpen: boolean;
   metricsOpen: boolean;
   calendarOpen: boolean;
+  /** The « CI/CD » page (TOD-285); not offered by a server, which has no gh or glab. */
+  ciOpen: boolean;
+  onOpenCi?: () => void;
   /** The « Activité » page (TOD-72). */
   activityOpen: boolean;
   onOpenActivity: () => void;
@@ -206,6 +209,11 @@ export function Sidebar(props: Props) {
         <button className={`board-link my-work-link ${props.metricsOpen ? "active" : ""}`} onClick={props.onOpenMetrics} title={t("metrics.linkTitle")}>
           <span className="board-name">{t("metrics.link")}</span>
         </button>
+        {props.onOpenCi && (
+          <button className={`board-link my-work-link ${props.ciOpen ? "active" : ""}`} onClick={props.onOpenCi} title={t("ci.linkTitle")}>
+            <span className="board-name">{t("ci.link")}</span>
+          </button>
+        )}
         <button className={`board-link my-work-link ${props.activityOpen ? "active" : ""}`} onClick={props.onOpenActivity} title={t("activity.linkTitle")}>
           <span className="board-name">{t("activity.link")}</span>
         </button>

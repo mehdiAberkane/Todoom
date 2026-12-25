@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-ci"
+description = "Enables the read_ci command without any pre-configured scope."
+commands.allow = ["read_ci"]
+
+[[permission]]
+identifier = "deny-read-ci"
+description = "Denies the read_ci command without any pre-configured scope."
+commands.deny = ["read_ci"]

@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Une page CI/CD**, dans le menu de gauche : ce qui tourne en ce moment dans les dépôts GitHub et GitLab de tous tes tableaux. Chaque CI montre où elle en est, ses jobs terminés sur le total et le temps passé, qui avance à l'écran. Dépliée, elle liste ses jobs, avec leurs étapes sur GitHub et par phase sur GitLab (qui ne donne pas les étapes). La page se lit par gh et glab, seulement pour les dépôts autorisés sur l'ordinateur et tant qu'elle est affichée : toutes les 15 secondes là où une CI tourne, chaque minute ailleurs. Rien ne s'y relance ni ne s'y annule.
+
 ## v0.36.0
 
 - La page Métriques donne le nombre total de cartes de chaque tableau (colonne « Total » du tableau par tableau) : terminées et abandonnées comprises, sans les archivées.

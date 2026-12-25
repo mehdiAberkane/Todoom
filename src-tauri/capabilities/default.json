@@ -44,6 +44,7 @@
     "allow-read-inbox",
     "allow-remove-inbox",
     "allow-list-reviews",
+    "allow-read-ci",
     "allow-log-review-pass",
     "allow-forge-hosts",
     "allow-set-forge-host",

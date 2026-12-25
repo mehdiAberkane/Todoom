@@ -133,10 +133,28 @@ pub(crate) fn review_command(
     cfg: &Config,
 ) -> Result<(&'static str, Vec<String>), String> {
     let command = review_args(forge, host, path).ok_or("badrepo")?;
+    forge_allowed(forge, host, path, cfg)?;
+    Ok(command)
+}
+
+/// The same for the CI/CD page: the latest runs, or the jobs of one.
+pub(crate) fn ci_command(
+    forge: &str,
+    host: &str,
+    path: &str,
+    run: Option<&str>,
+    cfg: &Config,
+) -> Result<(&'static str, Vec<String>), String> {
+    let command = ci_args(forge, host, path, run).ok_or("badrepo")?;
+    forge_allowed(forge, host, path, cfg)?;
+    Ok(command)
+}
+
+/// Its host, then the repository itself, allowed on this computer.
+fn forge_allowed(forge: &str, host: &str, path: &str, cfg: &Config) -> Result<(), String> {
     forge_host_allowed(forge, host, &cfg.forge_hosts)?;
     let none = HashMap::new();
-    repo_allowed(forge, host, path, cfg.forge_repos.as_ref().unwrap_or(&none))?;
-    Ok(command)
+    repo_allowed(forge, host, path, cfg.forge_repos.as_ref().unwrap_or(&none))
 }
 
 /// Token variables a tool would attach to a request whatever the host: removed from
@@ -222,6 +240,56 @@ pub(crate) fn review_args(
         )),
         _ => None,
     }
+}
+
+/// The GitLab questions of the CI/CD page (TOD-285), in the file the todoom command reads too.
+static CI_QUERIES: std::sync::LazyLock<HashMap<String, String>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../src/lib/ciQueries.json")).expect("ciQueries.json")
+});
+
+/// A CI run's number, as the forge gave it: digits only, never an option or a path.
+pub(crate) fn is_ci_run(run: &str) -> bool {
+    (1..=20).contains(&run.len()) && run.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The command line for the CI of a repository: its latest runs, or the jobs of one of
+/// them (with their steps on GitHub: GitLab gives none). Read by ci.ts. The same cases
+/// check it here and in ciArgs.ts.
+pub(crate) fn ci_args(
+    forge: &str,
+    host: &str,
+    path: &str,
+    run: Option<&str>,
+) -> Option<(&'static str, Vec<String>)> {
+    if !is_forge_host(host) || !is_forge_path(forge, path) || !run.is_none_or(is_ci_run) {
+        return None;
+    }
+    let (tool, args) = match forge {
+        "github" => {
+            let page = match run {
+                None => format!("repos/{path}/actions/runs?per_page=30"),
+                Some(run) => format!("repos/{path}/actions/runs/{run}/jobs?per_page=100"),
+            };
+            ("gh", vec![page])
+        }
+        "gitlab" => {
+            let name = run.map_or("gitlabRuns", |_| "gitlabJobs");
+            let mut args = vec![
+                "graphql".into(),
+                "-f".into(),
+                format!("query={}", CI_QUERIES[name]),
+                "-f".into(),
+                format!("path={path}"),
+            ];
+            if let Some(run) = run {
+                args.extend(["-f".into(), format!("run={run}")]);
+            }
+            ("glab", args)
+        }
+        _ => return None,
+    };
+    let start = ["api", "--hostname", host].map(String::from);
+    Some((tool, start.into_iter().chain(args).collect()))
 }
 
 /// Where gh or glab is: on the PATH, else where their installers put them
@@ -371,6 +439,23 @@ pub(crate) async fn list_reviews(
     .await
 }
 
+/// The CI of a repository, as the tool answers: its latest runs, or the jobs of `run`.
+#[tauri::command]
+pub(crate) async fn read_ci(
+    app: AppHandle,
+    forge: String,
+    host: String,
+    path: String,
+    run: Option<String>,
+) -> Result<String, String> {
+    blocking(app, move |app| {
+        let cfg = app.state::<AppState>().config.lock().unwrap().clone();
+        let (tool, args) = ci_command(&forge, &host, &path, run.as_deref(), &cfg)?;
+        run_review_tool(tool, &host, &args)
+    })
+    .await
+}
+
 /// How long a whole look at the repositories took, in the log: only numbers, never which.
 #[tauri::command]
 pub(crate) fn log_review_pass(repos: u32, failed: u32, ms: u64) {
@@ -490,7 +575,45 @@ mod tests {
     }
 
     #[test]
+    fn ci_commands_follow_the_shared_cases() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/lib/ciArgs.cases.json")).unwrap();
+        let text = |v: &serde_json::Value| v.as_str().unwrap().to_string();
+        for case in cases.as_array().unwrap() {
+            let run = case["run"].as_str();
+            let got = ci_args(
+                &text(&case["forge"]),
+                &text(&case["host"]),
+                &text(&case["path"]),
+                run,
+            );
+            let want = case["args"].as_array().map(|args| {
+                args.iter()
+                    .map(text)
+                    .map(|a| match a.strip_prefix("query=@") {
+                        Some(name) => format!("query={}", CI_QUERIES[name]),
+                        None => a,
+                    })
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(got.as_ref().map(|c| c.1.clone()), want, "{case}");
+            assert_eq!(got.map(|c| c.0), case["tool"].as_str(), "{case}");
+        }
+    }
+
+    #[test]
     fn a_repository_never_allowed_here_launches_nothing() {
+        assert_eq!(
+            ci_command(
+                "github",
+                "github.com",
+                "Some/Repo",
+                None,
+                &Config::default()
+            )
+            .unwrap_err(),
+            "unapprovedrepo:github.com/some/repo"
+        );
         let mut cfg = Config::default();
         for (forge, host) in [("github", "github.com"), ("gitlab", "gitlab.com")] {
             assert_eq!(

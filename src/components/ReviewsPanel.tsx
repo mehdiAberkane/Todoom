@@ -140,7 +140,7 @@ function CheckedAgo({ at }: { at: number }) {
 }
 
 /** A question before contacting something a board names, or the refusal given, which may be changed. */
-function Consent({ title, why, onAllow, onRefuse }: { title: string; why: string; onAllow: () => void; onRefuse?: () => void }) {
+export function Consent({ title, why, onAllow, onRefuse }: { title: string; why: string; onAllow: () => void; onRefuse?: () => void }) {
   return (
     <div className="reviews-host">
       <p>
@@ -295,7 +295,7 @@ export function ReviewItem({ review: r, repo, board, cards, onOpenCard }: { revi
   );
 }
 
-function ReviewErrorText({ error }: { error: ReviewError }) {
+export function ReviewErrorText({ error }: { error: ReviewError }) {
   const text =
     error.code === "missing"
       ? t("reviews.err.missing", { tool: error.tool })
