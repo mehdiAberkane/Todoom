@@ -268,6 +268,7 @@ export const en: Record<Key, string> = {
   "ci.more": "See more ({n})",
   "ci.cause": "Because of: {what}",
   "ci.jobsUnread": "The jobs couldn't be read: fold and unfold to try again.",
+  "ci.notAllowedHere": "Not allowed on this computer: the user allows it in the application (CI/CD page, or Settings › Pull / merge requests).",
   "ci.others_one": "and {n} other job",
   "ci.others_other": "and {n} other jobs",
   "ci.noJobs": "No job yet.",

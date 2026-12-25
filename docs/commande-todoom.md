@@ -101,6 +101,8 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom graph <tableau>` | la vue « ⇢ Dépendances » : les cartes qui attendent ou bloquent une autre carte, avec leur état ; celles prêtes à prendre (`ready`, celles qui débloquent le plus d'abord), ce que chacune débloque, la plus longue chaîne encore à faire, les cycles |
 | `todoom due [--days <n>] [--board <tableau>]` | les échéances des cartes ouvertes : en retard, aujourd'hui, et dans les `n` jours à venir (7 par défaut) |
 | `todoom metrics [<tableau>]` | la page des métriques, pour un tableau ou tous (avec leur total) : cartes par colonne, ouvertes, en retard, terminées par semaine (8 semaines), temps du début à la fin, temps moyen dans chaque colonne, cartes ouvertes les plus anciennes ; durées en jours |
+| `todoom ci [<tableau>] [--limit <n>]` | la page CI/CD, pour un tableau ou tous : les CI en cours (`running` : jobs, étapes sur GitHub, temps passé, habituel et restant, jobs à venir), les échecs de la semaine pas encore corrigés (`toFix`, avec le job et l'étape en cause), les dernières terminées (`finished`, 10 par défaut), et les dépôts non lus (`notRead`, avec la raison) ; durées en secondes. Lu par `gh` et `glab`, seulement pour les dépôts autorisés dans l'application de cet ordinateur : la commande ne les autorise pas |
+| `todoom ci [<tableau>] --run <id>` | une exécution (son `id`, donné par la commande précédente) avec tous ses jobs |
 | `todoom next <tableau> [--column <nom>]` | la carte à prendre : la première de « À faire » (la colonne dont le rôle « à faire » a été choisi, sinon celle de ce nom) dans l'ordre affiché (par défaut celui donné à la main : la carte du haut), que personne ne tient et qui ne dépend d'aucune carte non terminée ; `null` s'il n'y en a pas |
 | `todoom show <carte>` | une carte entière, avec ses commentaires, son historique et ses liens (titre, tableau, colonne, terminée ou non) |
 | `todoom create <tableau> <titre> [--column <nom>] [--description <texte>] [--label <nom>]… [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ] [--parent <carte>]` | nouvelle carte, par défaut dans la première colonne ; une étiquette inconnue est refusée, sauf avec `--create-labels`, qui la crée (couleur suivante de la palette) ; `--parent` : la carte fait partie de celle-là (lien `part-of`), le parent est vérifié avant toute écriture |
@@ -179,7 +181,7 @@ quiconque le connaît lit les messages.
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
-`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`,
+`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs`,
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_columns`, `create_column`, `update_column` (aussi `collapsed` pour replier ou ouvrir), `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
