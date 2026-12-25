@@ -1,6 +1,6 @@
 // What the « CI/CD » page shows, as data (TOD-288), for the todoom command and the MCP
 // server: the same runs, times and causes, worked out by the same functions.
-import { causeOf, elapsed, finishedRuns, isFinished, isGoing, progressOf, standingFailures, type CiJob, type CiRun } from "./ci";
+import { causeOf, elapsed, finishedRuns, isFinished, isGoing, progressOf, settledFailures, standingFailures, type CiJob, type CiRun } from "./ci";
 import { forecast, jobKey, jobLate, type Forecast } from "./ciPast";
 import { jobsKey, type CiState } from "./ciWatch";
 import { reviewErrorText } from "./reviewErrorText";
@@ -30,12 +30,13 @@ function jobReport(job: CiJob, usual: Forecast | null, now: number, allSteps: bo
   const known = usual?.jobs[jobKey(job)];
   const from = job.queuedAt ? Date.parse(job.queuedAt) : null;
   // For a machine: over once started, still going when ready and not started.
-  const wait = from === null || (!job.startedAt && job.status !== "waiting") ? null : Math.max(0, (job.startedAt ? Date.parse(job.startedAt) : now) - from);
+  const wait = from === null || (!job.startedAt && job.status !== "waiting" && !job.noMachine) ? null : Math.max(0, Date.parse(job.startedAt ?? job.finishedAt ?? new Date(now).toISOString()) - from);
   return {
     name: job.name,
     ...(job.stage ? { stage: job.stage } : {}),
     status: job.status,
     ...(job.optional ? { allowedToFail: true } : {}),
+    ...(job.noMachine ? { noMachine: true } : {}),
     seconds: seconds(elapsed(job, now)),
     waitSeconds: seconds(wait),
     ...(known ? { usualSeconds: seconds(known.ms) } : {}),
@@ -85,16 +86,17 @@ export function runDetail(w: WatchedRepo, run: CiRun, state: CiState, now: numbe
 
 /** The failures to look at, of these repositories: their jobs say what broke. */
 export const failuresOf = (watched: WatchedRepo[], state: CiState, now: number) =>
-  watched.flatMap((w) => standingFailures(state.repos[w.key]?.runs ?? [], now).map((run) => ({ w, run })));
+  watched.flatMap((w) => standingFailures(state.repos[w.key]?.runs ?? [], now, state.branches[w.key]).map((run) => ({ w, run })));
 
-/** The page as data. `limit`: finished runs given, besides the failures to look at. */
+/** The page as data. `limit`: finished runs given, besides the failures to look at; the failures settled since are only counted. */
 export function ciReport(watched: WatchedRepo[], state: CiState, now: number, limit: number) {
   const all = watched.flatMap((w) => (state.repos[w.key]?.runs ?? []).map((run) => ({ w, run })));
   const failures = failuresOf(watched, state, now);
   const first = new Set(failures.map(({ w, run }) => jobsKey(w.repo, run)));
+  const settled = new Set(watched.flatMap((w) => [...settledFailures(state.repos[w.key]?.runs ?? [], state.branches[w.key])].map((id) => jobsKey(w.repo, { id }))));
   const rest = watched
     .flatMap((w) => finishedRuns(state.repos[w.key]?.runs ?? []).map((run) => ({ w, run })))
-    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)))
+    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && !settled.has(jobsKey(w.repo, run)))
     .sort((a, b) => (b.run.finishedAt ?? "").localeCompare(a.run.finishedAt ?? ""));
   return {
     running: all.filter(({ run }) => isGoing(run.status)).map(({ w, run }) => runDetail(w, run, state, now, false)),
@@ -103,6 +105,7 @@ export function ciReport(watched: WatchedRepo[], state: CiState, now: number, li
       return { ...runReport(w, run, now), finishedAt: run.finishedAt, cause: jobs ? causeOf(jobs) : null };
     }),
     finished: rest.slice(0, limit).map(({ w, run }) => ({ ...runReport(w, run, now), finishedAt: run.finishedAt })),
+    settledFailures: settled.size,
     notRead: watched.flatMap((w) => {
       const error = state.repos[w.key]?.error;
       return error ? [{ board: w.board.name, repo: `${w.repo.host}/${w.repo.path}`, why: reviewErrorText(error) }] : [];

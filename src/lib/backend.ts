@@ -422,7 +422,7 @@ const browserBackend: Backend = {
   logReviewPass: async () => {},
   listReviews: async (forge, host, path) => forgeOutput("todoom-reviews", forge, host, path),
   // The same for the CI (TOD-285): "forge:host/path", then "#run" for a run's jobs, "@workflow" for past runs.
-  readCi: async (forge, host, path, what, id) => forgeOutput("todoom-ci", forge, host, path, what === "jobs" ? `#${id}` : what === "past" ? `@${id ?? ""}` : ""),
+  readCi: async (forge, host, path, what, id) => forgeOutput("todoom-ci", forge, host, path, what === "jobs" ? `#${id}` : what === "past" ? `@${id ?? ""}` : what === "branches" ? "!branches" : ""),
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
   forgeRepos: async () => readForgeRepos(),

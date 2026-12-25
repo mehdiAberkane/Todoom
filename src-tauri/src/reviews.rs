@@ -268,6 +268,19 @@ pub(crate) fn ci_args(
         return None;
     }
     let (tool, args) = match forge {
+        "github" if what == "branches" => {
+            let (owner, name) = path.split_once('/')?;
+            let args = vec![
+                "graphql".into(),
+                "-f".into(),
+                format!("query={}", CI_QUERIES["githubBranches"]),
+                "-f".into(),
+                format!("owner={owner}"),
+                "-f".into(),
+                format!("name={name}"),
+            ];
+            ("gh", args)
+        }
         "github" => {
             let page = match (what, id) {
                 ("runs", _) => "runs?per_page=30".to_string(),
@@ -283,6 +296,7 @@ pub(crate) fn ci_args(
             let (name, run) = match (what, id) {
                 ("runs", _) => ("gitlabRuns", None),
                 ("past", _) => ("gitlabPast", None),
+                ("branches", _) => ("gitlabBranches", None),
                 ("jobs", Some(run)) => ("gitlabJobs", Some(run)),
                 _ => return None,
             };
