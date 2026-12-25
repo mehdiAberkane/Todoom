@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.37.0
 
 - **Une page CI/CD**, dans le menu de gauche : ce qui tourne en ce moment dans les dépôts GitHub et GitLab de tous tes tableaux. Chaque CI montre où elle en est, ses jobs terminés sur le total et le temps passé, qui avance à l'écran. Dépliée, elle liste ses jobs, avec leurs étapes sur GitHub et par phase sur GitLab (qui ne donne pas les étapes). La page se lit par gh et glab, seulement pour les dépôts autorisés sur l'ordinateur et tant qu'elle est affichée : toutes les 15 secondes là où une CI tourne, chaque minute ailleurs. Rien ne s'y relance ni ne s'y annule.
 - **Le temps qu'il reste à une CI.** La page CI/CD donne la durée habituelle de chaque CI, job et étape (la médiane des cinq dernières exécutions réussies) et estime le temps restant, en comptant une seule fois les jobs qui tournent en même temps. L'attente d'une machine est montrée à part du travail. Les jobs que GitHub n'annonce pas encore sont listés comme estimés. Ce qui dépasse nettement l'habitude est signalé. Sans exécution passée, la page le dit au lieu d'inventer.
