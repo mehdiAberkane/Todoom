@@ -12,8 +12,7 @@ export interface ReviewRead {
 
 /** An answer this recent is shown as it is: opening the panel asks nothing again. */
 export const FRESH_MS = 60_000;
-/** gh or glab launched at the same time, at most. */
-export const AT_ONCE = 4;
+export { AT_ONCE, eachAtOnce } from "./atOnce";
 
 const reads = new Map<string, ReviewRead>();
 const running = new Map<string, Promise<ReviewRead>>();
@@ -53,15 +52,6 @@ export function readReviews(repo: Repo, maxAge: number, from: Pick<Backend, "lis
   })();
   running.set(key, asked);
   return asked;
-}
-
-/** Runs `work` on each item, `limit` at a time. */
-export async function eachAtOnce<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) await work(items[next++]);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 // ---- « Tout rafraîchir » --------------------------------------------------------------

@@ -75,7 +75,7 @@ lui passer `--by-hand`, réservé à l'utilisateur.
 - `check_folder` (ce qui cloche dans le dossier, et l'état des instantanés de cet ordinateur dans `backups`, sans rien changer), `repair_folder` et `unstick_card` (seulement si l'utilisateur le demande) ;
 - `wait_for_change` : attendre qu'une carte d'un tableau bouge, au lieu de relire en boucle ;
 - `get_settings`, `update_settings` : réglages (langue, notifications, popups PR/MR, résumés, boîte de réception…). Ils viennent de la base partagée (`settings.json` dans Drive), sous ceux changés sur cet ordinateur, gardés hors de Drive ; `get_settings` donne l'origine de chacun (`computer`, `shared`, `default`). `update_settings` change cet ordinateur, la base avec `shared: true`, et `reset` revient à la base. `readingCopy`, `weeklySummary` et `inbox` valent pour tout le dossier : toujours dans la base ;
-- en lecture, les pages de l'application : `activity` (qui a fait quoi, prises oubliées), `dependency_graph` (cartes prêtes, chaîne, cycles), `due_cards` (en retard, à venir), `board_metrics` ;
+- en lecture, les pages de l'application : `activity` (qui a fait quoi, prises oubliées), `dependency_graph` (cartes prêtes, chaîne, cycles), `due_cards` (en retard, à venir), `board_metrics`, `ci_runs` (CI en cours, temps restant estimé, échecs à corriger ; seulement les dépôts autorisés dans l’application, et rien ne s’y relance) ;
 - `duplicate_card`, `delete_card` (une carte archivée, à la demande de l'utilisateur seulement) ;
 - `update_checklist` ;
 - `track_time` (chrono d'une carte, minutes à la main : le temps d'un agent est signé à part), `time_report` (le temps d'une période en CSV) ;

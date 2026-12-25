@@ -269,6 +269,7 @@ export const fr = {
   "ci.more": "Voir plus ({n})",
   "ci.cause": "En cause : {what}",
   "ci.jobsUnread": "Les jobs n'ont pas pu être lus : replie puis déplie pour réessayer.",
+  "ci.notAllowedHere": "Pas autorisé sur cet ordinateur : l'utilisateur l'autorise dans l'application (page CI/CD, ou Paramètres › Pull / merge requests).",
   "ci.others_one": "et {n} autre job",
   "ci.others_other": "et {n} autres jobs",
   "ci.noJobs": "Aucun job pour l'instant.",

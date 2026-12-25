@@ -1,11 +1,10 @@
-// Reads the CI of the repositories while the « CI/CD » page is shown (TOD-285): often
-// where something runs, slowly elsewhere, never when the page is hidden. What was read
-// is kept while Todoom runs, so the page opens on it.
-import { backend, type Backend } from "./backend";
+// Reads the CI of the repositories (TOD-285), for the « CI/CD » page (ciLive.ts) and for
+// the todoom command (cli/ci.ts): often where something runs, slowly elsewhere. What was
+// read is kept, so the page opens on it.
+import type { CiAsk } from "./ciArgs";
 import { isGoing, parseJobs, parseRuns, withJobs, workflowId, type CiJobs, type CiRun } from "./ci";
 import { keptPast, PAST_RUNS, pastOf, readPast, withPast, type PastByRepo, type PastRun } from "./ciPast";
-import { AT_ONCE, eachAtOnce } from "./reviewCache";
-import { localGet, localSet } from "./utils";
+import { AT_ONCE, eachAtOnce } from "./atOnce";
 import { repoKey, reviewError, type Repo, type ReviewError } from "./reviews";
 
 /** A repository with something under way. */
@@ -44,15 +43,16 @@ export function nextCiLook(read: CiRead | undefined): number {
   return read.at + (!read.error && read.runs.some((r) => isGoing(r.status)) ? CI_FAST_MS : CI_SLOW_MS);
 }
 
-type Source = Pick<Backend, "readCi">;
+/** Who asks gh and glab: the application (backend.ts) or the command (cli/forge.ts). */
+export interface CiSource {
+  readCi(forge: string, host: string, path: string, what: CiAsk, id?: string): Promise<string>;
+}
 
 /** Where the past runs are kept: on this computer, never in Drive. */
 export interface PastStore {
   load: () => string | null;
   save: (text: string) => void;
 }
-const PAST_KEY = "todoom-ci-past";
-const onThisComputer: PastStore = { load: () => localGet(PAST_KEY), save: (text) => localSet(PAST_KEY, text) };
 /** Past runs that couldn't be read are asked again after this long. */
 export const LEARN_AGAIN_MS = 5 * 60_000;
 
@@ -64,8 +64,8 @@ export class CiWatch {
   private looking: Promise<void> | null = null;
 
   constructor(
-    private from: Source = backend,
-    private store: PastStore = onThisComputer,
+    private from: CiSource,
+    private store: PastStore,
   ) {
     this.state = { repos: {}, jobs: {}, past: readPast(store.load()) };
   }
@@ -183,6 +183,3 @@ export class CiWatch {
     return jobs;
   }
 }
-
-/** The one of the page. */
-export const ciWatch = new CiWatch();

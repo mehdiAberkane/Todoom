@@ -7,6 +7,7 @@ import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
 import { cardOfReview, openSections, parseRepo, reviewLineState, repoKey, repoUrl, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
 import { canRefreshAll, FRESH_MS, lastReviewRead, onReviewRead, readReviews, refreshAllReviews, type ReviewRead } from "../lib/reviewCache";
+import { reviewErrorText } from "../lib/reviewErrorText";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
 
@@ -296,17 +297,5 @@ export function ReviewItem({ review: r, repo, board, cards, onOpenCard }: { revi
 }
 
 export function ReviewErrorText({ error }: { error: ReviewError }) {
-  const text =
-    error.code === "missing"
-      ? t("reviews.err.missing", { tool: error.tool })
-      : error.code === "auth"
-        ? t("reviews.err.auth", { tool: error.tool })
-        : error.code === "failed"
-          ? t("reviews.err.failed", { message: error.message })
-          : error.code === "unapproved" || error.code === "refused"
-            ? t("reviews.host.refused", { host: error.host })
-            : error.code === "unapprovedrepo" || error.code === "refusedrepo"
-              ? t("reviews.repo.refused", { repo: error.repo })
-              : t(`reviews.err.${error.code}`);
-  return <p className="reviews-error">{text}</p>;
+  return <p className="reviews-error">{reviewErrorText(error)}</p>;
 }

@@ -8,6 +8,8 @@ import { createInterface } from "node:readline/promises";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type CardView, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
+import { ciPage, newCiWatch } from "./ci";
+import { setLang } from "../src/lib/i18n";
 import { serveMcp } from "./mcp";
 import { OPTIONS, refuseUnknown, refuseUnused } from "./options";
 import { ntfyTarget, startNtfy } from "./ntfy";
@@ -148,6 +150,10 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               plus longue chaîne, cycles
   todoom due [--days <n>] [--board <tableau>] échéances : en retard, aujourd'hui, les n jours à venir (7)
   todoom metrics [<tableau>]                  métriques : terminées par semaine, durées, cartes les plus anciennes
+  todoom ci [<tableau>] [--limit <n>]         CI/CD : les CI en cours (jobs, étapes, temps passé et
+                                              restant), les échecs à corriger, les dernières terminées ;
+                                              par gh et glab, pour les dépôts autorisés dans l'application
+  todoom ci [<tableau>] --run <id>            une exécution et tous ses jobs
   todoom next <tableau> [--column <nom>]      la carte à prendre : première de « À faire »,
                                               libre et non bloquée (null s'il n'y en a pas)
   todoom link <carte> <type> <autre carte>    type : depends-on, blocks, duplicate-of,
@@ -654,6 +660,14 @@ export async function main(argv: string[]): Promise<number> {
       await store().warm({ history: true, board: rest.join(" ") });
       out(rest.length ? store().metrics(rest.join(" ")) : store().allMetrics());
       return 0;
+
+    case "ci": {
+      const s = store();
+      setLang(s.language());
+      const board = rest.length ? s.board(rest.join(" ")) : undefined;
+      out(await ciPage(s.boards(), { board, run: o.run, limit: whole(o.limit, "--limit") }, newCiWatch()));
+      return 0;
+    }
 
     case "next":
       need(1, "next <tableau> [--column <nom>]");
