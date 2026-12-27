@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **La page CI/CD ne montre plus les échecs déjà réglés.** Seul compte le dernier résultat d'une CI sur sa branche : un échec suivi d'une autre exécution, ou d'une PR/MR fusionnée ou fermée, disparaît de la liste. Une ligne dit combien sont masqués et les montre d'un clic. Une CI arrêtée parce qu'aucune machine n'était disponible n'est plus présentée comme un échec du code : elle est « à relancer ». `todoom ci` et `ci_runs` suivent la même règle (`settledFailures` compte ceux qui sont laissés de côté).
+
 ## v0.37.0
 
 - **Une page CI/CD**, dans le menu de gauche : ce qui tourne en ce moment dans les dépôts GitHub et GitLab de tous tes tableaux. Chaque CI montre où elle en est, ses jobs terminés sur le total et le temps passé, qui avance à l'écran. Dépliée, elle liste ses jobs, avec leurs étapes sur GitHub et par phase sur GitLab (qui ne donne pas les étapes). La page se lit par gh et glab, seulement pour les dépôts autorisés sur l'ordinateur et tant qu'elle est affichée : toutes les 15 secondes là où une CI tourne, chaque minute ailleurs. Rien ne s'y relance ni ne s'y annule.

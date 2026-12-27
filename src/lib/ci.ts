@@ -48,6 +48,8 @@ export interface CiJob extends CiStep {
   optional: boolean;
   /** Empty on GitLab, and before the job starts. */
   steps: CiStep[];
+  /** Stopped by the forge without having started: no machine took it (GitHub). */
+  noMachine?: boolean;
 }
 
 export interface CiJobs {
@@ -201,19 +203,22 @@ export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
     if (!Array.isArray(data?.jobs)) throw new Error("unexpected output");
     const jobs = data.jobs.map((j: Raw): CiJob => {
       const status = githubStatus(j?.status, j?.conclusion);
+      // GitHub gives a start even to a job no machine ever took.
+      const noMachine = status === "canceled" && j?.runner_id === 0 && !list(j?.steps).length;
       return {
         id: String(j?.id ?? ""),
         name: str(j?.name),
         stage: null,
         status,
         queuedAt: date(j?.created_at),
-        ...times(status, j?.started_at, j?.completed_at),
+        ...times(status, noMachine ? null : j?.started_at, j?.completed_at),
         url: web(j?.html_url),
         optional: false,
         steps: list(j?.steps).map((s: Raw): CiStep => {
           const step = githubStatus(s?.status, s?.conclusion);
           return { name: stepName(s?.name), status: step, ...times(step, s?.started_at, s?.completed_at) };
         }),
+        ...(noMachine ? { noMachine } : {}),
       };
     });
     return { jobs, total: Math.max(jobs.length, Number(data.total_count) || 0) };
@@ -267,22 +272,63 @@ export function progressOf({ jobs, total }: CiJobs): { done: number; total: numb
 /** A failure is put first for a week: after that, a branch left red is no news. */
 export const FAILURE_NEWS_MS = 7 * 24 * 60 * 60_000;
 
+/** The pull/merge requests of a repository, by what tells whether a branch is still worked on. */
+export interface CiBranches {
+  /** Its default branch: never over. */
+  base: string;
+  open: { number: number; ref: string }[];
+  /** Merged or closed, with the date. */
+  ended: { number: number; ref: string; at: string }[];
+}
+
+export function parseBranches(forge: Forge, output: string): CiBranches {
+  const github = () => {
+    const data = JSON.parse(output);
+    if (data?.errors?.length) throw new Error(str(data.errors[0]?.message) || "GraphQL error");
+    const found = data?.data?.repository;
+    if (!found) throw new Error("notfound");
+    return { base: found.defaultBranchRef?.name, open: list(found.open?.nodes), ended: list(found.ended?.nodes) };
+  };
+  const gitlab = () => {
+    const found = gitlabProject(output);
+    return { base: found.repository?.rootRef, open: list(found.open?.nodes), ended: [...list(found.merged?.nodes), ...list(found.closed?.nodes)] };
+  };
+  const { base, open, ended } = forge === "github" ? github() : gitlab();
+  const branch = (r: Raw) => ({ number: Number(r?.number ?? r?.iid) || 0, ref: str(r?.headRefName ?? r?.sourceBranch) });
+  return {
+    base: str(base),
+    open: open.map(branch),
+    ended: ended.flatMap((r: Raw) => {
+      const at = date(r?.closedAt ?? r?.mergedAt);
+      return at ? [{ ...branch(r), at }] : [];
+    }),
+  };
+}
+
 /**
- * The failed runs of a repository still to be looked at (TOD-287): of the last week, with no
- * success since of the same CI on the same branch, the latest one only.
+ * The failures that no longer matter (TOD-289), by id: the same CI gave another result since
+ * on the same branch, or the branch's pull request was merged or closed since. A branch
+ * without any pull request keeps its own: nothing says it was given up.
  */
-export function standingFailures(runs: readonly CiRun[], now: number): CiRun[] {
-  const settled = new Set<string>();
+export function settledFailures(runs: readonly CiRun[], branches?: CiBranches): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  const of = (run: CiRun) => (r: { number: number; ref: string }) => r.ref === run.ref || (run.review !== null && r.number === run.review);
+  const over = (run: CiRun) => !!branches && run.ref !== branches.base && !branches.open.some(of(run)) && branches.ended.filter(of(run)).some((r) => Date.parse(r.at) >= Date.parse(run.createdAt));
   // Newest first: the first one finished with a result says how that CI is on that branch.
-  return [...runs]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .filter((r) => {
-      if (r.status !== "failure" && r.status !== "success") return false;
-      const what = `${r.workflow} ${r.ref}`;
-      if (settled.has(what)) return false;
-      settled.add(what);
-      return r.status === "failure" && now - Date.parse(r.finishedAt ?? r.createdAt) <= FAILURE_NEWS_MS;
-    });
+  for (const run of [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    if (run.status !== "failure" && run.status !== "success") continue;
+    const what = `${run.workflow} ${run.ref}`;
+    if (run.status === "failure" && (seen.has(what) || over(run))) out.add(run.id);
+    seen.add(what);
+  }
+  return out;
+}
+
+/** The failed runs of a repository still to be looked at (TOD-287): of the last week, and not settled since. */
+export function standingFailures(runs: readonly CiRun[], now: number, branches?: CiBranches): CiRun[] {
+  const settled = settledFailures(runs, branches);
+  return runs.filter((r) => r.status === "failure" && !settled.has(r.id) && now - Date.parse(r.finishedAt ?? r.createdAt) <= FAILURE_NEWS_MS);
 }
 
 /** The finished runs, latest first. One skipped as a whole did nothing: left out. */
@@ -291,12 +337,13 @@ export const finishedRuns = (runs: readonly CiRun[]): CiRun[] =>
 
 /**
  * What broke a run: its first job that failed (one allowed to fail doesn't count), and the
- * step. Without any, the first one stopped: a machine that never came fails a run too.
+ * step. Without any, the first one stopped: a machine that never came fails a run too, and
+ * there the code isn't to blame (`noMachine`).
  */
-export function causeOf({ jobs }: CiJobs): { job: string; step: string | null } | null {
+export function causeOf({ jobs }: CiJobs): { job: string; step: string | null; noMachine?: boolean } | null {
   const first = (status: CiStatus) => jobs.filter((j) => j.status === status && !j.optional).sort((a, b) => (a.finishedAt ?? "").localeCompare(b.finishedAt ?? ""))[0];
   const job = first("failure") ?? first("canceled");
-  return job ? { job: job.name, step: job.steps.find((s) => s.status === job.status)?.name ?? null } : null;
+  return job ? { job: job.name, step: job.steps.find((s) => s.status === job.status)?.name ?? null, ...(job.noMachine ? { noMachine: true } : {}) } : null;
 }
 
 /** The time something has taken so far, or took; null when it hasn't started. */

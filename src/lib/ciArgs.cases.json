@@ -1,4 +1,6 @@
 [
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "branches", "id": null, "tool": "gh", "args": ["api", "--hostname", "github.com", "graphql", "-f", "query=@githubBranches", "-f", "owner=owner", "-f", "name=repo"] },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "g/project", "what": "branches", "id": null, "tool": "glab", "args": ["api", "--hostname", "gitlab.com", "graphql", "-f", "query=@gitlabBranches", "-f", "path=g/project"] },
   { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "runs", "id": null, "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs?per_page=30"] },
   { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "jobs", "id": "51537833600", "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs/51537833600/jobs?per_page=100"] },
   { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "past", "id": "419335634", "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/workflows/419335634/runs?status=success&per_page=20"] },

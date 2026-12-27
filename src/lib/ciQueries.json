@@ -1,5 +1,7 @@
 {
   "gitlabRuns": "query($path: ID!) { project(fullPath: $path) { pipelines(first: 30) { nodes { iid name status source ref refPath sha path createdAt startedAt finishedAt updatedAt mergeRequest { iid } commit { title } } } } }",
   "gitlabPast": "query($path: ID!) { project(fullPath: $path) { pipelines(first: 30, status: SUCCESS) { nodes { iid name status source ref refPath sha path createdAt startedAt finishedAt updatedAt mergeRequest { iid } commit { title } } } } }",
+  "gitlabBranches": "query($path: ID!) { project(fullPath: $path) { repository { rootRef } open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch } } merged: mergeRequests(state: merged, first: 50, sort: MERGED_AT_DESC) { nodes { iid sourceBranch mergedAt } } closed: mergeRequests(state: closed, first: 20, sort: UPDATED_DESC) { nodes { iid sourceBranch closedAt } } } }",
+  "githubBranches": "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name } open: pullRequests(states: OPEN, first: 100) { nodes { number headRefName } } ended: pullRequests(states: [MERGED, CLOSED], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number headRefName closedAt } } } }",
   "gitlabJobs": "query($path: ID!, $run: ID!) { project(fullPath: $path) { pipeline(iid: $run) { stages { nodes { name } } jobs(first: 100, retried: false) { count nodes { id name status stage { name } createdAt queuedAt startedAt finishedAt webPath allowFailure } } } } }"
 }

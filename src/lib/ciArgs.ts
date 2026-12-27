@@ -3,8 +3,8 @@
 // both to the same words.
 import QUERIES from "./ciQueries.json";
 
-/** Its latest runs, the jobs of a run (`id`), or the successful runs of a workflow (`id`, GitHub only: a GitLab project has one CI). */
-export type CiAsk = "runs" | "jobs" | "past";
+/** Its latest runs, the jobs of a run (`id`), or the successful runs of a workflow (`id`, GitHub only: a GitLab project has one CI), or the branches whose pull/merge request is open or over. */
+export type CiAsk = "runs" | "jobs" | "past" | "branches";
 
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
@@ -15,6 +15,7 @@ export function ciArgs(forge: string, host: string, path: string, what: string, 
   if (!HOST.test(host) || !parts.every((p) => SEGMENT.test(p)) || (id !== null && !/^\d{1,20}$/.test(id))) return null;
   const start = ["api", "--hostname", host];
   if (forge === "github" && parts.length === 2) {
+    if (what === "branches") return { tool: "gh", args: [...start, "graphql", "-f", `query=${QUERIES.githubBranches}`, "-f", `owner=${parts[0]}`, "-f", `name=${parts[1]}`] };
     const page =
       what === "runs"
         ? "runs?per_page=30"
@@ -26,7 +27,7 @@ export function ciArgs(forge: string, host: string, path: string, what: string, 
     return page === null ? null : { tool: "gh", args: [...start, `repos/${path}/actions/${page}`] };
   }
   if (forge === "gitlab" && parts.length >= 2 && parts.length <= 20) {
-    const query = what === "runs" ? QUERIES.gitlabRuns : what === "past" ? QUERIES.gitlabPast : what === "jobs" && id !== null ? QUERIES.gitlabJobs : null;
+    const query = what === "runs" ? QUERIES.gitlabRuns : what === "past" ? QUERIES.gitlabPast : what === "branches" ? QUERIES.gitlabBranches : what === "jobs" && id !== null ? QUERIES.gitlabJobs : null;
     return query === null ? null : { tool: "glab", args: [...start, "graphql", "-f", `query=${query}`, "-f", `path=${path}`, ...(what === "jobs" ? ["-f", `run=${id}`] : [])] };
   }
   return null;
