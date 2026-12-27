@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import cases from "./ciArgs.cases.json";
 import QUERIES from "./ciQueries.json";
-import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, parseBranches, parseJobs, parseRuns, progressOf, settledFailures, standingFailures } from "./ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, mainSteps, parseBranches, parseJobs, parseRuns, progressOf, settledFailures, standingFailures } from "./ci";
 import { ciArgs } from "./ciArgs";
 import { CI_FAST_MS, CI_LIMITED_MS, CI_SLOW_MS, CiWatch, jobsKey, nextCiLook } from "./ciWatch";
 import type { Repo } from "./reviews";
@@ -57,7 +57,9 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
   });
 
   it("knows each state of both forges", () => {
-    expect(["queued", "requested", "pending", "waiting"].map((s) => githubStatus(s, null))).toEqual(Array(4).fill("waiting"));
+    expect(["queued", "requested", "pending"].map((s) => githubStatus(s, null))).toEqual(Array(3).fill("waiting"));
+    // Held by an environment's rules, with a machine or not.
+    expect(githubStatus("waiting", null)).toBe("approval");
     expect(["success", "neutral", "skipped", "cancelled", "action_required", "timed_out", "startup_failure"].map((c) => githubStatus("completed", c))).toEqual(["success", "success", "skipped", "canceled", "manual", "failure", "failure"]);
     expect(["CREATED", "PENDING", "RUNNING", "SUCCESS", "FAILED", "CANCELED", "SKIPPED", "MANUAL", "SCHEDULED"].map(gitlabStatus)).toEqual(["waiting", "waiting", "running", "success", "failure", "canceled", "skipped", "manual", "waiting"]);
     expect(isGoing("manual")).toBe(false);
@@ -94,6 +96,51 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
     // GitHub dates a run that still waits.
     expect(elapsed({ status: "waiting", startedAt: T, finishedAt: null }, Date.parse(at(3)))).toBeNull();
     expect([7000, 760_000, 3_725_000].map(clock)).toEqual(["0:07", "12:40", "1:02:05"]);
+  });
+});
+
+describe("a run held until someone approves (TOD-290)", () => {
+  const j = (name: string, status: string, more = {}) => ({ id: name.length, name, status, conclusion: status === "completed" ? "success" : null, created_at: T, started_at: T, completed_at: status === "completed" ? at(5) : null, steps: [], ...more });
+  const pending = (...of: unknown[]) => JSON.stringify(of);
+  const release = { environment: { name: "release" }, wait_timer: 0, reviewers: [{ type: "User" }], current_user_can_approve: true };
+  const look = async (jobs: unknown[], answer: string | Error) => {
+    const readCi = vi.fn(async (_f: string, _h: string, _p: string, what: string) => {
+      if (what === "runs") return ghRuns(ghRun(1, "waiting"));
+      if (what === "jobs") return ghJobs(...jobs);
+      if (what === "approvals" && typeof answer === "string") return answer;
+      throw answer;
+    });
+    const watch = new CiWatch({ readCi }, memory());
+    await watch.look([GH], true);
+    return { run: watch.state.repos["github:github.com/o/r"].runs[0], jobs: watch.state.jobs[jobsKey(GH, { id: "1" })], asked: readCi.mock.calls.map((c) => c[3]) };
+  };
+
+  it("isn't under way, and says for what and whether it is for this user", async () => {
+    const held = await look([j("build", "completed"), j("publish", "waiting")], pending(release));
+    expect(held.run.status).toBe("approval");
+    expect(isGoing(held.run.status)).toBe(false);
+    expect(elapsed(held.run, Date.parse(at(9)))).toBeNull();
+    expect(held.jobs.approval).toEqual({ environments: ["release"], mine: true });
+    // Its past isn't asked: there is no time left to give.
+    expect(held.asked).toEqual(["runs", "jobs", "approvals"]);
+    // Not said for what: it waits all the same.
+    const unsaid = await look([j("publish", "waiting")], new Error("failed:x"));
+    expect([unsaid.run.status, unsaid.jobs.approval]).toEqual(["approval", undefined]);
+  });
+
+  it("is under way while another job works, or when the environment only counts down", async () => {
+    expect((await look([j("build", "in_progress"), j("publish", "waiting")], pending(release))).run.status).toBe("running");
+    expect((await look([j("build", "queued"), j("publish", "waiting")], pending(release))).run.status).toBe("waiting");
+    const timer = await look([j("build", "completed"), j("publish", "waiting")], pending({ environment: { name: "later" }, wait_timer: 30, reviewers: [] }));
+    expect(timer.run.status).toBe("running");
+    expect(timer.jobs.jobs[1]).toMatchObject({ status: "waiting", queuedAt: null });
+  });
+
+  it("leaves out the steps the runner adds, unless they fail", () => {
+    const step = (name: string, status = "success") => ({ name, status: status as "success", startedAt: null, finishedAt: null });
+    const names = (...steps: ReturnType<typeof step>[]) => mainSteps(steps).map((s) => s.name);
+    expect(names(step("Set up job"), step("Run actions/checkout"), step("Tests"), step("Post results"), step("Post Run actions/checkout"), step("Complete job"))).toEqual(["Run actions/checkout", "Tests", "Post results"]);
+    expect(names(step("Set up job", "failure"), step("Tests", "skipped"))).toEqual(["Set up job", "Tests"]);
   });
 });
 

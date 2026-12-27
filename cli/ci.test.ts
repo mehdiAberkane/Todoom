@@ -42,6 +42,14 @@ describe("todoom ci (TOD-288)", () => {
     expect(pastFile(join(dir, "past", "ci.json")).load()).toContain('"id":"1"');
   });
 
+  it("puts apart what waits for an approval (TOD-290)", async () => {
+    const held = { ...job("publish", null, -30, null), status: "waiting", steps: [] };
+    const ask = vi.fn(async (_f: string, _h: string, _p: string, what: string) => (what === "runs" ? JSON.stringify({ workflow_runs: [run(1, "waiting", null, -40)] }) : what === "jobs" ? JSON.stringify({ jobs: [held] }) : JSON.stringify([{ environment: { name: "release" }, reviewers: [{}], current_user_can_approve: true }])));
+    const page = await ciPage(BOARDS, {}, new CiWatch({ readCi: ask }, pastFile(join(dir, "none", "ci.json"))), access);
+    expect(page).toMatchObject({ running: [], toApprove: [{ id: "1", status: "approval", approval: { environments: ["release"], byThisUser: true }, jobs: [{ name: "publish", status: "approval", seconds: null }] }] });
+    expect(page).not.toHaveProperty("toApprove.0.leftSeconds");
+  });
+
   it("gives one run with its jobs, or says why not", async () => {
     const one = await ciPage(BOARDS, { run: "1" }, watch().watch, access);
     expect(one).toMatchObject({ id: "1", status: "success", seconds: 600, jobs: [{ name: "test", seconds: 600, steps: [{ name: "Tests" }] }] });
