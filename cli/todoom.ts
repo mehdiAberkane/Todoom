@@ -665,7 +665,7 @@ export async function main(argv: string[]): Promise<number> {
       const s = store();
       setLang(s.language());
       const board = rest.length ? s.board(rest.join(" ")) : undefined;
-      out(await ciPage(s.boards(), { board, run: o.run, limit: whole(o.limit, "--limit") }, newCiWatch()));
+      out(await ciPage(s.boards(), { board, run: o.run, limit: whole(o.limit, "--limit") }, newCiWatch(), undefined, s.machineNames()));
       return 0;
     }
 

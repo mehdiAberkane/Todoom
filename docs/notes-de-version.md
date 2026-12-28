@@ -12,6 +12,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Sur Mac, les notifications partent de nouveau toutes seules.** Elles pouvaient rester affichées et s'empiler, sans doute après un verrouillage de l'écran. Leur durée ne dépend plus de leur fenêtre, que macOS peut mettre en veille, et une souris oubliée dessus ne les retient plus au-delà d'une minute.
 - **Les notifications ne remplissent plus l'écran.** Les 5 dernières sont affichées, les plus anciennes tiennent sur une ligne (« +25 autres notifications, dont 2 rappels ») qui les déplie d'un clic. « Tout fermer » les ferme toutes, rappels compris.
 - **Page CI/CD : un mode compact, une ligne par CI.** Le bouton « ☰ Compact » réduit chaque CI à une ligne : projet, nom, barre, pourcentage, jobs faits, temps passé et restant ; pour un échec, ce qui est en cause. Un clic sur une ligne montre ses jobs. Le choix vaut pour cet ordinateur seulement : compact sur le petit écran, détaillé sur le grand.
+- **Page CI/CD : savoir quelle machine fait tourner quoi.** Chaque CI et chaque job dit sa machine : un de tes ordinateurs, ou une machine prêtée par GitHub ou GitLab. Un filtre en haut de la page ne garde que les CI d'une machine, en cours et terminées. Les machines sont trouvées toutes seules ; plusieurs runners GitLab d'un même ordinateur n'en font qu'une. « Renommer » lui donne un nom à toi, partagé entre tes ordinateurs. Un job qui attend dit ce qu'il demande (« attend : mac »). `ci_runs` donne la même chose aux agents.
 
 ## v0.38.0
 

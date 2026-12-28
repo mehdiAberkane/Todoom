@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { Board } from "../types";
+import type { Board, MachineName } from "../types";
 import { backend } from "../lib/backend";
 import { byStage, causeOf, clock, elapsed, finishedRuns, isFinished, isGoing, isOpen, mainSteps, progressOf, settledFailures, standingFailures, type CiJob, type CiJobs, type CiRun, type CiStatus } from "../lib/ci";
 import { forecast, jobKey, jobLate, type Forecast, type PastRun } from "../lib/ciPast";
 import { ciWatch } from "../lib/ciLive";
+import { machineIds, machineName, namedMachines, ranOn, waitsFor, type NamedMachine } from "../lib/ciMachines";
 import { jobsKey, type CiState } from "../lib/ciWatch";
 import { t, tn } from "../lib/i18n";
 import { openExternal } from "../lib/open";
@@ -11,6 +12,7 @@ import { hostAllowed } from "../lib/reviews";
 import { boardRepos, watchedRepos, type WatchedRepo } from "../lib/reviewWatch";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
+import { CiMachineFilter } from "./CiMachineFilter";
 import { RepoAccess } from "./RepoAccess";
 import { Consent, ReviewErrorText } from "./ReviewsPanel";
 import { Spinner } from "./ui";
@@ -20,7 +22,7 @@ import { Spinner } from "./ui";
  * shows it: where each one is, its jobs and their steps, the time spent. Read through gh or
  * glab (ciWatch.ts), only while the page is shown.
  */
-export function CiPage({ boards }: { boards: Board[] }) {
+export function CiPage({ boards, machineNames, onNameMachines }: { boards: Board[]; machineNames: readonly MachineName[]; onNameMachines: (names: MachineName[]) => void }) {
   const state = useSyncExternalStore(
     useCallback((changed) => ciWatch.onChange(changed), []),
     () => ciWatch.state,
@@ -55,6 +57,12 @@ export function CiPage({ boards }: { boards: Board[] }) {
     return () => window.clearInterval(id);
   }, [watched]);
 
+  // The machines of the jobs read so far, under the names the user gave them (TOD-294).
+  const machines = useMemo(() => namedMachines(Object.values(state.jobs), machineNames), [state.jobs, machineNames]);
+  const [machineId, setMachineId] = useState<string | null>(null);
+  const machine = machines.find((m) => machineId !== null && m.ids.includes(machineId));
+  const shownOn = ({ w, run }: { w: WatchedRepo; run: CiRun }) => !machine || ranOn(state.jobs[jobsKey(w.repo, run)], machine);
+
   const refresh = async () => {
     setReading(true);
     await ciWatch.look(watched.map((w) => w.repo), true);
@@ -63,8 +71,9 @@ export function CiPage({ boards }: { boards: Board[] }) {
 
   const going = watched
     .flatMap((w) => (state.repos[w.key]?.runs ?? []).filter((r) => isGoing(r.status)).map((run) => ({ w, run })))
+    .filter(shownOn)
     .sort((a, b) => Number(b.run.status === "running") - Number(a.run.status === "running") || a.run.createdAt.localeCompare(b.run.createdAt));
-  const held = watched.flatMap((w) => (state.repos[w.key]?.runs ?? []).filter((r) => r.status === "approval").map((run) => ({ w, run })));
+  const held = watched.flatMap((w) => (state.repos[w.key]?.runs ?? []).filter((r) => r.status === "approval").map((run) => ({ w, run }))).filter(shownOn);
   const failed = watched.filter((w) => state.repos[w.key]?.error);
   const unread = watched.filter((w) => !state.repos[w.key]).length;
   const unasked = access ? named.filter((w) => !(w.key in access.repos)) : [];
@@ -86,6 +95,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
             ☰ {t("ci.compact")}
           </button>
         )}
+        <CiMachineFilter machines={machines} chosen={machine} onChoose={setMachineId} names={machineNames} onRename={onNameMachines} />
       </header>
 
       {access && !named.length && <p className="muted">{t("ci.noRepo")}</p>}
@@ -105,7 +115,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
           <h2 className="ci-sub">{t("ci.held")}</h2>
           <ul className="ci-runs">
             {held.map(({ w, run }) => (
-              <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} />
+              <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} machines={machines} />
             ))}
           </ul>
         </section>
@@ -117,16 +127,16 @@ export function CiPage({ boards }: { boards: Board[] }) {
           {going.length > 0 ? (
             <ul className="ci-runs">
               {going.map(({ w, run }) => (
-                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={state.past[w.key]} now={now} compact={compact} />
+                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={state.past[w.key]} now={now} compact={compact} machines={machines} />
               ))}
             </ul>
           ) : (
-            <p className="muted">{unread ? t("ci.reading") : t("ci.nothing")}</p>
+            <p className="muted">{unread ? t("ci.reading") : t(machine ? "ci.nothingOnMachine" : "ci.nothing")}</p>
           )}
         </section>
       )}
 
-      {watched.length > unread && <FinishedRuns watched={watched} state={state} now={now} compact={compact} />}
+      {watched.length > unread && <FinishedRuns watched={watched} state={state} now={now} compact={compact} machines={machines} machine={machine} />}
 
       {failed.length > 0 && (
         <section className="ci-errors" aria-label={t("ci.errors")}>
@@ -160,15 +170,19 @@ function StatusIcon({ status, optional }: { status: CiStatus; optional?: boolean
 /** « 1 »: one line per run, on this computer only (TOD-295). */
 const COMPACT_KEY = "todoom.ciCompact";
 
+/** Finished runs whose jobs are read to find those of a machine: one question each, once. */
+const SEARCHED = 60;
+
 /** Finished runs shown before « see more ». */
 const SHOWN_FINISHED = 15;
 const RESULTS = ["failure", "success", "canceled", "settled"] as const;
 
 /** The latest finished runs (TOD-287): the failures nobody has fixed yet, then the others. */
-function FinishedRuns({ watched, state, now, compact }: { watched: WatchedRepo[]; state: CiState; now: number; compact: boolean }) {
+function FinishedRuns({ watched, state, now, compact, machines, machine }: { watched: WatchedRepo[]; state: CiState; now: number; compact: boolean; machines: NamedMachine[]; machine: NamedMachine | undefined }) {
   const [project, setProject] = useState("");
   const [result, setResult] = useState("");
   const [limit, setLimit] = useState(SHOWN_FINISHED);
+  const [searched, setSearched] = useState(SEARCHED);
   const from = watched.filter((w) => !project || w.key === project).map((w) => ({ w, runs: state.repos[w.key]?.runs ?? [], branches: state.branches[w.key] }));
   // To the hour: the page redraws every second.
   const hour = Math.floor(now / 3_600_000) * 3_600_000;
@@ -182,18 +196,27 @@ function FinishedRuns({ watched, state, now, compact }: { watched: WatchedRepo[]
     .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && settled.has(jobsKey(w.repo, run)) === (result === "settled") && (!result || result === "settled" || run.status === result))
     .sort(latest);
 
-  // What broke those put first is read by itself, once.
-  const causes = failures.map(({ w, run }) => jobsKey(w.repo, run)).join(" ");
+  // Read by themselves, once each: what broke those put first, where those shown ran, and
+  // the last one of each repository, for the list of machines. To find those of a machine,
+  // more of them, as far as the user asks (TOD-294).
+  const looked = others.slice(0, machine ? searched : limit);
+  const wanted = [...failures.slice(0, machine ? searched : SHOWN_FINISHED), ...looked, ...from.flatMap(({ w, runs }) => finishedRuns(runs).slice(0, 1).map((run) => ({ w, run })))];
+  const wantedKeys = wanted.map(({ w, run }) => jobsKey(w.repo, run)).join(" ");
   useEffect(() => {
-    void ciWatch.showJobs(failures.slice(0, SHOWN_FINISHED).map(({ w, run }) => ({ repo: w.repo, run })));
+    void ciWatch.showJobs(wanted.map(({ w, run }) => ({ repo: w.repo, run })));
     // The list through its keys: it is made again at each second.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [causes]);
+  }, [wantedKeys]);
+
+  const here = ({ w, run }: { w: WatchedRepo; run: CiRun }) => !machine || ranOn(state.jobs[jobsKey(w.repo, run)], machine);
+  const shownFailures = failures.filter(here);
+  const shownOthers = machine ? looked.filter(here) : others;
+  const toRead = machine ? new Set(wanted.map(({ w, run }) => jobsKey(w.repo, run)).filter((key) => !state.jobs[key])).size : 0;
 
   const lines = (list: { w: WatchedRepo; run: CiRun }[]) => (
     <ul className="ci-runs">
       {list.map(({ w, run }) => (
-        <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} />
+        <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} machines={machines} />
       ))}
     </ul>
   );
@@ -218,24 +241,30 @@ function FinishedRuns({ watched, state, now, compact }: { watched: WatchedRepo[]
           ))}
         </select>
       </div>
-      {failures.length > 0 && (
+      {shownFailures.length > 0 && (
         <>
           <h3 className="ci-stage" title={t("ci.toFixTitle")}>
-            {t("ci.toFix", { n: failures.length })}
+            {t("ci.toFix", { n: shownFailures.length })}
           </h3>
-          {lines(failures)}
-          {others.length > 0 && <h3 className="ci-stage">{t(result ? "ci.older" : "ci.latest")}</h3>}
+          {lines(shownFailures)}
+          {shownOthers.length > 0 && <h3 className="ci-stage">{t(result ? "ci.older" : "ci.latest")}</h3>}
         </>
       )}
-      {others.length > 0 ? lines(others.slice(0, limit)) : !failures.length && <p className="muted">{t(result === "failure" ? "ci.noFailure" : "ci.noFinished")}</p>}
-      {(!result || result === "failure") && settled.size > 0 && (
+      {shownOthers.length > 0 ? lines(shownOthers.slice(0, limit)) : !shownFailures.length && <p className="muted">{t(machine ? "ci.noFinishedOnMachine" : result === "failure" ? "ci.noFailure" : "ci.noFinished")}</p>}
+      {!machine && (!result || result === "failure") && settled.size > 0 && (
         <button className="link-btn muted ci-more" onClick={() => setResult("settled")} title={t("ci.settledTitle")}>
           {tn("ci.settled", settled.size)}
         </button>
       )}
-      {others.length > limit && (
+      {shownOthers.length > limit && (
         <button className="btn-ghost small ci-more" onClick={() => setLimit(limit + SHOWN_FINISHED)}>
-          {t("ci.more", { n: others.length - limit })}
+          {t("ci.more", { n: shownOthers.length - limit })}
+        </button>
+      )}
+      {toRead > 0 && <p className="muted ci-more">{tn("ci.machineReading", toRead)}</p>}
+      {machine && others.length > searched && (
+        <button className="btn-ghost small ci-more" onClick={() => setSearched(searched + SEARCHED)}>
+          {t("ci.machineOlder", { n: others.length - searched })}
         </button>
       )}
     </section>
@@ -246,7 +275,7 @@ function FinishedRuns({ watched, state, now, compact }: { watched: WatchedRepo[]
  * One run: its project, where it is and since when; unfolded, its jobs. Compact (TOD-295),
  * all of it holds on one line until it is unfolded.
  */
-function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number; compact: boolean }) {
+function RunLine({ w, run, jobs, past, now, compact, machines }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number; compact: boolean; machines: NamedMachine[] }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(false);
   const going = isGoing(run.status);
@@ -270,6 +299,7 @@ function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: Ci
   const review = run.review === null ? "" : `${w.repo.forge === "gitlab" ? "!" : "#"}${run.review}`;
   const broke = cause && (cause.noMachine ? t("ci.noMachine", { job: cause.job }) : t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job }));
   const asks = approval && t(jobs?.approval?.mine ? "ci.approveMine" : "ci.approve", { job: approval.name, what: jobs?.approval?.environments.length ? ` (${jobs.approval.environments.join(", ")})` : "" });
+  const on = [...new Set(machineIds(jobs).map((id) => machineName(id, machines)))];
   const spent = time === null ? (isOpen(run.status) ? t("ci.waitingFor", { time: clock(Math.max(0, now - Date.parse(since))) }) : "–") : clock(time);
   const bar = progress && total > 0 && (
     <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={progress.done} aria-label={t("ci.progress")}>
@@ -304,6 +334,12 @@ function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: Ci
       {usual && (
         <span className={`ci-time ci-line-left ${usual.late ? "ci-late" : "muted"}`} title={usual.late ? t("ci.late") : t("ci.leftTitle")}>
           {t(usual.atLeast ? "ci.leftAtLeast" : "ci.left", { time: formatDuration(usual.left) })}
+        </span>
+      )}
+      {on.length > 0 && (
+        <span className="ci-line-machine muted" title={on.join("\n")}>
+          {on[0]}
+          {on.length > 1 && ` +${on.length - 1}`}
         </span>
       )}
       <span className="ci-time ci-line-time" title={!going && run.finishedAt ? spent : t("ci.startedAt", { date: formatDateTime(run.startedAt ?? run.createdAt) })}>
@@ -346,6 +382,11 @@ function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: Ci
           {review && ` · ${review}`}
         </span>
         <span className="muted ci-run-title">{run.title}</span>
+        {on.length > 0 && (
+          <span className="muted ci-run-machines" title={t("ci.machinesTitle")}>
+            {on.join(", ")}
+          </span>
+        )}
       </div>
       {bar && !compact && (
         <div className="ci-progress">
@@ -385,14 +426,14 @@ function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: Ci
         </p>
       )}
       {!current && !!progress?.queued && <p className="ci-current muted">{tn("ci.queued", progress.queued)}</p>}
-      {!open && jobs && (isOpen(run.status) || run.status === "failure") && <JobStrip jobs={jobs} usual={usual} now={now} />}
-      {open && (jobs ? <JobList jobs={jobs} usual={usual} now={now} /> : <p className="muted">{t(unread ? "ci.jobsUnread" : "ci.reading")}</p>)}
+      {!open && jobs && (isOpen(run.status) || run.status === "failure") && <JobStrip jobs={jobs} usual={usual} now={now} machines={machines} />}
+      {open && (jobs ? <JobList jobs={jobs} usual={usual} now={now} machines={machines} /> : <p className="muted">{t(unread ? "ci.jobsUnread" : "ci.reading")}</p>)}
     </li>
   );
 }
 
 /** The jobs side by side, as Jenkins shows them (TOD-290): one box each; a click shows its steps under them. */
-function JobStrip({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; now: number }) {
+function JobStrip({ jobs, usual, now, machines }: { jobs: CiJobs; usual: Forecast | null; now: number; machines: NamedMachine[] }) {
   const [shown, setShown] = useState<string | null>(null);
   const chosen = jobs.jobs.find((j) => j.id === shown);
   if (!jobs.jobs.length) return null;
@@ -410,7 +451,7 @@ function JobStrip({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; 
             <ul>
               {group.map((job) => (
                 <li key={job.id}>
-                  <button className={`ci-box ci-box-${job.optional && job.status === "failure" ? "allowed" : job.status}`} aria-expanded={shown === job.id} onClick={() => setShown(shown === job.id ? null : job.id)} title={job.name}>
+                  <button className={`ci-box ci-box-${job.optional && job.status === "failure" ? "allowed" : job.status}`} aria-expanded={shown === job.id} onClick={() => setShown(shown === job.id ? null : job.id)} title={[job.name, whereOf(job, machines)].filter(Boolean).join(" · ")}>
                     <span className="ci-box-name">{job.name}</span>
                     <span className="ci-box-time">
                       <StatusIcon status={job.status} optional={job.optional} /> {time(job)}
@@ -441,7 +482,7 @@ function JobStrip({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; 
       </div>
       {chosen && (
         <ul className="ci-jobs ci-strip-job">
-          <JobLine key={chosen.id} job={chosen} usual={usual} now={now} unfolded />
+          <JobLine key={chosen.id} job={chosen} usual={usual} now={now} machines={machines} unfolded />
         </ul>
       )}
     </>
@@ -449,7 +490,7 @@ function JobStrip({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; 
 }
 
 /** The jobs of a run, by stage on GitLab, then those expected from the last one. */
-function JobList({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; now: number }) {
+function JobList({ jobs, usual, now, machines }: { jobs: CiJobs; usual: Forecast | null; now: number; machines: NamedMachine[] }) {
   if (!jobs.jobs.length) return <p className="muted">{t("ci.noJobs")}</p>;
   return (
     <div className="ci-stages">
@@ -458,7 +499,7 @@ function JobList({ jobs, usual, now }: { jobs: CiJobs; usual: Forecast | null; n
           {stage && <h3 className="ci-stage">{stage}</h3>}
           <ul className="ci-jobs">
             {group.map((job) => (
-              <JobLine key={job.id} job={job} usual={usual} now={now} />
+              <JobLine key={job.id} job={job} usual={usual} now={now} machines={machines} />
             ))}
           </ul>
         </div>
@@ -499,10 +540,18 @@ function Usual({ ms }: { ms: number | undefined }) {
 /** A wait for a machine worth showing beside the work. */
 const LONG_WAIT_MS = 60_000;
 
-function JobLine({ job, usual: all, now, unfolded }: { job: CiJob; usual: Forecast | null; now: number; unfolded?: boolean }) {
+/** « Mon PC », or what the job waits for. */
+function whereOf(job: CiJob, machines: NamedMachine[]): string {
+  if (job.machine) return machineName(job.machine.id, machines);
+  const asked = waitsFor(job);
+  return asked && t("ci.asks", { what: asked });
+}
+
+function JobLine({ job, usual: all, now, machines, unfolded }: { job: CiJob; usual: Forecast | null; now: number; machines: NamedMachine[]; unfolded?: boolean }) {
   const usual = all?.jobs[jobKey(job)];
   const waitedFor = job.startedAt && job.queuedAt ? Date.parse(job.startedAt) - Date.parse(job.queuedAt) : 0;
   const late = jobLate(job, usual, now);
+  const where = whereOf(job, machines);
   // The one at work, and the one that broke, show their steps by themselves.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const [whole, setWhole] = useState(false);
@@ -527,6 +576,7 @@ function JobLine({ job, usual: all, now, unfolded }: { job: CiJob; usual: Foreca
         ) : (
           <span className="ci-job-fold">{name}</span>
         )}
+        {where && <span className="ci-job-machine muted">{where}</span>}
         {waitedFor >= LONG_WAIT_MS && (
           <span className="ci-time muted" title={t("ci.waitedTitle")}>
             {t("ci.waited", { time: clock(waitedFor) })}

@@ -42,6 +42,20 @@ describe("todoom ci (TOD-288)", () => {
     expect(pastFile(join(dir, "past", "ci.json")).load()).toContain('"id":"1"');
   });
 
+  it("names the machine of each job, and keeps only the runs of one (TOD-294)", async () => {
+    const on = (name: string) => ({ labels: [], runner_name: name, runner_group_name: "Default" });
+    const runs = [run(3, "in_progress", null, -4), run(2, "completed", "success", -60, { workflow_id: 8 }), run(1, "completed", "success", -100, { workflow_id: 9 })];
+    const jobs: Record<string, unknown> = { 3: { ...job("test", null, -4, null), ...on("pc") }, 2: { ...job("mac", "success", -60, -55), ...on("mac") }, 1: { ...job("test", "success", -100, -90), ...on("pc") } };
+    const ask = async (_f: string, _h: string, _p: string, what: string, id?: string) => JSON.stringify(what === "jobs" ? { jobs: [jobs[id!]] } : { workflow_runs: what === "past" ? [] : runs });
+    const page = async (machine?: string) => (await ciPage(BOARDS, { machine }, new CiWatch({ readCi: ask }, pastFile(join(dir, "machines", "ci.json"))), access, [{ id: "github:pc", name: "Mon PC" }])) as Extract<Awaited<ReturnType<typeof ciPage>>, { running: unknown }>;
+    expect((await page()).running).toMatchObject([{ machines: ["Mon PC"], jobs: [{ machine: "Mon PC" }] }]);
+    const pc = await page("mon pc");
+    expect([pc.running.length, pc.finished.map((r) => r.id), pc.machines]).toEqual([1, ["1"], ["mac", "Mon PC"]]);
+    const mac = await page("mac");
+    expect([mac.running.length, mac.finished.map((r) => r.id)]).toEqual([0, ["2"]]);
+    await expect(page("nas")).rejects.toThrow("introuvable");
+  });
+
   it("puts apart what waits for an approval (TOD-290)", async () => {
     const held = { ...job("publish", null, -30, null), status: "waiting", steps: [] };
     const ask = vi.fn(async (_f: string, _h: string, _p: string, what: string) => (what === "runs" ? JSON.stringify({ workflow_runs: [run(1, "waiting", null, -40)] }) : what === "jobs" ? JSON.stringify({ jobs: [held] }) : JSON.stringify([{ environment: { name: "release" }, reviewers: [{}], current_user_can_approve: true }])));
