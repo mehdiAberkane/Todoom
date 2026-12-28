@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => {},
 }));
 
-const { cardNotices } = await import("./popup");
+const { cardNotices, noticesAt, shownFrom, SHOW_MS } = await import("./popup");
 const { ensurePermission, notifyPermission, show } = await import("./notifier");
 
 describe("the app's notifications, all in its popup (TOD-212)", () => {
@@ -30,5 +30,28 @@ describe("the app's notifications, all in its popup (TOD-212)", () => {
   it("have an id each, even with the same text", () => {
     const [a, b] = cardNotices([notice, notice]);
     expect(a!.id).not.toBe(b!.id);
+  });
+});
+
+describe("when notices go (TOD-296)", () => {
+  const card = (id: string, stays = false) => ({ id, kind: "card" as const, tone: "info" as const, title: "Todoom", body: id, stays });
+  const ids = (list: { id: string }[]) => list.map((n) => n.id);
+  const at = 1_000_000;
+
+  it("each after its time, a reminder only when it is closed", () => {
+    const shown = [shownFrom(card("a"), at), shownFrom(card("rappel", true), at), shownFrom(card("b"), at + 2_000)];
+    expect(noticesAt(shown, at + SHOW_MS - 1, false)).toBe(shown);
+    expect(ids(noticesAt(shown, at + SHOW_MS, false))).toEqual(["rappel", "b"]);
+    // Hours later, a locked screen between: all at once.
+    expect(ids(noticesAt(shown, at + 5 * 3_600_000, false))).toEqual(["rappel"]);
+  });
+
+  it("none under the mouse, and a few seconds more once it has left", () => {
+    const shown = [shownFrom(card("a"), at), shownFrom(card("rappel", true), at)];
+    expect(noticesAt(shown, at, true)).toBe(shown);
+    const held = noticesAt(shown, at + 60_000, true);
+    expect(held.map((n) => n.until)).toEqual([at + 63_000, Infinity]);
+    expect(ids(noticesAt(held, at + 62_999, false))).toEqual(["a", "rappel"]);
+    expect(ids(noticesAt(held, at + 63_000, false))).toEqual(["rappel"]);
   });
 });
