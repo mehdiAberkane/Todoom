@@ -168,6 +168,8 @@ export function forecast(run: CiRun, jobs: CiJobs, past: readonly PastRun[], now
   };
   const end = Math.max(now, ...jobs.jobs.map((j) => endOf(j)), ...coming.map((j) => endOf(j)));
   const atLeast = jobs.jobs.some((j) => {
+    // Nobody knows when someone will approve.
+    if (j.status === "approval") return true;
     const wait = usual[jobKey(j)]?.wait ?? 0;
     return j.status === "waiting" && !!j.queuedAt && isLate(now - Date.parse(j.queuedAt), wait);
   });
