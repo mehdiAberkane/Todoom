@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { t } from "../lib/i18n";
 import { isTauri } from "../lib/backend";
-import { POPUP_ACK, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, type CardNotice, type PopupNotice } from "../lib/popup";
+import { POPUP_ACK, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, POPUP_TICK, noticesAt, shownFrom, type CardNotice, type PopupNotice, type ShownNotice } from "../lib/popup";
 import { PR_MOVE } from "../lib/prWatcher";
 import type { PrNotice } from "../lib/reviewWatch";
-
-const SHOW_MS = 8_000;
 
 /**
  * The popup window, in the bottom right corner of the screen: the notices the main
@@ -16,7 +15,8 @@ const SHOW_MS = 8_000;
  * The window sizes itself to its notices and hides when none is left.
  */
 export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
-  const [notices, setNotices] = useState<(PopupNotice & { until: number })[]>(() => (demo ?? []).map((n) => ({ ...n, until: Infinity })));
+  const [notices, setNotices] = useState<ShownNotice[]>(() => (demo ?? []).map((n) => ({ ...n, until: Infinity })));
+  /** In a browser only: the app says it itself. */
   const hovered = useRef(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -25,7 +25,7 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
     const off = listen<PopupNotice[]>(POPUP_NOTICES, (e) => {
       setNotices((current) => {
         const known = new Set(current.map((n) => n.id));
-        const fresh = e.payload.filter((n) => !known.has(n.id)).map((n) => ({ ...n, until: n.kind === "card" && n.stays ? Infinity : Date.now() + SHOW_MS }));
+        const fresh = e.payload.filter((n) => !known.has(n.id)).map((n) => shownFrom(n, Date.now()));
         return [...current, ...fresh];
       });
       emitTo("main", POPUP_ACK, e.payload.map((n) => n.id)).catch(() => {});
@@ -36,16 +36,19 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
     };
   }, []);
 
-  // Old ones go, unless the mouse is over the popup.
+  // Old ones go, unless the mouse is over the popup. The app gives the time and says where
+  // the mouse is: on a Mac, the page's own timers may have stopped (TOD-296). Drawn at once,
+  // for the same reason: a page asleep would put it off.
   useEffect(() => {
-    const id = window.setInterval(() => {
-      if (hovered.current) return;
-      setNotices((current) => {
-        const kept = current.filter((n) => n.until > Date.now());
-        return kept.length === current.length ? current : kept;
-      });
-    }, 500);
-    return () => window.clearInterval(id);
+    const at = (held: boolean) => flushSync(() => setNotices((current) => noticesAt(current, Date.now(), held)));
+    if (!isTauri) {
+      const id = window.setInterval(() => at(hovered.current), 500);
+      return () => window.clearInterval(id);
+    }
+    const off = listen<boolean>(POPUP_TICK, (e) => at(e.payload));
+    return () => {
+      off.then((f) => f());
+    };
   }, []);
 
   // The window follows its content: sized and placed by the app, hidden when empty.
@@ -76,11 +79,7 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
       ref={root}
       className="pr-popup"
       onMouseEnter={() => (hovered.current = true)}
-      onMouseLeave={() => {
-        hovered.current = false;
-        // Left: the remaining ones get a few seconds again.
-        setNotices((current) => current.map((n) => ({ ...n, until: Math.max(n.until, Date.now() + 3_000) })));
-      }}
+      onMouseLeave={() => (hovered.current = false)}
     >
       {notices.map((n) =>
         n.kind === "card" ? (

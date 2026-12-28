@@ -446,6 +446,8 @@ pub(crate) async fn open_pr_popup(app: AppHandle) -> Result<(), String> {
         .visible(false)
         .shadow(true)
         .visible_on_all_workspaces(true)
+        // macOS stops the timers of a page it takes for hidden (TOD-296).
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -469,11 +471,122 @@ pub(crate) fn pr_popup_place(
     (height, x.round() as i32, y.round() as i32)
 }
 
+// The popup's clock (TOD-296). On a Mac the page's own timers may stop for good once the
+// screen was locked, and the page isn't always told that the mouse left it: its notices
+// then never went away. While the popup is shown, the app tells it that time passes, and
+// whether the mouse is over it.
+
+/// App → popup, twice a second: whether the mouse holds the notices.
+const PR_POPUP_TICK: &str = "todoom://pr-tick";
+const PR_POPUP_TICK_EVERY: Duration = Duration::from_millis(500);
+/// A mouse that no longer moves was left there: it holds nothing any more.
+const MOUSE_LEFT_AFTER: Duration = Duration::from_secs(60);
+
+/// Whether the popup is shown, and whether its clock runs. One lock for both: a clock
+/// never stops on a popup shown again meanwhile.
+#[derive(Default)]
+struct PopupClock {
+    shown: bool,
+    running: bool,
+}
+static POPUP_CLOCK: Mutex<PopupClock> = Mutex::new(PopupClock {
+    shown: false,
+    running: false,
+});
+
+/// Notes whether the popup is shown; true when a clock must be started for it.
+fn clock_needed(clock: &mut PopupClock, shown: bool) -> bool {
+    clock.shown = shown;
+    let start = shown && !clock.running;
+    clock.running |= start;
+    start
+}
+
+/// Whether the clock goes on; it is over once this says no.
+fn clock_goes_on(clock: &mut PopupClock) -> bool {
+    clock.running = clock.shown;
+    clock.running
+}
+
+fn popup_clock() -> std::sync::MutexGuard<'static, PopupClock> {
+    POPUP_CLOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the mouse, at `mouse`, holds a window at `place` of `size`: over it, and moved
+/// lately. `last` is where it was, and since when.
+fn mouse_holds(
+    mouse: (f64, f64),
+    place: (f64, f64),
+    size: (f64, f64),
+    last: &mut Option<((f64, f64), Instant)>,
+    now: Instant,
+) -> bool {
+    let since = match *last {
+        Some((at, since)) if at == mouse => since,
+        _ => now,
+    };
+    *last = Some((mouse, since));
+    let over = mouse.0 >= place.0
+        && mouse.0 < place.0 + size.0
+        && mouse.1 >= place.1
+        && mouse.1 < place.1 + size.1;
+    over && now.duration_since(since) < MOUSE_LEFT_AFTER
+}
+
+/// The mouse, then the window's place and size, in one same unit.
+type MouseAndWindow = ((f64, f64), (f64, f64), (f64, f64));
+
+fn mouse_and_window(window: &tauri::WebviewWindow) -> tauri::Result<MouseAndWindow> {
+    let (mouse, place, size) = (
+        window.cursor_position()?,
+        window.outer_position()?,
+        window.outer_size()?,
+    );
+    // On a Mac, « physical » is points times the scale of the main screen for the mouse,
+    // of its own screen for the window: back to points. Elsewhere, both are pixels.
+    let (of_mouse, of_window) = if cfg!(target_os = "macos") {
+        let main = window.primary_monitor()?.map_or(1.0, |m| m.scale_factor());
+        (main, window.scale_factor()?)
+    } else {
+        (1.0, 1.0)
+    };
+    Ok((
+        (mouse.x / of_mouse, mouse.y / of_mouse),
+        (
+            f64::from(place.x) / of_window,
+            f64::from(place.y) / of_window,
+        ),
+        (
+            f64::from(size.width) / of_window,
+            f64::from(size.height) / of_window,
+        ),
+    ))
+}
+
+fn run_popup_clock(window: tauri::WebviewWindow) {
+    std::thread::spawn(move || {
+        let mut last = None;
+        loop {
+            std::thread::sleep(PR_POPUP_TICK_EVERY);
+            if !clock_goes_on(&mut popup_clock()) {
+                return;
+            }
+            let held = mouse_and_window(&window).is_ok_and(|(mouse, place, size)| {
+                mouse_holds(mouse, place, size, &mut last, Instant::now())
+            });
+            let _ = window.emit_to(PR_POPUP, PR_POPUP_TICK, held);
+        }
+    });
+}
+
 /// Called by the popup itself after each change: its height in CSS pixels, 0 to hide.
 #[tauri::command]
 pub(crate) fn pr_popup_layout(window: tauri::WebviewWindow, height: f64) -> Result<(), String> {
     if window.label() != PR_POPUP {
         return Err("not the popup".into());
+    }
+    if clock_needed(&mut popup_clock(), height > 0.0) {
+        run_popup_clock(window.clone());
     }
     if height <= 0.0 {
         return show_popup(&window, false);
@@ -505,6 +618,43 @@ pub(crate) fn pr_popup_layout(window: tauri::WebviewWindow, height: f64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_popup_has_one_clock_while_it_is_shown() {
+        let mut clock = PopupClock::default();
+        assert!(!clock_needed(&mut clock, false));
+        assert!(clock_needed(&mut clock, true));
+        assert!(!clock_needed(&mut clock, true), "one is enough");
+        assert!(clock_goes_on(&mut clock));
+        // Hidden and shown again between two ticks: the same clock goes on.
+        clock_needed(&mut clock, false);
+        assert!(!clock_needed(&mut clock, true));
+        assert!(clock_goes_on(&mut clock));
+        clock_needed(&mut clock, false);
+        assert!(!clock_goes_on(&mut clock));
+        assert!(clock_needed(&mut clock, true), "the old one is over");
+    }
+
+    #[test]
+    fn a_mouse_left_on_the_popup_ends_up_holding_nothing() {
+        let (place, size, start) = ((100.0, 200.0), (360.0, 90.0), Instant::now());
+        let mut last = None;
+        let mut at = |mouse, secs| {
+            mouse_holds(
+                mouse,
+                place,
+                size,
+                &mut last,
+                start + Duration::from_secs(secs),
+            )
+        };
+        assert!(!at((99.0, 210.0), 0));
+        assert!(at((100.0, 210.0), 1));
+        assert!(at((100.0, 210.0), 60), "still for less than a minute");
+        assert!(!at((100.0, 210.0), 61));
+        assert!(at((101.0, 210.0), 62), "moved again");
+        assert!(!at((101.0, 290.0), 63), "just under it");
+    }
 
     #[test]
     fn a_window_only_shows_todoom() {

@@ -15,6 +15,8 @@ export const POPUP_READY = "todoom://pr-ready";
 export const POPUP_ACK = "todoom://pr-ack";
 export const POPUP_OPEN = "todoom://pr-open";
 export const POPUP_OPEN_CARD = "todoom://popup-open-card";
+/** App → popup, twice a second while it is shown: whether the mouse holds the notices (windows.rs). */
+export const POPUP_TICK = "todoom://pr-tick";
 const POPUP = "prpopup";
 
 /** A notice about the board's cards, beside those of the PR/MR. */
@@ -23,6 +25,25 @@ export interface CardNotice extends Notice {
   kind: "card";
 }
 export type PopupNotice = PrNotice | CardNotice;
+
+/** How long a notice is shown, and what those left get once the mouse goes away. */
+export const SHOW_MS = 8_000;
+const AFTER_MOUSE_MS = 3_000;
+
+/** A notice, and when it goes: a reminder only when it is closed. */
+export type ShownNotice = PopupNotice & { until: number };
+export const shownFrom = (notice: PopupNotice, now: number): ShownNotice => ({ ...notice, until: notice.kind === "card" && notice.stays ? Infinity : now + SHOW_MS });
+
+/**
+ * The notices left at this time. Under the mouse none goes, and they get a few seconds
+ * again; else those past their time go, however late the page is told (TOD-296).
+ * The same list when nothing changes.
+ */
+export function noticesAt(notices: ShownNotice[], now: number, held: boolean): ShownNotice[] {
+  if (held) return notices.some((n) => n.until < now + AFTER_MOUSE_MS) ? notices.map((n) => ({ ...n, until: Math.max(n.until, now + AFTER_MOUSE_MS) })) : notices;
+  const kept = notices.filter((n) => n.until > now);
+  return kept.length === notices.length ? notices : kept;
+}
 
 let pending: PopupNotice[] = [];
 let count = 0;
