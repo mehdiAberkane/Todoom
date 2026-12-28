@@ -11,6 +11,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Un agent peut voir les PR/MR ouvertes de tous tes projets**, avec l'outil MCP `open_reviews` : celles des personnes et celles des robots à part, avec l'état de leur CI et la carte liée. Seulement pour les dépôts que tu as autorisés dans l'application ; rien n'y est fusionné ni approuvé.
 - **Sur Mac, les notifications partent de nouveau toutes seules.** Elles pouvaient rester affichées et s'empiler, sans doute après un verrouillage de l'écran. Leur durée ne dépend plus de leur fenêtre, que macOS peut mettre en veille, et une souris oubliée dessus ne les retient plus au-delà d'une minute.
 - **Les notifications ne remplissent plus l'écran.** Les 5 dernières sont affichées, les plus anciennes tiennent sur une ligne (« +25 autres notifications, dont 2 rappels ») qui les déplie d'un clic. « Tout fermer » les ferme toutes, rappels compris.
+- **Page CI/CD : un mode compact, une ligne par CI.** Le bouton « ☰ Compact » réduit chaque CI à une ligne : projet, nom, barre, pourcentage, jobs faits, temps passé et restant ; pour un échec, ce qui est en cause. Un clic sur une ligne montre ses jobs. Le choix vaut pour cet ordinateur seulement : compact sur le petit écran, détaillé sur le grand.
 
 ## v0.38.0
 

@@ -1148,6 +1148,31 @@ kbd { font-family: var(--font-mono); font-size: 12px; background: var(--card); b
 .ci-progress { font-size: 12px; }
 .ci-progress .progress { flex: 1; margin: 0; }
 .ci-current { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+/* One line per run (TOD-295): as many as the screen holds. */
+.ci-compact { padding-top: 12px; container: ci / inline-size; }
+.ci-compact .metrics-head { margin-bottom: 6px; }
+.ci-compact .ci-sub { margin: 10px 0 4px; }
+.ci-compact .ci-stage { margin: 4px 0 2px; }
+.ci-compact .ci-runs { gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.ci-compact .ci-run { border: 0; border-radius: 0; padding: 2px 8px 2px 12px; font-size: 13px; }
+.ci-compact .ci-run + .ci-run { border-top: 1px solid var(--border); }
+.ci-line { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+.ci-line-fold { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; text-align: left; color: inherit; white-space: nowrap; }
+.ci-line-fold strong { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.ci-line-name, .ci-line-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-line-why { flex: 1 1 0; }
+.ci-line-progress { display: flex; align-items: center; gap: 8px; }
+.ci-line-progress .progress { width: 90px; margin: 0; }
+/* The columns line up from one run to the next. */
+.ci-line-progress .ci-time { min-width: 36px; text-align: right; }
+.ci-line-left { width: 150px; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.ci-line-time { min-width: 48px; text-align: right; }
+.ci-compact .ci-finished-head { margin: 6px 0 2px; }
+.ci-compact .ci-finished-head .ci-sub { margin: 0; }
+.ci-compact .ci-finished-head .settings-select { padding-top: 2px; padding-bottom: 2px; }
+@container ci (max-width: 720px) {
+  .ci-line-left, .ci-line-progress .progress { display: none; }
+}
 .ci-finished-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .ci-cause { color: var(--danger-text); }
 .ci-more { margin-top: 8px; }
