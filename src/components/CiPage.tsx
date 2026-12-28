@@ -149,7 +149,7 @@ function StatusIcon({ status, optional }: { status: CiStatus; optional?: boolean
 
 /** Finished runs shown before « see more ». */
 const SHOWN_FINISHED = 15;
-const RESULTS = ["failure", "success", "canceled"] as const;
+const RESULTS = ["failure", "success", "canceled", "settled"] as const;
 
 /** The latest finished runs (TOD-287): the failures nobody has fixed yet, then the others. */
 function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: CiState; now: number }) {
@@ -162,11 +162,11 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
   const latest = (a: { run: CiRun }, b: { run: CiRun }) => (b.run.finishedAt ?? b.run.createdAt).localeCompare(a.run.finishedAt ?? a.run.createdAt);
   const failures = !result || result === "failure" ? from.flatMap(({ w, runs, branches }) => standingFailures(runs, hour, branches).map((run) => ({ w, run }))).sort(latest) : [];
   const first = new Set(failures.map(({ w, run }) => jobsKey(w.repo, run)));
-  // Settled since: noise, unless failures are what is looked for (TOD-289).
+  // Settled since, or tried again: history (TOD-289), shown only when asked for (TOD-292).
   const settled = new Set(from.flatMap(({ w, runs, branches }) => [...settledFailures(runs, branches)].map((id) => jobsKey(w.repo, { id }))));
   const others = from
     .flatMap(({ w, runs }) => finishedRuns(runs).map((run) => ({ w, run })))
-    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && (result ? run.status === result : !settled.has(jobsKey(w.repo, run))))
+    .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && settled.has(jobsKey(w.repo, run)) === (result === "settled") && (!result || result === "settled" || run.status === result))
     .sort(latest);
 
   // What broke those put first is read by itself, once.
@@ -211,12 +211,12 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
             {t("ci.toFix", { n: failures.length })}
           </h3>
           {lines(failures)}
-          {others.length > 0 && <h3 className="ci-stage">{t("ci.latest")}</h3>}
+          {others.length > 0 && <h3 className="ci-stage">{t(result ? "ci.older" : "ci.latest")}</h3>}
         </>
       )}
-      {others.length > 0 ? lines(others.slice(0, limit)) : !failures.length && <p className="muted">{t("ci.noFinished")}</p>}
-      {!result && settled.size > 0 && (
-        <button className="link-btn muted ci-more" onClick={() => setResult("failure")} title={t("ci.settledTitle")}>
+      {others.length > 0 ? lines(others.slice(0, limit)) : !failures.length && <p className="muted">{t(result === "failure" ? "ci.noFailure" : "ci.noFinished")}</p>}
+      {(!result || result === "failure") && settled.size > 0 && (
+        <button className="link-btn muted ci-more" onClick={() => setResult("settled")} title={t("ci.settledTitle")}>
           {tn("ci.settled", settled.size)}
         </button>
       )}

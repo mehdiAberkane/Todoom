@@ -154,8 +154,8 @@ describe("the finished runs (TOD-287)", () => {
     const ids = (...runs: unknown[]) => standingFailures(read(...runs), now).map((r) => r.id);
     expect(ids(failed(1), ok(2))).toEqual([]);
     expect(ids(ok(1), failed(2), failed(3))).toEqual(["3"]);
-    // Elsewhere, another CI, still running, canceled: none of them fixes it.
-    expect(ids(failed(1), ok(2, { head_branch: "feat" }), ok(3, { workflow_id: 8 }), ghRun(4, "in_progress"), ghRun(5, "completed", "cancelled"))).toEqual(["1"]);
+    // Elsewhere, another CI, canceled: none of them fixes it.
+    expect(ids(failed(1), ok(2, { head_branch: "feat" }), ok(3, { workflow_id: 8 }), ghRun(4, "in_progress", null, { head_branch: "feat" }), ghRun(5, "completed", "cancelled"))).toEqual(["1"]);
     // Old news.
     expect(standingFailures(read(failed(1)), now + 8 * 86_400_000)).toEqual([]);
   });
@@ -175,6 +175,20 @@ describe("the finished runs (TOD-287)", () => {
     const gitlab = parseBranches("gitlab", gl({ repository: { rootRef: "main" }, open: { nodes: [] }, merged: { nodes: [{ iid: "1", sourceBranch: "merged", mergedAt: at(30) }] }, closed: { nodes: [{ iid: "3", sourceBranch: "alone", closedAt: at(30) }] } }));
     expect(settled(runs, gitlab)).toEqual(["11", "14"]);
     expect(() => parseBranches("github", '{"data":{"repository":null}}')).toThrow();
+  });
+
+  it("sets a failure aside while its CI tries again, and brings it back without a result (TOD-292)", () => {
+    const first = ghRun(1, "completed", "failure");
+    const ids = (...runs: unknown[]) => [standingFailures(read(...runs), now).map((r) => r.id), [...settledFailures(read(...runs))]];
+    for (const status of ["queued", "in_progress", "waiting"]) expect(ids(first, ghRun(2, status)), status).toEqual([[], ["1"]]);
+    expect(ids(first, ghRun(2, "completed", "success"))).toEqual([[], ["1"]]);
+    expect(ids(first, ghRun(2, "completed", "cancelled"))).toEqual([["1"], []]);
+    expect(ids(first, ghRun(2, "completed", "failure"))).toEqual([["2"], ["1"]]);
+    // An older try still open says nothing of what failed after it.
+    expect(ids(ghRun(0, "in_progress"), first)).toEqual([["1"], []]);
+    const pipeline = (iid: number, status: string) => ({ iid: String(iid), status, source: "push", ref: "main", refPath: "refs/heads/main", sha: "abcdef123", path: `/g/p/-/pipelines/${iid}`, createdAt: at(iid), startedAt: at(iid), finishedAt: status === "FAILED" ? at(iid + 1) : null, updatedAt: at(iid + 1) });
+    const gitlab = (status: string) => standingFailures(parseRuns("gitlab", gl({ pipelines: { nodes: [pipeline(2, status), pipeline(1, "FAILED")] } }), "gitlab.com"), now).map((r) => r.id);
+    expect([gitlab("RUNNING"), gitlab("PENDING"), gitlab("CANCELED"), gitlab("MANUAL")]).toEqual([[], [], ["1"], ["1"]]);
   });
 
   it("asks which branches are over only when a failure may be, and not at each look", async () => {
