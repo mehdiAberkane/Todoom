@@ -181,7 +181,7 @@ quiconque le connaît lit les messages.
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
-`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs`,
+`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs`, `open_reviews` (PR/MR ouvertes des dépôts autorisés, sans commande équivalente),
 `next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_columns`, `create_column`, `update_column` (aussi `collapsed` pour replier ou ouvrir), `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
@@ -257,6 +257,11 @@ claude mcp add --scope project todoom -- node C:\xampp\htdocs\Todoom\dist-cli\to
 
 Les autres tableaux sont alors comme absents, en lecture comme en écriture, et
 aucun tableau ne peut être créé.
+
+**`ci_runs` ou `open_reviews` répond « Pas autorisé » pour tous les dépôts**, alors qu'ils le sont dans l'application (Windows,
+application de bureau Claude) : tout fichier de `%APPDATA%\fr.devsecopsforce.todoom` changé depuis Claude y est gardé en copie
+privée, qui masque ensuite le vrai. Mettre de côté `config.json` dans
+`%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\fr.devsecopsforce.todoom`, et ne jamais écrire ce fichier depuis Claude.
 
 ## À mettre dans le CLAUDE.md d'un projet
 

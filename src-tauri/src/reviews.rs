@@ -45,34 +45,19 @@ pub(crate) fn is_forge_path(forge: &str, path: &str) -> bool {
 /// among the latest branch pipelines by the default branch's name (TOD-110). Only the open
 /// ones' CI is asked: nothing shows it once merged or closed (TOD-251). Read by
 /// gitlabReviews in reviews.ts.
-pub(crate) const GITLAB_QUERY: &str = "query($path: ID!) { project(fullPath: $path) { \
-open: mergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ...M headPipeline { status } } } \
-merged: mergeRequests(state: merged, first: 20, sort: MERGED_AT_DESC) { nodes { ...M } } \
-closed: mergeRequests(state: closed, first: 10, sort: UPDATED_DESC) { nodes { ...M } } \
-tags: pipelines(scope: TAGS, first: 1) { nodes { ref status path createdAt updatedAt } } \
-releases(first: 1, sort: RELEASED_AT_DESC) { nodes { tagName links { selfUrl } } } \
-repository { rootRef } \
-branches: pipelines(scope: BRANCHES, first: 30) { nodes { ref sha status path createdAt updatedAt } } } } \
-fragment M on MergeRequest { iid title webUrl draft sourceBranch updatedAt mergedAt author { username } }";
-
-/// The same for GitHub, with each check of the last commit (the CI state is worked
+///
+/// For GitHub, with each check of the last commit (the CI state is worked
 /// out as before, in ciOfChecks), and the release under way: the workflows the latest
 /// tag started (their check suites carry the tag's name), and its release page (TOD-78),
 /// and the CI of the default branch after a merge: the workflows its latest commit
 /// started on it (TOD-110). Read by githubReviews in reviews.ts.
-pub(crate) const GITHUB_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
-open: pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P ...C } } \
-merged: pullRequests(states: MERGED, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
-closed: pullRequests(states: CLOSED, first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ...P } } \
-tags: refs(refPrefix: \"refs/tags/\", first: 1, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes { name \
-target { ... on Commit { ...R } ... on Tag { target { ... on Commit { ...R } } } } } } \
-releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url } } \
-main: defaultBranchRef { name target { ... on Commit { oid ...R } } } } } \
-fragment R on Commit { checkSuites(first: 30) { nodes { status conclusion branch { name } \
-workflowRun { url createdAt updatedAt } } } } \
-fragment P on PullRequest { number title url isDraft headRefName updatedAt mergedAt author { __typename login } } \
-fragment C on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename \
-... on CheckRun { status conclusion } ... on StatusContext { state } } } } } } } }";
+///
+/// The questions are in the file the todoom MCP server reads too (TOD-293).
+static REVIEW_QUERIES: std::sync::LazyLock<HashMap<String, String>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../src/lib/reviewQueries.json"))
+            .expect("reviewQueries.json")
+    });
 
 /// The hosts each tool talks to by default; any other one must be allowed on this computer.
 pub(crate) const DEFAULT_FORGE_HOSTS: [&str; 2] = ["github.com", "gitlab.com"];
@@ -214,7 +199,7 @@ pub(crate) fn review_args(
                     "--hostname",
                     host,
                     "-f",
-                    &format!("query={GITHUB_QUERY}"),
+                    &format!("query={}", REVIEW_QUERIES["github"]),
                     "-f",
                     &format!("owner={owner}"),
                     "-f",
@@ -232,7 +217,7 @@ pub(crate) fn review_args(
                 "--hostname",
                 host,
                 "-f",
-                &format!("query={GITLAB_QUERY}"),
+                &format!("query={}", REVIEW_QUERIES["gitlab"]),
                 "-f",
                 &format!("path={path}"),
             ]
@@ -450,7 +435,7 @@ pub(crate) fn review_error(tool: &str, stderr: &str) -> String {
 }
 
 /// The open pull/merge requests of a repository and its latest merged ones, as the
-/// tool's GraphQL answer ({ open, merged }, see GITHUB_QUERY and GITLAB_QUERY).
+/// tool's GraphQL answer ({ open, merged }, see REVIEW_QUERIES).
 #[tauri::command]
 pub(crate) async fn list_reviews(
     app: AppHandle,
@@ -583,22 +568,26 @@ mod tests {
         let query = args.iter().find(|a| a.starts_with("query=")).unwrap();
         assert!(query.contains("state: opened") && query.contains("state: merged"));
         assert!(query.contains("rootRef") && query.contains("branches: pipelines(scope: BRANCHES"));
-        for (forge, host, path) in [
-            ("github", "github.com", "a/b/c"),
-            ("github", "github.com", "../b"),
-            ("github", "github.com", "-x/b"),
-            ("github", "github.com", "a/b;rm"),
-            ("github", "-h", "a/b"),
-            ("github", "evil.com/x", "a/b"),
-            ("gitlab", "gitlab.com", "single"),
-            ("gitlab", "gitlab.com", "g/.hidden"),
-            ("bitbucket", "bitbucket.org", "a/b"),
-            ("github", "github.com", "a b/c"),
-        ] {
-            assert!(
-                review_args(forge, host, path).is_none(),
-                "{forge} {host} {path}"
-            );
+    }
+
+    #[test]
+    fn review_commands_follow_the_shared_cases() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/lib/reviewArgs.cases.json")).unwrap();
+        for case in cases.as_array().unwrap() {
+            let text = |name: &str| case[name].as_str().unwrap();
+            let got = review_args(text("forge"), text("host"), text("path"));
+            let want = case["args"].as_array().map(|args| {
+                args.iter()
+                    .map(|a| a.as_str().unwrap())
+                    .map(|a| match a.strip_prefix("query=@") {
+                        Some(name) => format!("query={}", REVIEW_QUERIES[name]),
+                        None => a.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(got.as_ref().map(|c| c.1.clone()), want, "{case}");
+            assert_eq!(got.map(|c| c.0), case["tool"].as_str(), "{case}");
         }
     }
 
