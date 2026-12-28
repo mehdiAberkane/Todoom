@@ -105,6 +105,7 @@ describe("schemas follow the code (TOD-94)", () => {
       inbox: true,
       cardTemplates: [{ name: "Revue", description: "", checklist: ["Lire"], labels: ["Bug"], priority: "P2" }],
       boardCategories: [{ id: "k1", name: "En cours" }],
+      ciMachines: [{ id: "gitlab:s_1", name: "Mon Mac" }],
       updatedAt: "2026-11-30T00:00:00Z",
     };
     expect(undescribed(settings, schema("settings"))).toEqual([]);

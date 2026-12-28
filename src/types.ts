@@ -271,7 +271,15 @@ export interface AppSettings {
   cardTemplates?: CustomTemplate[];
   /** Categories grouping the boards in the sidebar (TOD-203), in their order; each board says its own. */
   boardCategories?: BoardCategory[];
+  /** Names the user gave to the machines that run the CI (TOD-294), in place of the detected ones. */
+  ciMachines?: MachineName[];
   updatedAt: string;
+}
+
+/** A machine of the CI page, by what the forge knows it by (ciMachines.ts). */
+export interface MachineName {
+  id: string;
+  name: string;
 }
 
 /** A category of boards in the sidebar (TOD-203). */

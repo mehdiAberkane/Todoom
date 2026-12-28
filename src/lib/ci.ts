@@ -2,6 +2,7 @@
 // GitLab pipelines), the jobs of a run and, on GitHub, their steps. One shape for every
 // forge: the page and the command never look at which one answered. The questions are in
 // ciArgs.ts and, for the application, ci_args in reviews.rs.
+import { askedOf, githubMachine, gitlabMachine, type CiMachine } from "./ciMachines";
 import type { Forge } from "./reviews";
 
 export type CiStatus = "waiting" | "running" | "success" | "failure" | "canceled" | "skipped" | "manual" | "approval";
@@ -50,6 +51,10 @@ export interface CiJob extends CiStep {
   steps: CiStep[];
   /** Stopped by the forge without having started: no machine took it (GitHub). */
   noMachine?: boolean;
+  /** What runs it, or ran it (TOD-294); none before it starts. */
+  machine?: CiMachine;
+  /** What it asks of a machine: its tags or labels. */
+  asks?: string[];
 }
 
 export interface CiJobs {
@@ -209,6 +214,12 @@ function times(status: CiStatus, startedAt: unknown, finishedAt: unknown) {
   return { startedAt: started, finishedAt: isFinished(status) ? date(finishedAt) : null };
 }
 
+/** The machine of a job, once it has started; before, only what it asks for. */
+function ranBy(startedAt: string | null, machineOf: () => CiMachine | null, asks: string[]): Pick<CiJob, "machine" | "asks"> {
+  const machine = startedAt ? machineOf() : null;
+  return { ...(machine ? { machine } : {}), ...(asks.length ? { asks } : {}) };
+}
+
 /** « Run actions/checkout », without the 40 characters of the commit it is pinned to. */
 const stepName = (name: unknown) => str(name).replace(/@[0-9a-f]{40}$/, "");
 
@@ -221,13 +232,14 @@ export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
       const status = githubStatus(j?.status, j?.conclusion);
       // GitHub gives a start even to a job no machine ever took.
       const noMachine = status === "canceled" && j?.runner_id === 0 && !list(j?.steps).length;
+      const started = times(status, noMachine ? null : j?.started_at, j?.completed_at);
       return {
         id: String(j?.id ?? ""),
         name: str(j?.name),
         stage: null,
         status,
         queuedAt: date(j?.created_at),
-        ...times(status, noMachine ? null : j?.started_at, j?.completed_at),
+        ...started,
         url: web(j?.html_url),
         optional: false,
         steps: list(j?.steps).map((s: Raw): CiStep => {
@@ -235,6 +247,7 @@ export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
           return { name: stepName(s?.name), status: step, ...times(step, s?.started_at, s?.completed_at) };
         }),
         ...(noMachine ? { noMachine } : {}),
+        ...ranBy(started.startedAt, () => githubMachine(j), askedOf(j)),
       };
     });
     return { jobs, total: Math.max(jobs.length, Number(data.total_count) || 0) };
@@ -245,16 +258,18 @@ export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
   const jobs = list(pipeline.jobs?.nodes).map((j: Raw): CiJob => {
     const status = gitlabStatus(j?.status);
     const path = str(j?.webPath);
+    const started = times(status, j?.startedAt, j?.finishedAt);
     return {
       id: str(j?.id).split("/").pop() ?? "",
       name: str(j?.name),
       stage: str(j?.stage?.name) || null,
       status,
       queuedAt: date(j?.queuedAt),
-      ...times(status, j?.startedAt, j?.finishedAt),
+      ...started,
       url: path.startsWith("/") ? `https://${host}${path}` : "",
       optional: j?.allowFailure === true,
       steps: [],
+      ...ranBy(started.startedAt, () => gitlabMachine(j, host), askedOf(j)),
     };
   });
   const rank = (j: CiJob) => (j.stage ? stages.indexOf(j.stage) : -1);

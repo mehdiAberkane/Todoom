@@ -1,7 +1,7 @@
 // The settings, shared and of this computer, with what settings.json holds for every board: card templates and categories.
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Board, AppSettings, BoardCategory, CustomTemplate } from "../../src/types";
+import type { Board, AppSettings, BoardCategory, MachineName, CustomTemplate } from "../../src/types";
 import { MAX_DATA_FILE_BYTES, settingsProblem } from "../../src/lib/validate";
 import { DEFAULT_MY_WORK } from "../../src/lib/myWorkView";
 import { DEFAULT_NOTIFY_COLUMNS } from "../../src/lib/notify";
@@ -426,6 +426,11 @@ export abstract class SettingsStore extends FolderStore {
 
   protected refuseScopedTemplates() {
     if (this.scope) throw new TodoomError("Limité à un tableau (--board) : les modèles de carte valent pour tous les tableaux.");
+  }
+
+  /** The names the user gave to the machines of the CI/CD page (TOD-294). */
+  machineNames(): MachineName[] {
+    return (this.rawSettings() as unknown as AppSettings).ciMachines ?? [];
   }
 
   /** The categories of boards (TOD-203), in their sidebar order, from the shared settings. */

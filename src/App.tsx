@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { Board, BoardCategory, Card, CustomTemplate } from "./types";
+import type { Board, BoardCategory, MachineName, Card, CustomTemplate } from "./types";
 
 import { backend, isServed, isTauri } from "./lib/backend";
 import { expiredBoards, useTodoom } from "./lib/store";
@@ -69,6 +69,7 @@ const CalendarPage = lazy(() => import("./components/CalendarPage").then((m) => 
 const ActivityPage = lazy(() => import("./components/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 
 const NO_TEMPLATES: CustomTemplate[] = [];
+const NO_MACHINES: MachineName[] = [];
 const NO_CATEGORIES: BoardCategory[] = [];
 
 /** The board in that category (TOD-203), or in none for null. */
@@ -661,7 +662,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             onReschedule={(card, due) => actions.saveCard(rescheduled(card, due))}
           />
         ) : showCi ? (
-          <CiPage boards={activeBoards} />
+          <CiPage boards={activeBoards} machineNames={appSettings.ciMachines ?? NO_MACHINES} onNameMachines={(ciMachines) => layers.save({ ...appSettings, ciMachines })} />
         ) : metrics ? (
           <MetricsPage
             boards={activeBoards}

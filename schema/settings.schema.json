@@ -165,6 +165,19 @@
         }
       }
     },
+    "ciMachines": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Names the user gave to the machines that run the CI (CI/CD page), in place of the detected ones. Two machines of the same name are shown as one. Shared by every computer.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 200, "description": "What the forge knows it by: « gitlab:<system id> », « github:<runner name> », « github-hosted:<system> »…" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
     "updatedAt": {
       "type": "string"
     }
