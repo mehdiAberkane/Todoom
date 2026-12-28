@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Page CI/CD : le filtre « En échec » ne montre plus que ce qui demande une intervention.** Les échecs déjà réglés ont leur propre choix dans le filtre, « Échecs déjà réglés », et la ligne qui les compte y mène. Un échec dont la CI est relancée sur la même branche est mis de côté dès le nouvel essai ; il revient si cet essai échoue ou est annulé. `todoom ci` et `ci_runs` suivent la même règle.
+
 ## v0.38.0
 
 - **La page CI/CD ne montre plus les échecs déjà réglés.** Seul compte le dernier résultat d'une CI sur sa branche : un échec suivi d'une autre exécution, ou d'une PR/MR fusionnée ou fermée, disparaît de la liste. Une ligne dit combien sont masqués et les montre d'un clic. Une CI arrêtée parce qu'aucune machine n'était disponible n'est plus présentée comme un échec du code : elle est « à relancer ». `todoom ci` et `ci_runs` suivent la même règle (`settledFailures` compte ceux qui sont laissés de côté).
