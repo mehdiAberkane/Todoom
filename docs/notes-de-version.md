@@ -5,7 +5,7 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
-## Prochaine version
+## v0.38.0
 
 - **La page CI/CD ne montre plus les échecs déjà réglés.** Seul compte le dernier résultat d'une CI sur sa branche : un échec suivi d'une autre exécution, ou d'une PR/MR fusionnée ou fermée, disparaît de la liste. Une ligne dit combien sont masqués et les montre d'un clic. Une CI arrêtée parce qu'aucune machine n'était disponible n'est plus présentée comme un échec du code : elle est « à relancer ». `todoom ci` et `ci_runs` suivent la même règle (`settledFailures` compte ceux qui sont laissés de côté).
 - **Une frise des jobs, comme dans Jenkins.** Sous chaque CI en cours ou en échec, une case par job : son nom, son état, sa durée, groupés par phase sur GitLab, avec ceux encore à venir. Un clic sur une case montre ses étapes. Les étapes que GitHub ajoute de lui-même (« Set up job », « Post Run… ») sont repliées, sauf en cas d'échec.
