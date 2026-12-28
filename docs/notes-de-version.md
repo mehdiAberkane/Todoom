@@ -9,7 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **La page CI/CD ne montre plus les échecs déjà réglés.** Seul compte le dernier résultat d'une CI sur sa branche : un échec suivi d'une autre exécution, ou d'une PR/MR fusionnée ou fermée, disparaît de la liste. Une ligne dit combien sont masqués et les montre d'un clic. Une CI arrêtée parce qu'aucune machine n'était disponible n'est plus présentée comme un échec du code : elle est « à relancer ». `todoom ci` et `ci_runs` suivent la même règle (`settledFailures` compte ceux qui sont laissés de côté).
 - **Une frise des jobs, comme dans Jenkins.** Sous chaque CI en cours ou en échec, une case par job : son nom, son état, sa durée, groupés par phase sur GitLab, avec ceux encore à venir. Un clic sur une case montre ses étapes. Les étapes que GitHub ajoute de lui-même (« Set up job », « Post Run… ») sont repliées, sauf en cas d'échec.
-- **Une CI qui attend une approbation le dit.** Elle n'est plus montrée comme en cours avec un temps restant : elle est à part, avec le job et l'environnement concernés, si c'est à toi de la donner, et un bouton vers GitHub. Todoom n'approuve rien lui-même. `todoom ci` et `ci_runs` la donnent dans `toApprove`.
+- **Une CI qui attend une approbation le dit.** Elle n'est plus montrée comme en cours avec un temps restant : elle est à part, avec le job et l'environnement concernés et un bouton vers GitHub, et la page dit si c'est à toi de la donner. Todoom n'approuve rien lui-même. `todoom ci` et `ci_runs` la donnent dans `toApprove`.
 
 ## v0.37.0
 
