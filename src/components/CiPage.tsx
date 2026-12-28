@@ -10,7 +10,7 @@ import { openExternal } from "../lib/open";
 import { hostAllowed } from "../lib/reviews";
 import { boardRepos, watchedRepos, type WatchedRepo } from "../lib/reviewWatch";
 import { formatDuration } from "../lib/timeline";
-import { formatDateTime } from "../lib/utils";
+import { formatDateTime, localGet, localSet } from "../lib/utils";
 import { RepoAccess } from "./RepoAccess";
 import { Consent, ReviewErrorText } from "./ReviewsPanel";
 import { Spinner } from "./ui";
@@ -28,6 +28,11 @@ export function CiPage({ boards }: { boards: Board[] }) {
   const [now, setNow] = useState(Date.now);
   const [access, setAccess] = useState<{ hosts: Record<string, boolean>; repos: Record<string, boolean> } | null>(null);
   const [reading, setReading] = useState(false);
+  const [compact, setCompact] = useState(() => localGet(COMPACT_KEY) === "1");
+  const toggleCompact = () => {
+    localSet(COMPACT_KEY, compact ? "0" : "1");
+    setCompact(!compact);
+  };
   const readAccess = useCallback(async () => {
     const [hosts, repos] = await Promise.all([backend.forgeHosts(), backend.forgeRepos()]);
     setAccess({ hosts, repos: repos ?? {} });
@@ -68,12 +73,17 @@ export function CiPage({ boards }: { boards: Board[] }) {
   const answerHost = (host: string, allowed: boolean) => void backend.setForgeHost(host, allowed).then(readAccess).catch(() => {});
 
   return (
-    <div className="metrics ci-page">
+    <div className={`metrics ci-page ${compact ? "ci-compact" : ""}`}>
       <header className="metrics-head">
         <h1>{t("ci.title")}</h1>
         {watched.length > 0 && (
           <button className="btn-ghost small" onClick={() => void refresh()} disabled={reading} title={t("ci.refreshTitle")}>
             {reading ? "…" : "⟳"} {t("ci.refresh")}
+          </button>
+        )}
+        {watched.length > 0 && (
+          <button className={`btn-ghost small ${compact ? "on" : ""}`} onClick={toggleCompact} aria-pressed={compact} title={t(compact ? "ci.compactOff" : "ci.compactOn")}>
+            ☰ {t("ci.compact")}
           </button>
         )}
       </header>
@@ -95,7 +105,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
           <h2 className="ci-sub">{t("ci.held")}</h2>
           <ul className="ci-runs">
             {held.map(({ w, run }) => (
-              <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} />
+              <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} />
             ))}
           </ul>
         </section>
@@ -107,7 +117,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
           {going.length > 0 ? (
             <ul className="ci-runs">
               {going.map(({ w, run }) => (
-                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={state.past[w.key]} now={now} />
+                <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={state.past[w.key]} now={now} compact={compact} />
               ))}
             </ul>
           ) : (
@@ -116,7 +126,7 @@ export function CiPage({ boards }: { boards: Board[] }) {
         </section>
       )}
 
-      {watched.length > unread && <FinishedRuns watched={watched} state={state} now={now} />}
+      {watched.length > unread && <FinishedRuns watched={watched} state={state} now={now} compact={compact} />}
 
       {failed.length > 0 && (
         <section className="ci-errors" aria-label={t("ci.errors")}>
@@ -147,12 +157,15 @@ function StatusIcon({ status, optional }: { status: CiStatus; optional?: boolean
   );
 }
 
+/** « 1 »: one line per run, on this computer only (TOD-295). */
+const COMPACT_KEY = "todoom.ciCompact";
+
 /** Finished runs shown before « see more ». */
 const SHOWN_FINISHED = 15;
 const RESULTS = ["failure", "success", "canceled", "settled"] as const;
 
 /** The latest finished runs (TOD-287): the failures nobody has fixed yet, then the others. */
-function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: CiState; now: number }) {
+function FinishedRuns({ watched, state, now, compact }: { watched: WatchedRepo[]; state: CiState; now: number; compact: boolean }) {
   const [project, setProject] = useState("");
   const [result, setResult] = useState("");
   const [limit, setLimit] = useState(SHOWN_FINISHED);
@@ -180,7 +193,7 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
   const lines = (list: { w: WatchedRepo; run: CiRun }[]) => (
     <ul className="ci-runs">
       {list.map(({ w, run }) => (
-        <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} />
+        <RunLine key={jobsKey(w.repo, run)} w={w} run={run} jobs={state.jobs[jobsKey(w.repo, run)]} past={undefined} now={now} compact={compact} />
       ))}
     </ul>
   );
@@ -229,8 +242,11 @@ function FinishedRuns({ watched, state, now }: { watched: WatchedRepo[]; state: 
   );
 }
 
-/** One run: its project, where it is and since when; unfolded, its jobs. */
-function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number }) {
+/**
+ * One run: its project, where it is and since when; unfolded, its jobs. Compact (TOD-295),
+ * all of it holds on one line until it is unfolded.
+ */
+function RunLine({ w, run, jobs, past, now, compact }: { w: WatchedRepo; run: CiRun; jobs: CiJobs | undefined; past: PastRun[] | undefined; now: number; compact: boolean }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(false);
   const going = isGoing(run.status);
@@ -251,39 +267,89 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
   // GitLab names every job from the start; GitHub, only those whose turn has come.
   const usual = jobs && past ? forecast(run, jobs, past, now, w.repo.forge === "gitlab") : null;
   const total = (progress?.total ?? 0) + (usual?.coming.length ?? 0);
+  const review = run.review === null ? "" : `${w.repo.forge === "gitlab" ? "!" : "#"}${run.review}`;
+  const broke = cause && (cause.noMachine ? t("ci.noMachine", { job: cause.job }) : t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job }));
+  const asks = approval && t(jobs?.approval?.mine ? "ci.approveMine" : "ci.approve", { job: approval.name, what: jobs?.approval?.environments.length ? ` (${jobs.approval.environments.join(", ")})` : "" });
+  const spent = time === null ? (isOpen(run.status) ? t("ci.waitingFor", { time: clock(Math.max(0, now - Date.parse(since))) }) : "–") : clock(time);
+  const bar = progress && total > 0 && (
+    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={progress.done} aria-label={t("ci.progress")}>
+      <div className="progress-bar" style={{ width: `${(100 * progress.done) / total}%` }} />
+    </div>
+  );
+  const line = compact && (
+    <div className="ci-line">
+      <button className="ci-line-fold link-btn" onClick={toggle} aria-expanded={open} title={[`${run.name} #${run.number}`, [run.ref, review].filter(Boolean).join(" · "), run.title].filter(Boolean).join("\n")}>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+        <StatusIcon status={shown} />
+        <strong>{w.board.name}</strong>
+        <span className="ci-line-name">
+          {run.name} <span className="muted">#{run.number}</span>
+        </span>
+      </button>
+      {asks || broke ? (
+        <span className={`ci-line-why ${cause && !cause.noMachine ? "ci-cause" : "ci-late"}`} title={asks || broke || undefined}>
+          {asks || broke}
+        </span>
+      ) : (
+        bar && (
+          <span className="ci-line-progress">
+            {bar}
+            <span className="ci-time">{Math.floor((100 * progress.done) / total)} %</span>
+            <span className="ci-time muted">
+              {progress.done}/{total}
+            </span>
+          </span>
+        )
+      )}
+      {usual && (
+        <span className={`ci-time ci-line-left ${usual.late ? "ci-late" : "muted"}`} title={usual.late ? t("ci.late") : t("ci.leftTitle")}>
+          {t(usual.atLeast ? "ci.leftAtLeast" : "ci.left", { time: formatDuration(usual.left) })}
+        </span>
+      )}
+      <span className="ci-time ci-line-time" title={!going && run.finishedAt ? spent : t("ci.startedAt", { date: formatDateTime(run.startedAt ?? run.createdAt) })}>
+        {!going && run.finishedAt ? <span className="muted">{formatDateTime(run.finishedAt)}</span> : spent}
+      </span>
+      {run.url && (
+        <button className="icon-btn" onClick={() => openExternal(run.url)} title={t("ci.open")}>
+          ↗
+        </button>
+      )}
+    </div>
+  );
+  if (line && !open) return <li className={`ci-run status-line status-${shown}`}>{line}</li>;
   return (
     <li className={`ci-run status-line status-${shown}`}>
-      <div className="ci-run-head">
-        <button className="ci-run-fold link-btn" onClick={toggle} aria-expanded={open} title={t(open ? "ci.fold" : "ci.unfold")}>
-          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-          <StatusIcon status={shown} />
-          <strong>{w.board.name}</strong>
-          <span>
-            {run.name} <span className="muted">#{run.number}</span>
-          </span>
-        </button>
-        <span className="ci-time" title={t("ci.startedAt", { date: formatDateTime(run.startedAt ?? run.createdAt) })}>
-          {!going && run.finishedAt && <span className="muted">{formatDateTime(run.finishedAt)} · </span>}
-          {time === null ? !isOpen(run.status) ? "–" : t("ci.waitingFor", { time: clock(Math.max(0, now - Date.parse(since))) }) : clock(time)}
-        </span>
-        {run.url && (
-          <button className="icon-btn" onClick={() => openExternal(run.url)} title={t("ci.open")}>
-            ↗
+      {line || (
+        <div className="ci-run-head">
+          <button className="ci-run-fold link-btn" onClick={toggle} aria-expanded={open} title={t(open ? "ci.fold" : "ci.unfold")}>
+            <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+            <StatusIcon status={shown} />
+            <strong>{w.board.name}</strong>
+            <span>
+              {run.name} <span className="muted">#{run.number}</span>
+            </span>
           </button>
-        )}
-      </div>
+          <span className="ci-time" title={t("ci.startedAt", { date: formatDateTime(run.startedAt ?? run.createdAt) })}>
+            {!going && run.finishedAt && <span className="muted">{formatDateTime(run.finishedAt)} · </span>}
+            {spent}
+          </span>
+          {run.url && (
+            <button className="icon-btn" onClick={() => openExternal(run.url)} title={t("ci.open")}>
+              ↗
+            </button>
+          )}
+        </div>
+      )}
       <div className="ci-run-what">
         <span className="ci-ref">
           {run.ref}
-          {run.review !== null && ` · ${w.repo.forge === "gitlab" ? "!" : "#"}${run.review}`}
+          {review && ` · ${review}`}
         </span>
         <span className="muted ci-run-title">{run.title}</span>
       </div>
-      {progress && total > 0 && (
+      {bar && !compact && (
         <div className="ci-progress">
-          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={progress.done} aria-label={t("ci.progress")}>
-            <div className="progress-bar" style={{ width: `${(100 * progress.done) / total}%` }} />
-          </div>
+          {bar}
           <span className="muted">{t("ci.jobsDone", { done: progress.done, total })}</span>
         </div>
       )}
@@ -302,7 +368,7 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
       )}
       {approval && (
         <p className="ci-current ci-approve">
-          <span>{t(jobs?.approval?.mine ? "ci.approveMine" : "ci.approve", { job: approval.name, what: jobs?.approval?.environments.length ? ` (${jobs.approval.environments.join(", ")})` : "" })}</span>
+          <span>{asks}</span>
           {run.url && (
             <button className="btn-ghost small" onClick={() => openExternal(run.url)} title={t("ci.approveTitle")}>
               {t("ci.approveOpen")} ↗
@@ -310,11 +376,7 @@ function RunLine({ w, run, jobs, past, now }: { w: WatchedRepo; run: CiRun; jobs
           )}
         </p>
       )}
-      {cause && (
-        <p className={`ci-current ${cause.noMachine ? "ci-late" : "ci-cause"}`}>
-          {cause.noMachine ? t("ci.noMachine", { job: cause.job }) : t("ci.cause", { what: cause.step ? `${cause.job} › ${cause.step}` : cause.job })}
-        </p>
-      )}
+      {cause && <p className={`ci-current ${cause.noMachine ? "ci-late" : "ci-cause"}`}>{broke}</p>}
       {current && (
         <p className="ci-current">
           {current.job}

@@ -350,7 +350,7 @@ describe("writes", () => {
     expect(() => store.update(a.id, { title: "  " })).toThrow(/titre/);
     expect(() => store.update(a.id, { addLabels: ["Nope"] })).toThrow(/Étiquette/);
     expect(readFileSync(join(cardsDir(), `${a.id}.json`), "utf8")).toBe(before);
-    expect(readdirSync(cardsDir()).filter((f) => f.includes("tmp"))).toEqual([]);
+    expect(readdirSync(cardsDir()).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
 
   it("skips broken card files instead of failing", () => {
