@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Page CI/CD : le filtre « En échec » ne montre plus que ce qui demande une intervention.** Les échecs déjà réglés ont leur propre choix dans le filtre, « Échecs déjà réglés », et la ligne qui les compte y mène. Un échec dont la CI est relancée sur la même branche est mis de côté dès le nouvel essai ; il revient si cet essai échoue ou est annulé. `todoom ci` et `ci_runs` suivent la même règle.
+- **Un agent peut voir les PR/MR ouvertes de tous tes projets**, avec l'outil MCP `open_reviews` : celles des personnes et celles des robots à part, avec l'état de leur CI et la carte liée. Seulement pour les dépôts que tu as autorisés dans l'application ; rien n'y est fusionné ni approuvé.
 
 ## v0.38.0
 

@@ -303,13 +303,13 @@ function gitlabReview(m: any): Review {
   };
 }
 
-/** gh api graphql: repository.open / merged / tags / releases (see GITHUB_QUERY in Rust). */
+/** gh api graphql: repository.open / merged / tags / releases (see reviewQueries.json). */
 export function githubReviews(output: string): ReviewSets {
   const sets = graphqlSets(output, "repository");
   return { open: sets.open.map(githubReview), merged: sets.merged.map(githubReview), closed: sets.closed.map(githubReview), release: githubRelease(sets.found), main: githubBranchCi(sets.found) };
 }
 
-/** glab api graphql: project.open / merged / tags / releases (see GITLAB_QUERY in Rust). */
+/** glab api graphql: project.open / merged / tags / releases (see reviewQueries.json). */
 export function gitlabReviews(output: string, host = "gitlab.com"): ReviewSets {
   const sets = graphqlSets(output, "project");
   return { open: sets.open.map(gitlabReview), merged: sets.merged.map(gitlabReview), closed: sets.closed.map(gitlabReview), release: gitlabRelease(sets.found, host), main: gitlabBranchCi(sets.found, host) };

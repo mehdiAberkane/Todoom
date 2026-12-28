@@ -39,7 +39,7 @@ describe("the CI state", () => {
 });
 
 describe("what the tools return", () => {
-  // As gh api graphql answers GITHUB_QUERY (shape taken from a real answer).
+  // As gh api graphql answers reviewQueries.json (shape taken from a real answer).
   const pr = (number: number, patch: Record<string, unknown> = {}) => ({
     number,
     title: `PR ${number}`,

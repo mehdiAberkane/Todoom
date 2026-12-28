@@ -42,7 +42,7 @@ describe("MCP modes (TOD-163)", () => {
 
   it("announces only reading tools with --read-only, and refuses the others by name", async () => {
     const server = await connect({ readOnly: true });
-    expect(server.names.sort()).toEqual(["activity", "board_metrics", "check_folder", "ci_runs", "dependency_graph", "due_cards", "export_board", "get_board", "get_board_info", "get_card", "get_settings", "list_attachments", "list_boards", "list_card_templates", "list_cards", "list_categories", "list_columns", "list_labels", "list_local_trash", "list_snapshots", "my_cards", "next_card", "project_sheet_guide", "search_cards", "time_report", "wait_for_change"]);
+    expect(server.names.sort()).toEqual(["activity", "board_metrics", "check_folder", "ci_runs", "dependency_graph", "due_cards", "export_board", "get_board", "get_board_info", "get_card", "get_settings", "list_attachments", "list_boards", "list_card_templates", "list_cards", "list_categories", "list_columns", "list_labels", "list_local_trash", "list_snapshots", "my_cards", "next_card", "open_reviews", "project_sheet_guide", "search_cards", "time_report", "wait_for_change"]);
     const refused = await server.call("create_card", { board: "Todoom", title: "Non" });
     expect(refused).toMatchObject({ isError: true });
     expect(refused.text).toContain("--read-only");
@@ -51,6 +51,9 @@ describe("MCP modes (TOD-163)", () => {
     expect(JSON.parse((await server.call("ci_runs", {})).text)).toMatchObject({ running: [], toFix: [], finished: [], notRead: [] });
     expect(await server.call("ci_runs", { board: "Todoom" })).toMatchObject({ isError: true, text: expect.stringContaining("pas de dépôt") });
     expect((await server.call("ci_runs", { run: "../1" })).isError).toBe(true);
+    // The same for the pull/merge requests (TOD-293).
+    expect(JSON.parse((await server.call("open_reviews", {})).text)).toMatchObject({ people: [], robots: [], notRead: [] });
+    expect(await server.call("open_reviews", { board: "Todoom" })).toMatchObject({ isError: true, text: expect.stringContaining("pas de dépôt") });
     await server.close();
   });
 

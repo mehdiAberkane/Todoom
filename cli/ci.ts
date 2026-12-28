@@ -53,7 +53,7 @@ export interface CiQuestion {
 export async function ciPage(boards: Board[], { board, run, limit = CI_LIMIT }: CiQuestion, watch: CiWatch, access: ForgeAccess = forgeAccess()) {
   const from = board ? [board] : boards;
   const named = boardRepos(from);
-  if (board && !named.length) throw new TodoomError(`« ${board.name} » n'a pas de dépôt GitHub ou GitLab (todoom board set ${board.key ?? "<tableau>"} --repo <adresse>)`);
+  if (board && !named.length) throw new TodoomError(`« ${board.name} » n'a pas de dépôt GitHub ou GitLab (todoom board ${board.key ?? "<tableau>"} --repo <adresse>)`);
   const watched = watchedRepos(from, access.hosts, access.repos);
   await watch.look(
     watched.map((w) => w.repo),

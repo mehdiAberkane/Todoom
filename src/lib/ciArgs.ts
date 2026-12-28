@@ -9,10 +9,13 @@ export type CiAsk = "runs" | "jobs" | "past" | "branches" | "approvals";
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
 
+/** A host and a path of plain names, never an option nor "..". */
+export const isPlainRepo = (host: string, path: string) => HOST.test(host) && path.split("/").every((p) => SEGMENT.test(p));
+
 /** The tool and its arguments. Null when a name isn't a plain one. */
 export function ciArgs(forge: string, host: string, path: string, what: string, id: string | null = null): { tool: "gh" | "glab"; args: string[] } | null {
   const parts = path.split("/");
-  if (!HOST.test(host) || !parts.every((p) => SEGMENT.test(p)) || (id !== null && !/^\d{1,20}$/.test(id))) return null;
+  if (!isPlainRepo(host, path) || (id !== null && !/^\d{1,20}$/.test(id))) return null;
   const start = ["api", "--hostname", host];
   if (forge === "github" && parts.length === 2) {
     if (what === "branches") return { tool: "gh", args: [...start, "graphql", "-f", `query=${QUERIES.githubBranches}`, "-f", `owner=${parts[0]}`, "-f", `name=${parts[1]}`] };

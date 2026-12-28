@@ -1,0 +1,14 @@
+[
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "tool": "gh", "args": ["api", "graphql", "--hostname", "github.com", "-f", "query=@github", "-f", "owner=owner", "-f", "name=repo"] },
+  { "forge": "gitlab", "host": "gitlab.example.com", "path": "g/sub/project", "tool": "glab", "args": ["api", "graphql", "--hostname", "gitlab.example.com", "-f", "query=@gitlab", "-f", "path=g/sub/project"] },
+  { "forge": "github", "host": "github.com", "path": "a/b/c", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "../b", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "-x/b", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "a/b;rm", "tool": null, "args": null },
+  { "forge": "github", "host": "github.com", "path": "a b/c", "tool": null, "args": null },
+  { "forge": "github", "host": "-h", "path": "a/b", "tool": null, "args": null },
+  { "forge": "github", "host": "evil.com/x", "path": "a/b", "tool": null, "args": null },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "single", "tool": null, "args": null },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "g/.hidden", "tool": null, "args": null },
+  { "forge": "bitbucket", "host": "bitbucket.org", "path": "a/b", "tool": null, "args": null }
+]

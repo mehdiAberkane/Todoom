@@ -7,6 +7,7 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { ciArgs, type CiAsk } from "../src/lib/ciArgs";
+import { reviewArgs } from "../src/lib/reviewArgs";
 import { DEFAULT_FORGE_HOSTS } from "../src/lib/reviews";
 import { appConfigPath } from "./store";
 
@@ -113,6 +114,15 @@ export function refusalOf(forge: string, host: string, path: string, { hosts, re
 /** Asks the CI of a repository, once it is allowed here. */
 export async function readCi(forge: string, host: string, path: string, what: CiAsk, id?: string): Promise<string> {
   const command = ciArgs(forge, host, path, what, id ?? null);
+  if (!command) throw new Error("badrepo");
+  const refused = refusalOf(forge, host, path, forgeAccess());
+  if (refused) throw new Error(refused);
+  return run(command.tool, host.toLowerCase(), command.args);
+}
+
+/** Asks the pull/merge requests of a repository, once it is allowed here (TOD-293). */
+export async function readReviews(forge: string, host: string, path: string): Promise<string> {
+  const command = reviewArgs(forge, host, path);
   if (!command) throw new Error("badrepo");
   const refused = refusalOf(forge, host, path, forgeAccess());
   if (refused) throw new Error(refused);
