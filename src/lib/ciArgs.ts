@@ -3,8 +3,8 @@
 // both to the same words.
 import QUERIES from "./ciQueries.json";
 
-/** Its latest runs, the jobs of a run (`id`), or the successful runs of a workflow (`id`, GitHub only: a GitLab project has one CI), or the branches whose pull/merge request is open or over. */
-export type CiAsk = "runs" | "jobs" | "past" | "branches";
+/** Its latest runs, the jobs of a run (`id`), or the successful runs of a workflow (`id`, GitHub only: a GitLab project has one CI), or the branches whose pull/merge request is open or over, or what a run waits an approval for (`id`, GitHub only). */
+export type CiAsk = "runs" | "jobs" | "past" | "branches" | "approvals";
 
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
@@ -23,7 +23,9 @@ export function ciArgs(forge: string, host: string, path: string, what: string, 
           ? `runs/${id}/jobs?per_page=100`
           : what === "past" && id !== null
             ? `workflows/${id}/runs?status=success&per_page=20`
-            : null;
+            : what === "approvals" && id !== null
+              ? `runs/${id}/pending_deployments`
+              : null;
     return page === null ? null : { tool: "gh", args: [...start, `repos/${path}/actions/${page}`] };
   }
   if (forge === "gitlab" && parts.length >= 2 && parts.length <= 20) {

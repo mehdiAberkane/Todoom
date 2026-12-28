@@ -30,7 +30,7 @@ function jobReport(job: CiJob, usual: Forecast | null, now: number, allSteps: bo
   const known = usual?.jobs[jobKey(job)];
   const from = job.queuedAt ? Date.parse(job.queuedAt) : null;
   // For a machine: over once started, still going when ready and not started.
-  const wait = from === null || (!job.startedAt && job.status !== "waiting" && !job.noMachine) ? null : Math.max(0, Date.parse(job.startedAt ?? job.finishedAt ?? new Date(now).toISOString()) - from);
+  const wait = from === null || (!job.startedAt && job.status !== "waiting" && job.status !== "approval" && !job.noMachine) ? null : Math.max(0, Date.parse(job.startedAt ?? job.finishedAt ?? new Date(now).toISOString()) - from);
   return {
     name: job.name,
     ...(job.stage ? { stage: job.stage } : {}),
@@ -68,6 +68,7 @@ export function runDetail(w: WatchedRepo, run: CiRun, state: CiState, now: numbe
     ...runReport(w, run, now),
     jobsDone: progress.done,
     jobsTotal: progress.total + (usual?.coming.length ?? 0),
+    ...(jobs.jobs.some((j) => j.status === "approval") ? { approval: { environments: jobs.approval?.environments ?? [], byThisUser: jobs.approval?.mine ?? null } } : {}),
     ...(isGoing(run.status)
       ? {
           now: progress.now,
@@ -78,7 +79,7 @@ export function runDetail(w: WatchedRepo, run: CiRun, state: CiState, now: numbe
           ...(usual?.atLeast ? { leftIsAtLeast: true } : {}),
           ...(usual?.late ? { late: true } : {}),
         }
-      : { finishedAt: run.finishedAt, ...(run.status === "failure" ? { cause: causeOf(jobs) } : {}) }),
+      : run.status === "approval" ? {} : { finishedAt: run.finishedAt, ...(run.status === "failure" ? { cause: causeOf(jobs) } : {}) }),
     jobs: jobs.jobs.map((j) => jobReport(j, usual, now, allSteps)),
     ...(usual?.coming.length ? { coming: usual.coming.map((j) => ({ name: j.name, usualSeconds: seconds(usual.jobs[jobKey(j)]?.ms) })) } : {}),
   };
@@ -100,6 +101,7 @@ export function ciReport(watched: WatchedRepo[], state: CiState, now: number, li
     .sort((a, b) => (b.run.finishedAt ?? "").localeCompare(a.run.finishedAt ?? ""));
   return {
     running: all.filter(({ run }) => isGoing(run.status)).map(({ w, run }) => runDetail(w, run, state, now, false)),
+    toApprove: all.filter(({ run }) => run.status === "approval").map(({ w, run }) => runDetail(w, run, state, now, false)),
     toFix: failures.map(({ w, run }) => {
       const jobs = state.jobs[jobsKey(w.repo, run)];
       return { ...runReport(w, run, now), finishedAt: run.finishedAt, cause: jobs ? causeOf(jobs) : null };

@@ -1,4 +1,7 @@
 [
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "approvals", "id": "51728433618", "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs/51728433618/pending_deployments"] },
+  { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "approvals", "id": null, "tool": null, "args": null },
+  { "forge": "gitlab", "host": "gitlab.com", "path": "g/project", "what": "approvals", "id": "464", "tool": null, "args": null },
   { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "branches", "id": null, "tool": "gh", "args": ["api", "--hostname", "github.com", "graphql", "-f", "query=@githubBranches", "-f", "owner=owner", "-f", "name=repo"] },
   { "forge": "gitlab", "host": "gitlab.com", "path": "g/project", "what": "branches", "id": null, "tool": "glab", "args": ["api", "--hostname", "gitlab.com", "graphql", "-f", "query=@gitlabBranches", "-f", "path=g/project"] },
   { "forge": "github", "host": "github.com", "path": "owner/repo", "what": "runs", "id": null, "tool": "gh", "args": ["api", "--hostname", "github.com", "repos/owner/repo/actions/runs?per_page=30"] },

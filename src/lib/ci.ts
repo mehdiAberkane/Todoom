@@ -4,7 +4,7 @@
 // ciArgs.ts and, for the application, ci_args in reviews.rs.
 import type { Forge } from "./reviews";
 
-export type CiStatus = "waiting" | "running" | "success" | "failure" | "canceled" | "skipped" | "manual";
+export type CiStatus = "waiting" | "running" | "success" | "failure" | "canceled" | "skipped" | "manual" | "approval";
 
 export interface CiRun {
   /** What its jobs are asked with: the run's id on GitHub, the pipeline's iid on GitLab. */
@@ -56,15 +56,27 @@ export interface CiJobs {
   jobs: CiJob[];
   /** More than the jobs read, when the run has over a hundred. */
   total: number;
+  /** What a job waits an approval for, when the forge says it. */
+  approval?: { environments: string[]; /** The user of this computer can give it. */ mine: boolean };
 }
 
 const FINISHED: CiStatus[] = ["success", "failure", "canceled", "skipped"];
 export const isFinished = (status: CiStatus) => FINISHED.includes(status);
-/** GitHub says a run waits as long as one of its jobs does, even with others at work: its jobs tell. */
-export const withJobs = (run: CiRun, jobs: CiJobs | undefined): CiRun =>
-  run.status === "waiting" && jobs?.jobs.some((j) => j.startedAt) ? { ...run, status: "running" } : run;
-/** Under way: running or waiting for a machine. One stopped at a manual step waits for someone, not for time. */
+/**
+ * GitHub says a run waits as long as one of its jobs does, even with others at work: its jobs
+ * tell. One that only has an approval left waits for someone (TOD-290), not for a machine.
+ */
+export function withJobs(run: CiRun, jobs: CiJobs | undefined): CiRun {
+  if (!jobs?.jobs.length || !isOpen(run.status)) return run;
+  const some = (of: (j: CiJob) => boolean) => jobs.jobs.some(of);
+  const busy = some((j) => j.status === "running" || (j.status === "waiting" && !!j.queuedAt));
+  const status = !busy && some((j) => j.status === "approval") ? "approval" : run.status === "running" || some((j) => !!j.startedAt) ? "running" : "waiting";
+  return { ...run, status };
+}
+/** Under way: running or waiting for a machine. One stopped at a manual step or an approval waits for someone, not for time. */
 export const isGoing = (status: CiStatus) => status === "running" || status === "waiting";
+/** Not over: under way, or held until someone approves. */
+export const isOpen = (status: CiStatus) => isGoing(status) || status === "approval";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 /** A date the interface can count from, or null. */
@@ -75,6 +87,8 @@ const web = (v: unknown) => (/^https:\/\//i.test(str(v)) ? str(v) : "");
 
 export function githubStatus(status: unknown, conclusion: unknown): CiStatus {
   if (status === "in_progress") return "running";
+  // Its word for a job held by an environment's rules; one that has no machine yet is « queued ».
+  if (status === "waiting") return "approval";
   if (status !== "completed") return "waiting";
   switch (conclusion) {
     case "success":
@@ -187,9 +201,11 @@ export function parseRuns(forge: Forge, output: string, host: string): CiRun[] {
   return runs.filter((r) => /^\d{1,20}$/.test(r.id) && date(r.createdAt)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+const isNotStarted = (status: CiStatus | undefined) => status === "waiting" || status === "approval";
+
 /** A start or an end only counts once the forge's state agrees: GitHub fills them in early. */
 function times(status: CiStatus, startedAt: unknown, finishedAt: unknown) {
-  const started = status === "waiting" || status === "skipped" ? null : date(startedAt);
+  const started = isNotStarted(status) || status === "skipped" ? null : date(startedAt);
   return { startedAt: started, finishedAt: isFinished(status) ? date(finishedAt) : null };
 }
 
@@ -245,6 +261,27 @@ export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
   // GitLab gives the latest first; ids follow the file's order.
   jobs.sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
   return { jobs, total: Math.max(jobs.length, Number(pipeline.jobs?.count) || 0) };
+}
+
+/**
+ * The jobs of a run, with what GitHub says of its held ones (« pending_deployments »): an
+ * environment that asks for no one's approval only counts down, and starts by itself.
+ */
+export function withApprovals(jobs: CiJobs, output: string): CiJobs {
+  const pending = list(JSON.parse(output)) as Raw[];
+  const asked = pending.filter((p) => list(p?.reviewers).length || !Number(p?.wait_timer));
+  if (pending.length && !asked.length) return { ...jobs, jobs: jobs.jobs.map((j) => (j.status === "approval" ? { ...j, status: "waiting", queuedAt: null } : j)) };
+  return { ...jobs, approval: { environments: asked.map((p) => str(p?.environment?.name)).filter(Boolean), mine: asked.some((p) => p?.current_user_can_approve === true) } };
+}
+
+/**
+ * The steps worth reading: without what the runner does by itself around a job (TOD-290),
+ * unless it failed or is at work. « Post X » is its own only when there is a step X.
+ */
+export function mainSteps(steps: CiStep[]): CiStep[] {
+  const names = new Set(steps.map((s) => s.name));
+  const own = ({ name }: CiStep) => name === "Set up job" || name === "Complete job" || (name.startsWith("Post ") && names.has(name.slice(5)));
+  return steps.filter((s) => !own(s) || s.status === "failure" || s.status === "running");
 }
 
 /** The jobs under their stage, in order; one group without a name on GitHub. */
@@ -348,7 +385,7 @@ export function causeOf({ jobs }: CiJobs): { job: string; step: string | null; n
 
 /** The time something has taken so far, or took; null when it hasn't started. */
 export function elapsed(of: Pick<CiStep, "startedAt" | "finishedAt"> & { status?: CiStatus }, now: number): number | null {
-  if (!of.startedAt || of.status === "waiting") return null;
+  if (!of.startedAt || isNotStarted(of.status)) return null;
   return Math.max(0, (of.finishedAt ? Date.parse(of.finishedAt) : now) - Date.parse(of.startedAt));
 }
 

@@ -2,7 +2,7 @@
 // the todoom command (cli/ci.ts): often where something runs, slowly elsewhere. What was
 // read is kept, so the page opens on it.
 import type { CiAsk } from "./ciArgs";
-import { isGoing, parseBranches, parseJobs, parseRuns, standingFailures, withJobs, workflowId, type CiBranches, type CiJobs, type CiRun } from "./ci";
+import { isGoing, isOpen, parseBranches, parseJobs, parseRuns, standingFailures, withApprovals, withJobs, workflowId, type CiBranches, type CiJobs, type CiRun } from "./ci";
 import { keptPast, PAST_RUNS, pastOf, readPast, withPast, type PastByRepo, type PastRun } from "./ciPast";
 import { AT_ONCE, eachAtOnce } from "./atOnce";
 import { repoKey, reviewError, type Repo, type ReviewError } from "./reviews";
@@ -97,8 +97,8 @@ export class CiWatch {
     try {
       const runs = parseRuns(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "runs"), repo.host);
       // Those that have just finished once more: their last job ended since.
-      const before = new Set(this.state.repos[key]?.runs.filter((r) => isGoing(r.status)).map((r) => r.id));
-      const wanted = runs.filter((r) => isGoing(r.status) || before.has(r.id)).slice(0, MAX_GOING);
+      const before = new Set(this.state.repos[key]?.runs.filter((r) => isOpen(r.status)).map((r) => r.id));
+      const wanted = runs.filter((r) => isOpen(r.status) || before.has(r.id)).slice(0, MAX_GOING);
       // The jobs before the runs: a line never shows without its progress.
       for (const run of wanted) await this.readJobs(repo, run).catch(() => {});
       await this.readBranches(repo, runs);
@@ -199,7 +199,14 @@ export class CiWatch {
 
   /** The jobs of a run, asked now. */
   async readJobs(repo: Repo, run: Pick<CiRun, "id">): Promise<CiJobs> {
-    const jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "jobs", run.id), repo.host);
+    let jobs = parseJobs(repo.forge, await this.from.readCi(repo.forge, repo.host, repo.path, "jobs", run.id), repo.host);
+    if (repo.forge === "github" && jobs.jobs.some((j) => j.status === "approval")) {
+      try {
+        jobs = withApprovals(jobs, await this.from.readCi(repo.forge, repo.host, repo.path, "approvals", run.id));
+      } catch {
+        // Not said for what: it still waits for an approval.
+      }
+    }
     this.change({ jobs: { ...this.state.jobs, [jobsKey(repo, run)]: jobs } });
     return jobs;
   }
