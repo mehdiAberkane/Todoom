@@ -288,6 +288,7 @@ pub(crate) fn ci_args(
                 ("past", Some(flow)) => {
                     format!("workflows/{flow}/runs?status=success&per_page=20")
                 }
+                ("approvals", Some(run)) => format!("runs/{run}/pending_deployments"),
                 _ => return None,
             };
             ("gh", vec![format!("repos/{path}/actions/{page}")])
