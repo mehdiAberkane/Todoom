@@ -10,4 +10,10 @@ ignore = [
   "RUSTSEC-2026-0370", # zvariant
   "RUSTSEC-2026-0371", # zbus_names
   "RUSTSEC-2026-0372", # zvariant_derive
+  # A vulnerability of zbus 5 (medium, denial of service), in the Linux build we publish: with
+  # one message, a program of the same session can cut the app off from D-Bus. Launching the app
+  # again then no longer brings its window back; cards and files don't go through D-Bus. Fixed in
+  # zbus 6.9 only, and the same two plugins need zbus 5 in their stable versions. To remove as
+  # soon as they use zbus 6.9.
+  "RUSTSEC-2026-0724", # zbus
 ]
