@@ -1,6 +1,9 @@
 import type { PopupNotice } from "../lib/popup";
 import { PrPopupWindow } from "./PrPopupWindow";
 
+/** Older ones, to be counted on one line. */
+const OLD: PopupNotice[] = Array.from({ length: 16 }, (_, i) => ({ id: `old-${i}`, kind: "card", tone: "arrived", title: "Ticket dans « A verifier »", body: `TOD-${20 + i} · Un ticket de plus\nTodoom` }));
+
 const DEMO: PopupNotice[] = [
   { id: "9", kind: "card", tone: "remind", title: "Rappel", body: "TOD-12 · Rappeler le client\nTodoom", stays: true, card: { boardId: "b", cardId: "z" } },
   { id: "10", kind: "card", tone: "due", title: "2 échéances aujourd'hui", body: "TOD-14 · Publier la version\nONG-3 · Répondre au retour" },
@@ -16,4 +19,4 @@ const DEMO: PopupNotice[] = [
 ];
 
 /** Under `vite dev`, ?prpopup-demo shows the popup with sample notices. */
-export const PrPopupDemo = () => <PrPopupWindow demo={DEMO} />;
+export const PrPopupDemo = () => <PrPopupWindow demo={[...OLD, ...DEMO]} />;

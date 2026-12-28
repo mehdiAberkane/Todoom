@@ -45,6 +45,18 @@ export function noticesAt(notices: ShownNotice[], now: number, held: boolean): S
   return kept.length === notices.length ? notices : kept;
 }
 
+/** Notices shown one by one; the older ones are counted on one line (TOD-297). */
+export const MAX_SHOWN = 5;
+
+/** The latest notices, the older ones, and what the line above them says. */
+export function groupNotices<T extends PopupNotice>(notices: T[]) {
+  // « More »: changes the PR/MR watch only counted, there is nothing to show of them.
+  const uncounted = notices.reduce((n, x) => n + (x.kind === "more" ? (x.count ?? 0) : 0), 0);
+  const real = notices.filter((n) => n.kind !== "more");
+  const older = real.slice(0, -MAX_SHOWN);
+  return { latest: real.slice(-MAX_SHOWN), older, others: older.length + uncounted, uncounted, reminders: older.filter((n) => n.kind === "card" && n.stays).length };
+}
+
 let pending: PopupNotice[] = [];
 let count = 0;
 

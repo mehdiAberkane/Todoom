@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => {},
 }));
 
-const { cardNotices, noticesAt, shownFrom, SHOW_MS } = await import("./popup");
+const { cardNotices, groupNotices, noticesAt, shownFrom, SHOW_MS } = await import("./popup");
 const { ensurePermission, notifyPermission, show } = await import("./notifier");
 
 describe("the app's notifications, all in its popup (TOD-212)", () => {
@@ -53,5 +53,23 @@ describe("when notices go (TOD-296)", () => {
     expect(held.map((n) => n.until)).toEqual([at + 63_000, Infinity]);
     expect(ids(noticesAt(held, at + 62_999, false))).toEqual(["a", "rappel"]);
     expect(ids(noticesAt(held, at + 63_000, false))).toEqual(["rappel"]);
+  });
+});
+
+describe("many notices at once (TOD-297)", () => {
+  const card = (i: number, stays = false) => ({ id: `n${i}`, kind: "card" as const, tone: "info" as const, title: "Todoom", body: "x", stays });
+  const more = (count: number) => ({ id: `more-${count}`, kind: "more" as const, repo: "", number: "", title: "", author: "", url: "", card: null, count });
+
+  it("shows the five latest and counts the others", () => {
+    const group = groupNotices(Array.from({ length: 30 }, (_, i) => card(i, i < 2)));
+    expect(group.latest.map((n) => n.id)).toEqual(["n25", "n26", "n27", "n28", "n29"]);
+    expect(group).toMatchObject({ others: 25, uncounted: 0, reminders: 2 });
+    expect(groupNotices([0, 1, 2, 3, 4].map((i) => card(i)))).toMatchObject({ older: [], others: 0 });
+  });
+
+  it("adds what the PR/MR watch only counted, on the same line", () => {
+    const group = groupNotices([more(3), ...Array.from({ length: 6 }, (_, i) => card(i)), more(2)]);
+    expect(group.latest).toHaveLength(5);
+    expect(group).toMatchObject({ others: 6, uncounted: 5 });
   });
 });
