@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { t } from "../lib/i18n";
+import { t, tn } from "../lib/i18n";
 import { isTauri } from "../lib/backend";
-import { POPUP_ACK, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, POPUP_TICK, noticesAt, shownFrom, type CardNotice, type PopupNotice, type ShownNotice } from "../lib/popup";
+import { POPUP_ACK, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, POPUP_TICK, groupNotices, noticesAt, shownFrom, type CardNotice, type PopupNotice, type ShownNotice } from "../lib/popup";
 import { PR_MOVE } from "../lib/prWatcher";
 import type { PrNotice } from "../lib/reviewWatch";
 
@@ -12,6 +12,7 @@ import type { PrNotice } from "../lib/reviewWatch";
  * The popup window, in the bottom right corner of the screen: the notices the main
  * window sends, each for 8 seconds (longer while the mouse is over them; a reminder
  * until it is closed). A click opens the PR/MR in the browser, or the card in Todoom.
+ * The five latest are shown, the older ones counted on a line that unfolds them (TOD-297).
  * The window sizes itself to its notices and hides when none is left.
  */
 export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
@@ -19,6 +20,10 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
   /** In a browser only: the app says it itself. */
   const hovered = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  const [unfolded, setUnfolded] = useState(false);
+  const { latest, older, others, uncounted, reminders } = groupNotices(notices);
+  // Nothing left to unfold: the next ones come folded.
+  if (unfolded && !older.length) setUnfolded(false);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -51,12 +56,12 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
     };
   }, []);
 
-  // The window follows its content: sized and placed by the app, hidden when empty.
+  // The window follows its content (its whole height, even when it scrolls): sized and placed by the app, hidden when empty.
   useLayoutEffect(() => {
     if (!isTauri) return;
-    const height = notices.length ? Math.ceil(root.current?.getBoundingClientRect().height ?? 0) : 0;
+    const height = notices.length ? (root.current?.scrollHeight ?? 0) : 0;
     invoke("pr_popup_layout", { height }).catch(() => {});
-  }, [notices]);
+  }, [notices, unfolded]);
 
   const dismiss = (id: string) => setNotices((current) => current.filter((n) => n.id !== id));
   // « Move to A verifier »: the main window moves the card; the notice says it is done.
@@ -81,16 +86,25 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
       onMouseEnter={() => (hovered.current = true)}
       onMouseLeave={() => (hovered.current = false)}
     >
-      {notices.map((n) =>
+      {(notices.length > 1 || others > 0) && (
+        <div className="pr-notice pr-group">
+          {older.length > 0 ? (
+            <button className="pr-others" onClick={() => setUnfolded(!unfolded)} aria-expanded={unfolded} title={t(unfolded ? "prPopup.fold" : "prPopup.unfold")}>
+              <span aria-hidden="true">{unfolded ? "▾" : "▸"}</span> {tn("prPopup.others", others)}
+              {reminders > 0 && `, ${tn("prPopup.withReminders", reminders)}`}
+            </button>
+          ) : (
+            <span className="pr-others">{uncounted > 0 && t("prPopup.more", { count: uncounted })}</span>
+          )}
+          <button className="pr-close" onClick={() => setNotices([])}>
+            {t("prPopup.closeAll")}
+          </button>
+        </div>
+      )}
+      {unfolded && uncounted > 0 && <div className="pr-notice pr-more">{t("prPopup.more", { count: uncounted })}</div>}
+      {(unfolded ? [...older, ...latest] : latest).map((n) =>
         n.kind === "card" ? (
           <CardLine key={n.id} notice={n} onOpen={() => openCard(n)} onClose={() => dismiss(n.id)} />
-        ) : n.kind === "more" ? (
-          <div key={n.id} className="pr-notice pr-more">
-            <span>{t("prPopup.more", { count: n.count ?? 0 })}</span>
-            <button className="pr-close" onClick={() => dismiss(n.id)} title={t("prPopup.close")}>
-              ✕
-            </button>
-          </div>
         ) : (
           <div key={n.id} className={`pr-notice pr-${n.kind}`} role="button" tabIndex={0}
             onClick={() => open(n)}

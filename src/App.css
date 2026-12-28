@@ -467,8 +467,9 @@ textarea { resize: vertical; }
 
 /* The popup window (bottom right of the screen), for the PR/MR and the cards: its own look, a tint per event */
 :root.prpopup-page, :root.prpopup-page body { background: var(--panel); overflow: hidden; }
-.pr-popup { display: flex; flex-direction: column; gap: 1px; background: var(--border); font-size: 13px; }
+.pr-popup { display: flex; flex-direction: column; gap: 1px; max-height: 100vh; overflow-y: auto; background: var(--border); font-size: 13px; }
 .pr-notice {
+  flex-shrink: 0;
   --tint: var(--info);
   position: relative;
   padding: 10px 12px 10px 16px;
@@ -492,8 +493,10 @@ textarea { resize: vertical; }
 .note-info { --tint: var(--ok); }
 .note-title { flex: 1; }
 .note-lines { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-.pr-more { --tint: var(--muted); display: flex; align-items: center; gap: 8px; cursor: default; color: var(--muted); }
-.pr-more span { flex: 1; }
+.pr-more, .pr-group { --tint: var(--muted); cursor: default; color: var(--muted); font-size: 12px; }
+.pr-group { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding-top: 6px; padding-bottom: 6px; }
+.pr-others { flex: 1; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: var(--text); }
+button.pr-others { cursor: pointer; }
 .pr-notice-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
 .pr-kind { font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: color-mix(in srgb, var(--tint) 70%, var(--text)); }
 .pr-repo { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
