@@ -343,18 +343,19 @@ export function parseBranches(forge: Forge, output: string): CiBranches {
 }
 
 /**
- * The failures that no longer matter (TOD-289), by id: the same CI gave another result since
- * on the same branch, or the branch's pull request was merged or closed since. A branch
- * without any pull request keeps its own: nothing says it was given up.
+ * The failures that ask for nothing (TOD-289), by id: the same CI gave another result since
+ * on the same branch, or is trying again (TOD-292), or the branch's pull request was merged
+ * or closed since. A branch without any pull request keeps its own: nothing says it was given up.
  */
 export function settledFailures(runs: readonly CiRun[], branches?: CiBranches): Set<string> {
   const seen = new Set<string>();
   const out = new Set<string>();
   const of = (run: CiRun) => (r: { number: number; ref: string }) => r.ref === run.ref || (run.review !== null && r.number === run.review);
   const over = (run: CiRun) => !!branches && run.ref !== branches.base && !branches.open.some(of(run)) && branches.ended.filter(of(run)).some((r) => Date.parse(r.at) >= Date.parse(run.createdAt));
-  // Newest first: the first one finished with a result says how that CI is on that branch.
+  // Newest first: the first one with a result says how that CI is on that branch. One still
+  // open is about to; stopped without a result, it no longer counts and the failure is back.
   for (const run of [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
-    if (run.status !== "failure" && run.status !== "success") continue;
+    if (run.status !== "failure" && run.status !== "success" && !isOpen(run.status)) continue;
     const what = `${run.workflow} ${run.ref}`;
     if (run.status === "failure" && (seen.has(what) || over(run))) out.add(run.id);
     seen.add(what);
