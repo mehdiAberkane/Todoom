@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Sous Linux, une faille d'un composant est corrigée** (`zbus`, RUSTSEC-2026-0724) : un autre programme de la session pouvait couper Todoom de D-Bus, et relancer l'application ne ramenait alors plus sa fenêtre. Tes cartes n'étaient pas concernées.
+
 ## v0.39.0
 
 - **Page CI/CD : le filtre « En échec » ne montre plus que ce qui demande une intervention.** Les échecs déjà réglés ont leur propre choix dans le filtre, « Échecs déjà réglés », et la ligne qui les compte y mène. Un échec dont la CI est relancée sur la même branche est mis de côté dès le nouvel essai ; il revient si cet essai échoue ou est annulé. `todoom ci` et `ci_runs` suivent la même règle.
