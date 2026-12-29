@@ -1,0 +1,73 @@
+# Starts a CI or release run again when GitHub had no machine for one of its jobs
+# (TOD-302): Mac runners are often all taken, the job is then cancelled before its first
+# step, and the run turns red with nothing wrong in the code.
+#
+# Only then: a job that started and failed is a real failure, and stays red. A run
+# cancelled by a newer commit ends « cancelled », not « failure », and is left alone too.
+#
+# workflow_run gives this job main's rights whatever the pull request holds. So nothing
+# is checked out, no file of the run is read, and the only value taken from the event is
+# the run's number: names of branches and titles never reach a command.
+#
+# Starting a release again is safe: it finds its draft, and a published one is refused
+# (release.yml, create-release).
+name: Relaunch
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions: {}
+
+# One at a time for a run: the end of an attempt started here may start this again.
+concurrency:
+  group: relaunch-${{ github.event.workflow_run.id }}
+
+jobs:
+  no-machine:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    # Waits for each attempt here: what a workflow's token starts may not tell others it ended.
+    timeout-minutes: 350
+    permissions:
+      actions: write # read the run's jobs, start them again
+    steps:
+      - name: Start again the jobs that never had a machine
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          MAX: 6 # attempts, the first one included
+          PAUSE: 180 # seconds, for a machine to come free
+          POLL: 60
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          while true; do
+            read -r status conclusion attempt workflow < <(gh api "$api/runs/$RUN" --jq '"\(.status) \(.conclusion // "none") \(.run_attempt) \(.workflow_id)"') || true
+            # GitHub didn't answer, or the attempt is still going.
+            if [ "$status" != completed ]; then sleep "$POLL"; continue; fi
+            if [ "$conclusion" != failure ]; then echo "Run $RUN: $conclusion."; exit 0; fi
+
+            # « checks » only repeats the result of the others (ci.yml).
+            read -r waiting broken < <(gh api "$api/runs/$RUN/jobs?per_page=100" --jq '
+              [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                       | select((.name | test("(^| / )checks$")) | not)]
+              | "\([.[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length) \([.[] | select(.conclusion != "cancelled" or (.steps | length) > 0)] | length)"') || { sleep "$POLL"; continue; }
+            if [ "$broken" != 0 ] || [ "$waiting" = 0 ]; then echo "A real failure: left as it is."; exit 0; fi
+            if [ "$attempt" -ge "$MAX" ]; then echo "::warning::Toujours pas de machine après $attempt essais : à relancer à la main."; exit 0; fi
+
+            sleep "$PAUSE"
+            # Runs of one branch replace each other: an old one started again would cancel
+            # the newest. Asked after the pause; a run not in the list is old.
+            newer=$(gh api "$api/workflows/$workflow/runs?per_page=100" --jq "
+              .workflow_runs as \$all | \$all[] | select(.id == $RUN) as \$me
+              | [\$all[] | select(.head_branch == \$me.head_branch and .event == \$me.event and .run_number > \$me.run_number)] | length") || newer=unknown
+            if [ "$newer" != 0 ]; then echo "A newer commit has its own run: left as it is."; exit 0; fi
+
+            echo "No machine for $waiting job(s), attempt $attempt: starting again."
+            gh api --method POST "$api/runs/$RUN/rerun-failed-jobs" --silent || echo "Refused: started again by someone else?"
+            sleep "$POLL"
+          done
