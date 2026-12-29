@@ -906,15 +906,13 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         reset: z.array(z.string()).optional().describe("Settings this computer follows the shared ones for again (« notifications » for all of its keys)"),
         language: z.enum(["fr", "en", "system"]).nullable().optional(),
         theme: z.enum(["dark", "light", "system"]).nullable().optional().describe("Dark, light or the system's mode, for a palette that has both"),
-        palette: z
-          .enum(PALETTES.map((p) => p.id) as [string, ...string[]])
-          .nullable()
-          .optional()
+        palette: z.enum(PALETTES.map((p) => p.id) as [string, ...string[]]).nullable().optional()
           .describe("The app's look: base (the default) or another theme"),
         compact: z.boolean().nullable().optional(),
         backgroundDim: z.number().min(0).max(0.9).nullable().optional().describe("How much the background image is darkened"),
         myWorkColumns: z.array(z.string()).nullable().optional().describe("Columns shown in « Mon travail », by name"),
-        "notifications.enabled": z.boolean().nullable().optional(),
+        "notifications.enabled": z.boolean().nullable().optional().describe("Every notification of the app: false, nothing is shown, PR/MR included"),
+        "notifications.cards": z.boolean().nullable().optional().describe("Those of the cards: columns, due dates, reminders"),
         "notifications.columns": z.array(z.string()).nullable().optional().describe("A card arriving in these columns notifies"),
         "notifications.due": z.boolean().nullable().optional().describe("Notify late cards and those due today"),
         "reviewNotifications.enabled": z.boolean().nullable().optional().describe("PR/MR popups at all"),

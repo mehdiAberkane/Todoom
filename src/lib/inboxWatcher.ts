@@ -5,7 +5,7 @@ import type { AppSettings, Board, Card } from "../types";
 import { backend } from "./backend";
 import { captureBoard, topOrder } from "./capture";
 import { inboxCard, inboxCardId, inboxProblem, isInboxCandidate } from "./inbox";
-import { notifySettings } from "./notify";
+import { cardsNotify } from "./notify";
 import { show } from "./notifier";
 import { t } from "./i18n";
 
@@ -88,7 +88,7 @@ export function useInbox(
           added.push(title);
         }
         setIssues(found);
-        if (added.length && notifySettings(settings).enabled) {
+        if (added.length && cardsNotify(settings)) {
           show([{ tone: "info", title: t("inbox.notifyTitle"), body: added.length === 1 ? added[0] : t("inbox.notifyMany", { n: added.length }) }]).catch(() => {});
         }
       } catch (e) {

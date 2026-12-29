@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { t, tn } from "../lib/i18n";
 import { isTauri } from "../lib/backend";
-import { POPUP_ACK, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, POPUP_TICK, groupNotices, noticesAt, shownFrom, type CardNotice, type PopupNotice, type ShownNotice } from "../lib/popup";
+import { POPUP_ACK, POPUP_CLEAR, POPUP_NOTICES, POPUP_OPEN, POPUP_OPEN_CARD, POPUP_READY, POPUP_TICK, groupNotices, noticesAt, shownFrom, type CardNotice, type PopupNotice, type ShownNotice } from "../lib/popup";
 import { PR_MOVE } from "../lib/prWatcher";
 import type { PrNotice } from "../lib/reviewWatch";
 
@@ -35,9 +35,12 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
       });
       emitTo("main", POPUP_ACK, e.payload.map((n) => n.id)).catch(() => {});
     });
+    // Drawn at once, as below: a page asleep would put it off.
+    const offClear = listen(POPUP_CLEAR, () => flushSync(() => setNotices([])));
     emitTo("main", POPUP_READY).catch(() => {});
     return () => {
       off.then((f) => f());
+      offClear.then((f) => f());
     };
   }, []);
 

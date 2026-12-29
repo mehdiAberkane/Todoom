@@ -2,6 +2,7 @@
 // the PR/MR popups (see PrPopupWindow): a new one opened, a CI that went red,
 // one merged. The last state seen is kept per repository on this computer.
 
+import { notificationsOn } from "./notify";
 import { settled, type Settling } from "./settling";
 import type { AppSettings, Board, Card, Column } from "../types";
 import { cardOfReview, hostAllowed, isBot, parseRepo, repoKey, sameUrl, type BranchCi, type Release, type Repo, type Review } from "./reviews";
@@ -154,6 +155,9 @@ function mainEvents(prev: Seen, main: BranchCi | null): PrEvent[] {
 
 /** The events the settings let through. */
 export const allowed = (events: PrEvent[], s: ReviewNotifySettings) => (s.enabled ? events.filter((e) => s[settingOf(e.kind)]) : []);
+
+/** Those to show on this computer: none with every notification turned off (TOD-299). */
+export const announced = (events: PrEvent[], settings: AppSettings) => (notificationsOn(settings) ? allowed(events, reviewNotifySettings(settings)) : []);
 
 /** What a popup shows. */
 export interface PrNotice {

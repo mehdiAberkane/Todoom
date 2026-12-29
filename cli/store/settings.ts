@@ -71,6 +71,7 @@ const SETTINGS: SettingDef[] = [
   { key: "backgroundDim", fallback: 0.45, parse: asNumber("backgroundDim", 0, 0.9, false) },
   { key: "myWorkColumns", fallback: DEFAULT_MY_WORK, parse: asList("myWorkColumns") },
   boolSetting("notifications.enabled"),
+  boolSetting("notifications.cards"),
   { key: "notifications.columns", fallback: DEFAULT_NOTIFY_COLUMNS, parse: asList("notifications.columns") },
   boolSetting("notifications.due"),
   boolSetting("reviewNotifications.enabled"),

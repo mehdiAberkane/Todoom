@@ -7,11 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { AppSettings, Board, Card } from "../types";
 import { backend, isTauri } from "./backend";
+import { notificationsOn } from "./notify";
 import { showInPopup } from "./popup";
 import { AT_ONCE, eachAtOnce, readReviews, setRefreshAll, type ReviewRead } from "./reviewCache";
 import { sameUrl, type Release, type Review } from "./reviews";
 import {
-  allowed,
+  announced,
   boardRepos,
   BACK_LOOK_AFTER_MS,
   dueLooks,
@@ -20,7 +21,6 @@ import {
   PR_WATCH_SLOW_MS,
   noticesOf,
   reviewEvents,
-  reviewNotifySettings,
   watchedRepos,
   type WatchedRepo,
   type MergeOutcome,
@@ -113,7 +113,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
       busy = true;
       lastLook = Date.now();
       try {
-        const { boards, cards, settings, merge } = latest.current;
+        const { boards, cards, merge } = latest.current;
         const seen = readSeen();
         const events: NoticeEvent[] = [];
         const read: Record<string, Review[]> = {};
@@ -141,7 +141,7 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
             const settled = settle(outcomes, waiting[w.key] ?? {}, Date.now());
             waiting[w.key] = settled.waiting;
             if (settled.write.length) latest.current.merge?.apply(settled.write);
-            for (const e of allowed(result.events, reviewNotifySettings(settings))) {
+            for (const e of announced(result.events, latest.current.settings)) {
               const m = "review" in e ? outcomes.find((o) => sameUrl(o.review.url, e.review.url)) : undefined;
               // Its card will be moved in a few minutes: said then, once it is true, as if merged at that look.
               if (m?.outcome === "moved" && settled.waiting[m.card.id]) {
@@ -176,7 +176,8 @@ export function usePrWatch(ready: boolean, boards: Board[], cards: Record<string
           setOpenReviews((current) => ({ ...current, ...read }));
           setReleases((current) => ({ ...current, ...readReleases }));
         }
-        if (!events.length) return;
+        // Turned off while the forges answered.
+        if (!events.length || !notificationsOn(latest.current.settings)) return;
         await showInPopup(noticesOf(events, Date.now().toString(36)));
       } finally {
         busy = false;

@@ -2,14 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import type { Board, BoardCategory, MachineName, Card, CustomTemplate } from "./types";
 
 import { backend, isServed, isTauri } from "./lib/backend";
-import { expiredBoards, useTodoom } from "./lib/store";
+import { expiredBoards, useTodoom, type OnLoaded } from "./lib/store";
 import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
 import { archivedNumber, numbering, reservedKeys, settledKeys } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
 import { notifyChanges, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
-import { useSettingsLayers } from "./lib/settingsLayers";
+import { useSettingsLayers, type SettingsLayers } from "./lib/settingsLayers";
 import { getLang, systemLang, t } from "./lib/i18n";
 import { useLanguage } from "./lib/useLanguage";
 import { localGet, localSet, toISODate } from "./lib/utils";
@@ -37,7 +37,8 @@ import { dailySnapshot, snapshotHealth, takeSnapshot } from "./lib/snapshotter";
 import type { SnapshotHealth } from "./lib/snapshots";
 import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
-import { usePopup } from "./lib/popup";
+import { notificationsOn } from "./lib/notify";
+import { clearPopup, usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
@@ -121,12 +122,21 @@ export default function App() {
 }
 
 function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waitingRef: RefObject<Waiting | null>; onSettings: () => void }) {
-  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, setConflictJournal, loadStats } = useTodoom(backend, notifyChanges);
+  const settingsHere = useRef<SettingsLayers["settingsHere"] | null>(null);
+  const notifyLoaded = useCallback<OnLoaded>((prev, next, prevComplete) => {
+    settingsHere.current?.(next.settings).then((here) => notifyChanges(prev, next, prevComplete, here));
+  }, []);
+  const { data, status, error, host, actions, unsaved, unsavedIds, failures, nextRetry, retryNow, pending, slow, lastAction, refused, waiting, reload, conflictJournal, setConflictJournal, loadStats } = useTodoom(backend, notifyLoaded);
   // Automatic upkeep (numbers, keys, trash) waits for complete data: a card not downloaded yet
   // could take a number already used, a board not read yet could lose its key.
   const incomplete = status === "loading" || pending.length > 0;
   // The shared settings, under those changed on this computer (TOD-121).
   const layers = useSettingsLayers(backend, data.settings, actions.saveSettings);
+  settingsHere.current = layers.settingsHere;
+  const notifies = notificationsOn(layers.settings);
+  useEffect(() => {
+    if (!notifies) clearPopup();
+  }, [notifies]);
   // An image still inside settings.json goes to its own file (TOD-254).
   const inlineImage = !!data.settings.background && !data.settings.backgroundFile;
   useEffect(() => {
@@ -262,7 +272,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const latest = useRef(data);
   latest.current = data;
   useEffect(() => {
-    const ring = () => ringReminders(latest.current);
+    const ring = () => void settingsHere.current?.(latest.current.settings).then((here) => ringReminders(latest.current, here));
     ring();
     const id = window.setInterval(ring, 30_000);
     return () => window.clearInterval(id);

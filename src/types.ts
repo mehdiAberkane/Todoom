@@ -247,8 +247,11 @@ export interface AppSettings {
   myWorkColumns?: string[];
   /** PR/MR popups (new one, CI failed, merged), for the boards with a repository; absent means all on. */
   reviewNotifications?: { enabled?: boolean; opened?: boolean; ciFailed?: boolean; merged?: boolean; releaseStarted?: boolean; releaseFinished?: boolean };
-  /** System notifications; absent means on, for « A verifier » and « Echec », and for due dates. */
-  notifications?: { enabled?: boolean; columns?: string[]; due?: boolean };
+  /**
+   * Absent means on, for « A verifier » and « Echec », and for due dates. `enabled` is the switch
+   * for every notification, those of `reviewNotifications` too (TOD-299); `cards`, for the cards' only.
+   */
+  notifications?: { enabled?: boolean; cards?: boolean; columns?: string[]; due?: boolean };
   /** Template a new board starts from: "simple", "dev" or "copy:<board id>"; absent means "dev". */
   boardTemplate?: string;
   /** Absent means dark; "system" follows the computer's setting. */
