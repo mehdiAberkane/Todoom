@@ -85,6 +85,7 @@ jobs:
     outputs:
       id: ${{ steps.draft.outputs.id }}
       notes: ${{ steps.notes.outputs.body }}
+      history: ${{ steps.history.outputs.json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +105,15 @@ jobs:
             echo "$body"
             echo "TODOOM_NOTES_END"
           } >> "$GITHUB_OUTPUT"
+
+      # The notes of the last versions, for an app several versions behind (TOD-304).
+      # Plain node, no dependency; the publish job puts them in latest.json.
+      - name: Notes of the last versions
+        id: history
+        shell: bash
+        run: |
+          json=$(node scripts/releaseNotes.mjs "$GITHUB_REF_NAME")
+          echo "json=$json" >> "$GITHUB_OUTPUT"
 
       # A run started again finds its draft; a release already published is never touched.
       - name: Create the draft release
@@ -501,6 +511,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           ID: ${{ needs.create-release.outputs.id }}
+          HISTORY: ${{ needs.create-release.outputs.history }}
         run: |
           version="${TAG#v}"
           names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[].name')
@@ -518,5 +529,12 @@ jobs:
             jq -e --arg p "$platform" '.platforms[$p] | .url and .signature' latest.json > /dev/null \
               || { echo "::error::latest.json n'a pas la plateforme $platform : le brouillon n'est pas publié. Relance le job de cette plateforme."; exit 1; }
           done
+          # In a field of its own: « notes » stays this version's, which older apps show as it is.
+          printf '%s' "$HISTORY" > history.json
+          jq --slurpfile history history.json '.history = $history[0]' latest.json > with-history.json
+          jq -e '(.history | type) == "array" and (.platforms | length) > 0' with-history.json > /dev/null \
+            || { echo "::error::Notes des versions précédentes illisibles : le brouillon n'est pas publié."; exit 1; }
+          mv with-history.json latest.json
+          gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Release $TAG publiée."

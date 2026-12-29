@@ -69,6 +69,16 @@ describe("the version installed is the last one (TOD-303)", () => {
     expect(seen).toContainEqual({ kind: "installing", progress: null, newer: { version: "0.41.0", notes: "notes 0.41.0" } });
   });
 
+  it("shows the notes of every version skipped, then only what came out since (TOD-304)", async () => {
+    const history = ["0.41.0", "0.40.0", "0.39.0"].map((version) => ({ version, notes: `notes ${version}` }));
+    const from = (version: string) => ({ ...release(version), currentVersion: "0.38.0", rawJson: { history } });
+    const { keeper, seen, last } = setup(from("0.40.0"), from("0.41.0"));
+    await keeper.lookup();
+    expect(last()).toHaveProperty("notes", "# v0.40.0\n\nnotes 0.40.0\n\n# v0.39.0\n\nnotes 0.39.0");
+    await keeper.install();
+    expect(seen).toContainEqual({ kind: "installing", progress: null, newer: { version: "0.41.0", notes: "notes 0.41.0" } });
+  });
+
   it("says nothing more when it is still the same", async () => {
     const { keeper, seen } = setup(release("0.40.0"));
     await keeper.lookup();
