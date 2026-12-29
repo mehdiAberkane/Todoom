@@ -1220,7 +1220,7 @@ export const en: Record<Key, string> = {
   "settings.checking": "Checking…",
   "settings.upToDate": "✓ Todoom is up to date",
   "settings.checkFailed": "⚠ Couldn't reach GitHub, try again later",
-  "settings.checkHint": "Todoom also checks on its own at startup, then every 6 hours.",
+  "settings.checkHint": "Todoom also checks on its own at startup, then every 6 hours, and when you come back to it after half an hour.",
   "notify.arrived": "Ticket in « {column} »",
   "notify.arrivedMany_one": "{n} ticket changed column",
   "notify.arrivedMany_other": "{n} tickets changed column",

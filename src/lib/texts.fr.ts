@@ -1221,7 +1221,7 @@ export const fr = {
   "settings.checking": "Vérification…",
   "settings.upToDate": "✓ Todoom est à jour",
   "settings.checkFailed": "⚠ Impossible de joindre GitHub, réessaie plus tard",
-  "settings.checkHint": "Todoom vérifie aussi tout seul au lancement, puis toutes les 6 heures.",
+  "settings.checkHint": "Todoom vérifie aussi tout seul au lancement, puis toutes les 6 heures, et quand tu reviens dessus après une demi-heure.",
   "notify.arrived": "Ticket dans « {column} »",
   "notify.arrivedMany_one": "{n} ticket a changé de colonne",
   "notify.arrivedMany_other": "{n} tickets ont changé de colonne",
