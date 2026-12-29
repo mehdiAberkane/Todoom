@@ -4,13 +4,15 @@
 
 const numbers = (version: string) => version.split(".").map(Number);
 
-/** The version noted when the app still runs an older one, else null: installed, or overtaken. */
-export function missedUpdate(noted: string | null, running: string): string | null {
-  if (!noted) return null;
-  const [a, b] = [numbers(noted), numbers(running)];
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i] ? noted : null;
-  return null;
+/** Whether version `a` comes after `b`. */
+export function isNewer(a: string, b: string): boolean {
+  const [x, y] = [numbers(a), numbers(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
 }
+
+/** The version noted when the app still runs an older one, else null: installed, or overtaken. */
+export const missedUpdate = (noted: string | null, running: string): string | null => (noted && isNewer(noted, running) ? noted : null);
 
 /** Where the installer of a version can be downloaded by hand. */
 export const releasePage = (version: string) => `https://github.com/mehdiAberkane/Todoom/releases/tag/v${version}`;

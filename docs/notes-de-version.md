@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Une mise à jour installe toujours la toute dernière version.** Au moment où tu cliques, Todoom regarde s'il en est sorti une plus récente que celle annoncée, et installe directement celle-là, même s'il y en a plusieurs d'écart. Il revérifie aussi quand tu reviens sur l'application après une demi-heure, pour annoncer la bonne version. Sans réponse de GitHub, il installe la version qu'il connaît déjà.
+
 ## v0.41.0
 
 - **Un voyant dit si Google Drive tourne, sous le nom Todoom.** Vert : Google Drive est ouvert et transporte tes cartes. Orange : il vient de s'arrêter, ou l'ordinateur n'a pas d'Internet. Rouge : il est arrêté depuis plusieurs minutes, tes changements ne partent plus et ceux des autres ordinateurs n'arrivent plus. Un clic explique la situation, permet de relancer Google Drive, et montre quand chacun de tes autres ordinateurs a été vu pour la dernière fois. Au rouge, une notification te prévient, une seule fois par coupure. Le voyant remplace « Synchronisé », en bas à gauche, qui restait vert même quand Google Drive était arrêté. Il ne sait pas si Google Drive est en pause ou déconnecté de ton compte : son icône, près de l'horloge, le dit. Un dossier de données hors de Google Drive affiche « Dossier local », sans alerte.

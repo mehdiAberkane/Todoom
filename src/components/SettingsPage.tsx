@@ -510,7 +510,13 @@ export function SettingsPage({
                 {checkState.kind === "checking" ? t("settings.checking") : t("settings.checkNow")}
               </button>
             )}
-            {update.kind === "installing" && <span className="muted">{t("update.installing")}</span>}
+            {update.kind === "installing" && (
+              <span className="muted">
+                {update.newer && `${t("update.newer", { version: update.newer.version })} `}
+                {t("update.installing")}
+              </span>
+            )}
+            {update.kind === "gone" && checkState.kind === "idle" && <span className="muted">{t("update.gone", { version: update.version })}</span>}
             {update.kind !== "installing" && checkState.kind === "upToDate" && update.kind !== "available" && (
               <span className="check-ok">{t("settings.upToDate")}</span>
             )}
