@@ -525,7 +525,20 @@ function UpdateBanner({ state, onInstall }: { state: UpdateState; onInstall: () 
     case "installing":
       return (
         <div className="update-progress">
+          {state.newer && <div role="status">{t("update.newer", { version: state.newer.version })}</div>}
           {t("update.installing")}{state.progress !== null && ` ${Math.round(state.progress * 100)} %`}
+          {state.newer?.notes && (
+            <details className="update-notes">
+              <summary>{t("update.newerNotes")}</summary>
+              <Markdown text={state.newer.notes} />
+            </details>
+          )}
+        </div>
+      );
+    case "gone":
+      return (
+        <div className="muted" role="status">
+          {t("update.gone", { version: state.version })}
         </div>
       );
     case "error":
