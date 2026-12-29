@@ -11,14 +11,26 @@ import { t, tn } from "./i18n";
 export const DEFAULT_NOTIFY_COLUMNS = ["A verifier", "Echec", "To review", "Failed"];
 
 export interface NotifySettings {
+  /** Every notification, whatever it is about: the PR/MR watch asks for it too. */
   enabled: boolean;
+  /** Those of the cards. */
+  cards: boolean;
   columns: string[];
   due: boolean;
 }
 
 export function notifySettings(settings: AppSettings): NotifySettings {
   const n = settings.notifications;
-  return { enabled: n?.enabled ?? true, columns: n?.columns ?? DEFAULT_NOTIFY_COLUMNS, due: n?.due ?? true };
+  return { enabled: n?.enabled ?? true, cards: n?.cards ?? true, columns: n?.columns ?? DEFAULT_NOTIFY_COLUMNS, due: n?.due ?? true };
+}
+
+/** The switch at the top of the settings: off, nothing is shown on this computer (TOD-299). */
+export const notificationsOn = (settings: AppSettings): boolean => notifySettings(settings).enabled;
+
+/** Whether the cards may notify: their own choice, under that switch. */
+export function cardsNotify(settings: AppSettings): boolean {
+  const n = notifySettings(settings);
+  return n.enabled && n.cards;
 }
 
 export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();

@@ -44,11 +44,15 @@
     },
     "notifications": {
       "type": "object",
-      "description": "System notifications. Missing fields keep their defaults.",
+      "description": "The app's notifications. Missing fields keep their defaults.",
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Default true."
+          "description": "Every notification, those of reviewNotifications too. Default true."
+        },
+        "cards": {
+          "type": "boolean",
+          "description": "Those of the cards: columns, due dates, reminders. Default true."
         },
         "columns": {
           "type": "array",

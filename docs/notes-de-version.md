@@ -7,6 +7,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 ## Prochaine version
 
+- **Un seul interrupteur pour toutes les notifications**, en haut de Paramètres › Notifications. Coupé, plus rien ne s'affiche sur cet ordinateur : ni les cartes, ni les rappels, ni les PR/MR, ni les CI, ni les releases ; celles déjà affichées se ferment. Dessous, les cartes d'un côté, les PR/MR, CI et releases de l'autre, gardent leurs propres choix. Ce qui s'est passé pendant la coupure n'arrive pas d'un coup au rallumage : un rappel dont l'heure est passée entre-temps ne sonne plus. Si tu avais coupé « Afficher les notifications » pour ne garder que celles des PR/MR, rallume l'interrupteur et décoche seulement les cartes.
+- **Couper les notifications sur un seul ordinateur marche vraiment.** Celles des cartes, des échéances et des rappels ne suivaient que les réglages partagés, et continuaient d'arriver.
 - **Sous Linux, une faille d'un composant est corrigée** (`zbus`, RUSTSEC-2026-0724) : un autre programme de la session pouvait couper Todoom de D-Bus, et relancer l'application ne ramenait alors plus sa fenêtre. Tes cartes n'étaient pas concernées.
 
 ## v0.39.0

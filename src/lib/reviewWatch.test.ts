@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import type { BranchCi, Release, Repo, Review } from "./reviews";
-import { allowed, AWAY_LONG_MS, boardRepos, freshOutcomes, isBot, MAX_POPUPS, MAX_WATCHED, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
+import { allowed, announced, AWAY_LONG_MS, boardRepos, freshOutcomes, isBot, MAX_POPUPS, MAX_WATCHED, mayMoveOnMerge, mergeOutcomes, mergeSetting, nextLookDelay, noticesOf, PR_WATCH_FAST_MS, PR_WATCH_SLOW_MS, reviewEvents, reviewNotifySettings, settle, stillToWrite, watchedRepos, type Seen } from "./reviewWatch";
 import { SETTLE_GAP_MS, SETTLE_MS, type Settling } from "./settling";
 
 const pr = (number: number, patch: Partial<Review> = {}): Review => ({
@@ -120,6 +120,10 @@ describe("what is shown", () => {
     const event = [{ kind: "mainFailed" as const, ci: mainCi("bbb2222", "failure") }];
     expect(allowed(event, s)).toHaveLength(1);
     expect(allowed(event, { ...s, ciFailed: false })).toEqual([]);
+    // The switch for every notification goes first (TOD-299).
+    const base = { background: null, backgroundDim: 0, language: null, updatedAt: "" };
+    expect(announced(event, { ...base, notifications: { cards: false } })).toHaveLength(1);
+    expect(announced(event, { ...base, notifications: { enabled: false }, reviewNotifications: { enabled: true } })).toEqual([]);
   });
 
   it("follows the settings, all on by default", () => {

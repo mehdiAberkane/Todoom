@@ -15,6 +15,8 @@ export const POPUP_READY = "todoom://pr-ready";
 export const POPUP_ACK = "todoom://pr-ack";
 export const POPUP_OPEN = "todoom://pr-open";
 export const POPUP_OPEN_CARD = "todoom://popup-open-card";
+/** Main → popup: notifications were turned off, nothing stays. */
+export const POPUP_CLEAR = "todoom://popup-clear";
 /** App → popup, twice a second while it is shown: whether the mouse holds the notices (windows.rs). */
 export const POPUP_TICK = "todoom://pr-tick";
 const POPUP = "prpopup";
@@ -70,6 +72,12 @@ export async function showInPopup(notices: PopupNotice[]) {
   pending = [...pending, ...notices];
   await invoke("open_pr_popup").catch(() => {});
   sendPending();
+}
+
+/** Takes away what is shown, reminders included, and what was waiting for it (TOD-299). */
+export function clearPopup() {
+  pending = [];
+  if (isTauri) emitTo(POPUP, POPUP_CLEAR).catch(() => {});
 }
 
 /** What the cards have to say, each with an id of its own: one shown twice is two notices. */

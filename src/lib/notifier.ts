@@ -4,7 +4,7 @@
 import { isTauri } from "./backend";
 import type { Data } from "./store";
 import type { AppSettings } from "../types";
-import { arrivals, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
+import { arrivals, cardsNotify, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
 import { cardNotices, showInPopup } from "./popup";
 import { toISODate } from "./utils";
 
@@ -27,10 +27,14 @@ function writeMemory(memory: DueMemory) {
   }
 }
 
-/** Given to the store: after each read, notifies what arrived in a watched column and what is due today. */
-export function notifyChanges(prev: Data, next: Data, prevComplete: boolean) {
-  const settings = notifySettings(next.settings);
-  if (!settings.enabled) return;
+/**
+ * After each read, notifies what arrived in a watched column and what is due today.
+ * `here`: the settings that apply on this computer, not the shared ones that `next` holds
+ * (TOD-299: notifications turned off on one computer only went on).
+ */
+export function notifyChanges(prev: Data, next: Data, prevComplete: boolean, here: AppSettings) {
+  if (!cardsNotify(here)) return;
+  const settings = notifySettings(here);
   const arrived = arrivals(prev, next, settings.columns, prevComplete);
   let due: ReturnType<typeof dueOn> = [];
   if (settings.due) {
@@ -45,9 +49,11 @@ export function notifyChanges(prev: Data, next: Data, prevComplete: boolean) {
 // Reminders already notified, on this computer only.
 const RUNG_KEY = "todoom.notifiedReminders";
 
-/** Notifies the reminders that have rung and not been shown here yet (TOD-166). */
-export function ringReminders(data: Snapshot & { settings: AppSettings }, now = new Date()) {
-  if (!notifySettings(data.settings).enabled) return;
+/**
+ * Notifies the reminders that have rung and not been shown here yet (TOD-166). Turned off
+ * on this computer, they are only noted: they don't all come at once when turned on again.
+ */
+export function ringReminders(data: Snapshot, here: AppSettings, now = new Date()) {
   let seen: string[] = [];
   try {
     const saved = JSON.parse(localStorage.getItem(RUNG_KEY) ?? "[]");
@@ -62,7 +68,7 @@ export function ringReminders(data: Snapshot & { settings: AppSettings }, now = 
   } catch {
     /* at worst, notified again */
   }
-  show(reminderNotices(fresh)).catch(() => {});
+  if (cardsNotify(here)) show(reminderNotices(fresh)).catch(() => {});
 }
 
 export type NotifyPermission = "granted" | "denied" | "default" | "unsupported";

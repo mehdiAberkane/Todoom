@@ -4,7 +4,7 @@ import { RepoAccess } from "./RepoAccess";
 import { Markdown } from "./Markdown";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppSettings, Board } from "../types";
-import { notifySettings, plain } from "../lib/notify";
+import { cardsNotify, notifySettings, plain } from "../lib/notify";
 import { isTauri } from "../lib/backend";
 import { ensurePermission, notifyPermission, show } from "../lib/notifier";
 import { imageToBackground } from "../lib/image";
@@ -104,6 +104,8 @@ export function SettingsPage({
   const prNotify = reviewNotifySettings(settings);
   const savePrNotify = (change: Partial<typeof prNotify>) =>
     onSave({ ...settings, backgroundDim: dim, reviewNotifications: { ...prNotify, ...change } });
+  const cardsOn = cardsNotify(settings);
+  const reviewsOn = notify.enabled && prNotify.enabled;
   const [denied, setDenied] = useState(false);
   useEffect(() => {
     notifyPermission().then((p) => setDenied(p === "denied")).catch(() => {});
@@ -293,14 +295,24 @@ export function SettingsPage({
 
       <section className="settings-section">
         <h2>{t("settings.notifications")}</h2>
-        <p className="muted">{t("settings.notifyShared")}</p>
-        <label className="settings-check">
-          <input type="checkbox" checked={notify.enabled} onChange={(e) => saveNotify({ enabled: e.target.checked })} />
-          {t("settings.notifyEnabled")}
+        <div className="settings-switch">
+          <button className="switch" role="switch" aria-checked={notify.enabled} aria-label={t("settings.notifyAll")} onClick={() => saveNotify({ enabled: !notify.enabled })} />
+          <strong>{t("settings.notifyAll")}</strong>
+          <span className={notify.enabled ? "switch-on" : "muted"}>{t(notify.enabled ? "settings.notifyOn" : "settings.notifyOff")}</span>
           {mark("notifications")}
+          <button className="btn-ghost small" onClick={test} disabled={!notify.enabled}>
+            {t("settings.notifyTest")}
+          </button>
+        </div>
+        {denied && <div className="check-failed">{t("settings.notifyDenied")}</div>}
+        <p className="muted">{t("settings.notifyShared")}</p>
+        <h3 className="settings-sub">{t("settings.notifyCards")}</h3>
+        <label className="settings-check">
+          <input type="checkbox" checked={notify.cards} disabled={!notify.enabled} onChange={(e) => saveNotify({ cards: e.target.checked })} />
+          {t("settings.notifyCardsEnabled")}
         </label>
         {isTauri && <p className="hint">{t("settings.notifyHint")}</p>}
-        <div className={`notify-options ${notify.enabled ? "" : "off"}`}>
+        <div className={`notify-options ${cardsOn ? "" : "off"}`}>
           <div className="settings-row">
             <span className="muted">{t("settings.notifyColumns")}</span>
             {columnNames.map((name) => (
@@ -308,7 +320,7 @@ export function SettingsPage({
                 key={name}
                 aria-pressed={watched(name)}
                 className={`filter-chip ${watched(name) ? "on" : ""}`}
-                disabled={!notify.enabled}
+                disabled={!cardsOn}
                 onClick={() =>
                   saveNotify({ columns: watched(name) ? notify.columns.filter((c) => plain(c) !== plain(name)) : [...notify.columns, name] })
                 }
@@ -319,15 +331,9 @@ export function SettingsPage({
           </div>
           <p className="hint">{t("settings.notifyColumnsHint")}</p>
           <label className="settings-check">
-            <input type="checkbox" checked={notify.due} disabled={!notify.enabled} onChange={(e) => saveNotify({ due: e.target.checked })} />
+            <input type="checkbox" checked={notify.due} disabled={!cardsOn} onChange={(e) => saveNotify({ due: e.target.checked })} />
             {t("settings.notifyDue")}
           </label>
-          <div className="settings-row">
-            <button className="btn-ghost" onClick={test} disabled={!notify.enabled}>
-              {t("settings.notifyTest")}
-            </button>
-            {denied && <span className="check-failed">{t("settings.notifyDenied")}</span>}
-          </div>
         </div>
 
         {!served && (
@@ -335,14 +341,14 @@ export function SettingsPage({
         <h3 className="settings-sub">{t("settings.prNotify")}</h3>
         <p className="hint">{t("settings.prNotifyHint")}</p>
         <label className="settings-check">
-          <input type="checkbox" checked={prNotify.enabled} onChange={(e) => savePrNotify({ enabled: e.target.checked })} />
+          <input type="checkbox" checked={prNotify.enabled} disabled={!notify.enabled} onChange={(e) => savePrNotify({ enabled: e.target.checked })} />
           {t("settings.prNotifyEnabled")}
           {mark("reviewNotifications")}
         </label>
-        <div className={`notify-options ${prNotify.enabled ? "" : "off"}`}>
+        <div className={`notify-options ${reviewsOn ? "" : "off"}`}>
           {(["opened", "ciFailed", "merged", "releaseStarted", "releaseFinished"] as const).map((kind) => (
             <label key={kind} className="settings-check">
-              <input type="checkbox" checked={prNotify[kind]} disabled={!prNotify.enabled} onChange={(e) => savePrNotify({ [kind]: e.target.checked })} />
+              <input type="checkbox" checked={prNotify[kind]} disabled={!reviewsOn} onChange={(e) => savePrNotify({ [kind]: e.target.checked })} />
               {t(`settings.prNotify.${kind}`)}
             </label>
           ))}

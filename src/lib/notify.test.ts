@@ -95,7 +95,8 @@ describe("reminders in the popup (TOD-212)", () => {
 
 describe("notification settings", () => {
   it("are on by default and checked in settings.json", () => {
-    expect(notifySettings({ background: null, backgroundDim: 0, language: null, updatedAt: "" })).toMatchObject({ enabled: true, due: true });
+    expect(notifySettings({ background: null, backgroundDim: 0, language: null, updatedAt: "" })).toMatchObject({ enabled: true, cards: true, due: true });
+    expect(settingsProblem({ notifications: { cards: 1 } })).toEqual({ code: "bad_field", field: "notifications" });
     expect(settingsProblem({ notifications: { enabled: false, columns: ["Echec"] } })).toBeNull();
     expect(settingsProblem({ notifications: { enabled: "no" } })).toEqual({ code: "bad_field", field: "notifications" });
   });
