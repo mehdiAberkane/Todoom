@@ -20,6 +20,8 @@
     "allow-suggest-data-dir",
     "allow-pick-data-dir",
     "allow-hostname",
+    "allow-drive-status",
+    "allow-start-drive",
     "allow-load-all",
     "allow-write-file",
     "allow-remove-path",

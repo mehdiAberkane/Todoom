@@ -9,6 +9,7 @@ import type { FileIssue, SyncStatus, WriteFailure } from "../lib/store";
 import { Modal } from "./ui";
 import { Markdown } from "./Markdown";
 import { TrashModal } from "./TrashModal";
+import { DriveLight } from "./DriveLight";
 import type { UpdateState } from "../lib/updater";
 import { releasePage } from "../lib/missedUpdate";
 import { openExternal } from "../lib/open";
@@ -90,6 +91,11 @@ interface Props {
   onRetry: () => void;
   dataDir: string;
   others: Presence[];
+  /** Every computer that opened Todoom, this one included, and this one's name. */
+  presence: Presence[];
+  host: string;
+  /** Google Drive is found stopped (TOD-300): once per outage. */
+  onDriveStopped: () => void;
   issues: FileIssue[];
   /** Why the day's snapshot couldn't be made (TOD-220); null when it was. */
   /** The state of this computer's backups (TOD-259), null until it is known. */
@@ -191,7 +197,10 @@ export function Sidebar(props: Props) {
     <aside className="sidebar">
       <div className="brand">
         <span className="brand-skull">💀</span>
-        <span className="brand-name">TODOOM</span>
+        <div className="brand-text">
+          <span className="brand-name">TODOOM</span>
+          <DriveLight dataDir={dataDir} status={status} presence={props.presence} host={props.host} onStopped={props.onDriveStopped} />
+        </div>
       </div>
 
       <button className="global-search-btn" onClick={props.onOpenSearch} title={t("search.openTitle")}>
@@ -341,10 +350,12 @@ export function Sidebar(props: Props) {
         {props.failures.length > 0 ? (
           <WriteFailures failures={props.failures} unsavedCount={props.unsavedCount} nextRetry={props.nextRetry} onRetry={props.onRetry} />
         ) : (
-          <div className={`sync sync-${error ? "error" : status}`} title={error ?? undefined}>
-            <span className="dot" /> {error ? t("status.readError") : t(`status.${status}`)}
-            {error && <p className="sync-why">{error}</p>}
-          </div>
+          (error || status === "error") && (
+            <div className="sync sync-error" title={error ?? undefined}>
+              <span className="dot" /> {error ? t("status.readError") : t("status.error")}
+              {error && <p className="sync-why">{error}</p>}
+            </div>
+          )
         )}
         {props.backups?.last && (
           <button className="data-dir" onClick={props.onOpenSettings} title={backupText(props.backups)}>

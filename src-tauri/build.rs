@@ -8,6 +8,8 @@ const COMMANDS: &[&str] = &[
     "suggest_data_dir",
     "pick_data_dir",
     "hostname",
+    "drive_status",
+    "start_drive",
     "load_all",
     "write_file",
     "remove_path",

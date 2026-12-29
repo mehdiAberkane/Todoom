@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 mod archive;
 mod attachments;
 mod data;
+mod drive;
 mod export;
 mod folder;
 mod inbox;
@@ -38,6 +39,7 @@ mod windows;
 use archive::*;
 use attachments::*;
 use data::*;
+use drive::*;
 use export::*;
 use folder::*;
 use inbox::*;
@@ -288,6 +290,8 @@ pub fn run() {
             suggest_data_dir,
             pick_data_dir,
             hostname,
+            drive_status,
+            start_drive,
             load_all,
             write_file,
             remove_path,

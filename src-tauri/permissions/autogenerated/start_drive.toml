@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-drive"
+description = "Enables the start_drive command without any pre-configured scope."
+commands.allow = ["start_drive"]
+
+[[permission]]
+identifier = "deny-start-drive"
+description = "Denies the start_drive command without any pre-configured scope."
+commands.deny = ["start_drive"]

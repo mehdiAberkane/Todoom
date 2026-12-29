@@ -4,9 +4,10 @@
 import { isTauri } from "./backend";
 import type { Data } from "./store";
 import type { AppSettings } from "../types";
-import { arrivals, cardsNotify, dueOn, freshDue, noticesFor, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
+import { arrivals, cardsNotify, dueOn, freshDue, noticesFor, notificationsOn, notifySettings, reminderNotices, ringing, type DueMemory, type Notice, type Snapshot } from "./notify";
 import { cardNotices, showInPopup } from "./popup";
 import { toISODate } from "./utils";
+import { t } from "./i18n";
 
 // Due cards already notified today, on this computer only.
 const DUE_KEY = "todoom.notifiedDue";
@@ -69,6 +70,11 @@ export function ringReminders(data: Snapshot, here: AppSettings, now = new Date(
     /* at worst, notified again */
   }
   if (cardsNotify(here)) show(reminderNotices(fresh)).catch(() => {});
+}
+
+/** Google Drive stopped (TOD-300): said until closed, the cards no longer travel. Not a card's notice: only the switch of all of them cuts it. */
+export function notifyDriveStopped(here: AppSettings) {
+  if (notificationsOn(here)) show([{ tone: "due", title: t("drive.stoppedTitle"), body: t("drive.stoppedBody"), stays: true }]).catch(() => {});
 }
 
 export type NotifyPermission = "granted" | "denied" | "default" | "unsupported";

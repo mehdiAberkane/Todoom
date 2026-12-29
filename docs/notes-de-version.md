@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Un voyant dit si Google Drive tourne, sous le nom Todoom.** Vert : Google Drive est ouvert et transporte tes cartes. Orange : il vient de s'arrêter, ou l'ordinateur n'a pas d'Internet. Rouge : il est arrêté depuis plusieurs minutes, tes changements ne partent plus et ceux des autres ordinateurs n'arrivent plus. Un clic explique la situation, permet de relancer Google Drive, et montre quand chacun de tes autres ordinateurs a été vu pour la dernière fois. Au rouge, une notification te prévient, une seule fois par coupure. Le voyant remplace « Synchronisé », en bas à gauche, qui restait vert même quand Google Drive était arrêté. Il ne sait pas si Google Drive est en pause ou déconnecté de ton compte : son icône, près de l'horloge, le dit. Un dossier de données hors de Google Drive affiche « Dossier local », sans alerte.
+
 ## v0.40.0
 
 - **Un seul interrupteur pour toutes les notifications**, en haut de Paramètres › Notifications. Coupé, plus rien ne s'affiche sur cet ordinateur : ni les cartes, ni les rappels, ni les PR/MR, ni les CI, ni les releases ; celles déjà affichées se ferment. Dessous, les cartes d'un côté, les PR/MR, CI et releases de l'autre, gardent leurs propres choix. Ce qui s'est passé pendant la coupure n'arrive pas d'un coup au rallumage : un rappel dont l'heure est passée entre-temps ne sonne plus. Si tu avais coupé « Afficher les notifications » pour ne garder que celles des PR/MR, rallume l'interrupteur et décoche seulement les cartes.
