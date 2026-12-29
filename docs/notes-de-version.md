@@ -8,6 +8,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 ## Prochaine version
 
 - **Un voyant dit si Google Drive tourne, sous le nom Todoom.** Vert : Google Drive est ouvert et transporte tes cartes. Orange : il vient de s'arrêter, ou l'ordinateur n'a pas d'Internet. Rouge : il est arrêté depuis plusieurs minutes, tes changements ne partent plus et ceux des autres ordinateurs n'arrivent plus. Un clic explique la situation, permet de relancer Google Drive, et montre quand chacun de tes autres ordinateurs a été vu pour la dernière fois. Au rouge, une notification te prévient, une seule fois par coupure. Le voyant remplace « Synchronisé », en bas à gauche, qui restait vert même quand Google Drive était arrêté. Il ne sait pas si Google Drive est en pause ou déconnecté de ton compte : son icône, près de l'horloge, le dit. Un dossier de données hors de Google Drive affiche « Dossier local », sans alerte.
+- **Un filtre actif sur un tableau se voit tout de suite.** L'en-tête du tableau passe au jaune, et un bandeau dit combien de cartes sont cachées, par quel filtre, avec « Tout afficher » pour les retrouver toutes d'un clic. Chaque colonne concernée affiche « 7 / 10 », et une colonne vidée par le filtre le dit au lieu de paraître vide. Un filtre qui portait sur une étiquette supprimée depuis, et cachait tout sans rien montrer, est signalé lui aussi.
 
 ## v0.40.0
 

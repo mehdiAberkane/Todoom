@@ -43,6 +43,10 @@
   --on-accent: #1a0b06;
   /* A card held by someone, and the PR/MR popup's "new" tint. */
   --info: #3a86ff;
+  /* An active filter: a yellow nothing else uses, the same in every theme, with its text. */
+  --filter: #ffd60a;
+  --on-filter: #1d1800;
+  --filter-tint: 20%;
   /* The light of a Google Drive that stopped: always red, whatever the accent. */
   --light-bad: #ff4b4b;
   /* Shadows under lifted things (dragged cards, menus, dialogs). */
@@ -95,6 +99,7 @@
   --tip-bg: #ffffff;
   --backdrop: rgba(30, 26, 40, 0.35);
   --card-shadow: 0 1px 2px rgba(20, 16, 30, 0.12);
+  --filter-tint: 50%;
   --info: #2563eb;
   --light-bad: #c81e1e;
   --shadow-rgb: 20 16 30;
@@ -420,6 +425,15 @@ textarea { resize: vertical; }
    and the columns each blur what is behind them, which shuts the menus' z-index inside the header. Above the
    lanes' sticky column titles (z-index 2) too; still under the bulk bar, toasts and modals. */
 .board-head { position: relative; z-index: 3; padding: 16px 22px 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); }
+/* A filter is on (TOD-301): the whole header changes colour, so that missing cards aren't mistaken for lost ones. */
+.board-head.filtering, .has-bg .board-head.filtering { background: color-mix(in srgb, var(--filter) var(--filter-tint), var(--bg)); --muted: color-mix(in srgb, var(--text) 78%, var(--bg)); border-bottom: 3px solid var(--filter); }
+.board-head.filtering .filter-chip:not(.on) { background: var(--bg); }
+.filter-banner { display: flex; align-items: center; gap: 10px; background: var(--filter); color: var(--on-filter); border-radius: 8px; padding: 6px 8px 6px 12px; font-size: 13px; }
+.filter-banner-names { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-banner button { flex: none; border: 0; border-radius: 6px; padding: 5px 12px; font-weight: 700; background: var(--on-filter); color: var(--filter); }
+.filter-banner button:hover { opacity: 0.85; }
+.filter-count { font-size: 11px; font-weight: 700; background: var(--filter); color: var(--on-filter); border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.column.collapsed .filter-count { padding: 1px 3px; font-size: 10px; }
 .board-title-row { display: flex; align-items: baseline; gap: 14px; }
 .board-title { font-size: 22px; font-weight: 800; font-family: var(--font-heading); }
 /* Who works on the board (TOD-208), at the right of the title; empty, only while the mouse is on the header. */
@@ -617,7 +631,7 @@ button.pr-others { cursor: pointer; }
 /* Title only as wide as its text: the rest of the header is the drag handle. */
 .column-title { font-family: var(--font-heading); font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-edit-input.column-title { flex: 1; min-width: 0; }
-.column-head .count { margin-right: auto; }
+.column-head .count, .column-head .filter-count:not(:has(+ .count)) { margin-right: auto; }
 .card-list {
   flex: 1;
   overflow-y: auto;
