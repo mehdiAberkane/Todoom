@@ -44,7 +44,9 @@ import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column, CustomTemplate } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
 import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
-import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type ColumnSort, type DueFilter } from "../lib/sorting";
+import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type BoardFilter, type ColumnSort, type DueFilter } from "../lib/sorting";
+import { filterNames, hiddenByColumn, isFiltering } from "../lib/filterSummary";
+import { FilterBanner } from "./FilterBanner";
 import { AgentStatusChips } from "./AgentStatus";
 import type { AgentStatus } from "../types";
 import { DangerButton, InlineEdit } from "./ui";
@@ -237,7 +239,8 @@ export function BoardView({
   // The box shows what is typed at once; the columns follow when the browser has time.
   const sought = useDeferredValue(query);
 
-  const computed = useMemo<Lists>(() => {
+  // `hidden`: how many cards the filters leave out of each column (TOD-301).
+  const { computed, hidden } = useMemo(() => {
     const visible = (c: Card) =>
       matchesQuery(board, c, sought) &&
       labelFilter.every((l) => c.labels.includes(l)) &&
@@ -254,12 +257,13 @@ export function BoardView({
     // Each column in its own order: kept sorted (priority…), or by hand. The whole column
     // is ordered before the filters: a hidden card still holds those that wait on it.
     const byId = new Map(cards.map((c) => [c.id, c]));
+    const shown: Lists = {};
     for (const column of board.columns) {
-      lists[column.id] = orderColumn(lists[column.id].map((id) => byId.get(id)!), column, board)
+      shown[column.id] = orderColumn(lists[column.id].map((id) => byId.get(id)!), column, board)
         .filter(visible)
         .map((c) => c.id);
     }
-    return lists;
+    return { computed: shown, hidden: hiddenByColumn(lists, shown) };
   }, [cards, board, sought, labelFilter, priorityFilter, dueFilter, parentFilter]);
 
   const lists = dragLists ?? computed;
@@ -636,12 +640,24 @@ export function BoardView({
     actions.saveBoard(text ? { ...rest, workingOn: text } : rest);
   };
   const activeColumn = activeId?.startsWith(COL) ? board.columns.find((c) => c.id === activeId.slice(COL.length)) : undefined;
-  const filtering = query.trim() !== "" || labelFilter.length > 0 || priorityFilter.length > 0 || dueFilter !== "" || !!parentFilter;
+  const filter: BoardFilter = { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter, parent: parentFilter ?? undefined };
+  const filtering = isFiltering(filter);
   const parentCard = parentFilter ? index.get(parentFilter) : undefined;
+  const parentName = (parentCard && (refOf(parentCard.board, parentCard.card) ?? parentCard.card.title)) ?? "?";
+  const searchBox = useRef<HTMLInputElement>(null);
+  const clearFilters = () => {
+    setQuery("");
+    setLabelFilter([]);
+    setPriorityFilter([]);
+    setDueFilter("");
+    setParentFilter(null);
+    // The button goes with the banner: the keyboard isn't left nowhere.
+    searchBox.current?.focus();
+  };
 
   return (
     <div className={`board ${dragGroup > 1 ? "group-drag" : ""}`}>
-      <header className="board-head">
+      <header className={`board-head ${filtering ? "filtering" : ""}`}>
         <div className="board-title-row">
           <InlineEdit value={board.name} onSave={(name) => actions.saveBoard({ ...board, name })} className="board-title" label={t("ui.boardName")} />
           {board.key && (
@@ -674,6 +690,7 @@ export function BoardView({
             {t("board.newCard")}
           </button>
           <input aria-label={t("board.search")}
+            ref={searchBox}
             className="search"
             placeholder={t("board.search")}
             value={query}
@@ -724,21 +741,15 @@ export function BoardView({
             ))}
             {parentFilter && (
               <button className="filter-chip on" aria-pressed onClick={() => setParentFilter(null)} title={t("parts.filterClear")}>
-                {t("parts.filterChip", { name: (parentCard && (refOf(parentCard.board, parentCard.card) ?? parentCard.card.title)) ?? "?" })} ✕
+                {t("parts.filterChip", { name: parentName })} ✕
               </button>
             )}
             {filtering && (
-              <>
               <SaveView
                 onSave={(name, everyBoard) =>
                   onSaveView(viewOf(uid(), name, board, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter }, everyBoard))
                 }
               />
-              <button className="btn-ghost small" onClick={() => (setQuery(""), setLabelFilter([]), setPriorityFilter([]), setDueFilter(""), setParentFilter(null))}
-                title={t("board.filterSaved")}>
-                {t("board.clearFilters")}
-              </button>
-              </>
             )}
           </div>
           <button className="btn-ghost" onClick={() => setShowLabels(true)}>
@@ -773,6 +784,14 @@ export function BoardView({
             {t("board.trash")}
           </DangerButton>
         </div>
+        {filtering && (
+          <FilterBanner
+            hidden={Object.values(hidden).reduce((n, of) => n + of, 0)}
+            total={cards.length}
+            names={filterNames(filter, board.labels, priorities, parentName)}
+            onClear={clearFilters}
+          />
+        )}
       </header>
 
       <div className="board-body">
@@ -832,6 +851,7 @@ export function BoardView({
                 actions={columnActions}
                 colorFor={colorFor}
                 total={totals.get(col.id) ?? 0}
+                hidden={hidden[col.id] ?? 0}
                 dragged={activeCard?.id}
               />
             ))}

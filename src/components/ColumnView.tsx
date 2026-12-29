@@ -41,6 +41,8 @@ interface Props {
   colorFor: (card: Card) => string | null;
   /** Cards in the column, filters aside: what the limit counts. */
   total: number;
+  /** Cards of the column the filters leave out (TOD-301). */
+  hidden: number;
   /** The card being dragged, if any: always drawn. */
   dragged?: string;
 }
@@ -67,7 +69,7 @@ export function sameColumn(a: Props, b: Props): boolean {
   );
 }
 
-export const ColumnView = memo(function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, parts, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, actions, colorFor, total, dragged }: Props) {
+export const ColumnView = memo(function ColumnView({ column, cards, labels, priorities, blockers, checklistDone, parts, boardKey, comments, attachments, unsavedIds, onOpen, selectedIds, onSelect, actions, colorFor, total, hidden, dragged }: Props) {
   const onUpdate = (patch: Partial<Column>) => actions.update(column.id, patch);
   const onSort = (sort: ColumnSort) => actions.sort(column, sort);
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -83,6 +85,12 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
   const ids = useMemo(() => shown.map((c) => `card:${c.id}`), [shown]);
 
   const over = column.limit !== undefined && total > column.limit;
+  // While a filter hides some of its cards, the column says how many it shows, of how many.
+  const partly = hidden > 0 && (
+    <span className="filter-count" title={tn("column.hidden", hidden)}>
+      {cards.length} / {cards.length + hidden}
+    </span>
+  );
   const hours = cards.reduce((sum, c) => sum + (c.estimate ?? 0), 0);
 
   // Collapsed: a narrow strip, still a place to drop cards; a click opens it again.
@@ -96,7 +104,7 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
         {...listeners}
         title={t("column.expand", { name: column.name })}
       >
-        <span className="count">{total}</span>
+        {partly || <span className="count">{total}</span>}
         <button
           className="collapsed-name row-open"
           onClick={() => onUpdate({ collapsed: false })}
@@ -119,9 +127,12 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
     >
       <header className="column-head" {...attributes} {...listeners}>
         <InlineEdit value={column.name} onSave={(name) => onUpdate({ name })} className="column-title" label={t("ui.columnName")} />
-        <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
-          {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
-        </span>
+        {partly}
+        {(column.limit !== undefined || !partly) && (
+          <span className="count" title={over ? t("column.overLimit", { n: total, limit: column.limit! }) : undefined}>
+            {column.limit !== undefined ? `${total}/${column.limit}` : cards.length}
+          </span>
+        )}
         {hours > 0 && (
           <span className="column-estimate" title={t("column.estimate", { n: hours.toLocaleString(locale()) })}>
             ⏱ {t("card.estimate", { n: hours.toLocaleString(locale()) })}
@@ -169,7 +180,7 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
               {t("column.showMore", { n: Math.min(left, CLOSED_PAGE), left })}
             </button>
           )}
-          {cards.length === 0 && <div className="empty-col">{emptyColumnLine(column.id)}</div>}
+          {cards.length === 0 && <div className="empty-col">{hidden ? tn("column.hidden", hidden) : emptyColumnLine(column.id)}</div>}
         </div>
       </SortableContext>
       <QuickAdd onAdd={(title) => actions.add(column.id, title)} />
