@@ -1,4 +1,5 @@
 import type { CiAsk } from "./ciArgs";
+import type { DriveReport } from "./driveStatus";
 import { invoke } from "@tauri-apps/api/core";
 import { conflictDestination } from "./conflicts";
 import { listen } from "@tauri-apps/api/event";
@@ -97,6 +98,9 @@ export interface Backend {
   /** Cards approved for the Python agent on this computer (agentApproval.ts), out of Drive; absent where no agent runs (todoom serve). */
   agentApprovals?(): Promise<string | null>;
   saveAgentApprovals?(content: string): Promise<void>;
+  /** Whether Google Drive runs on this computer (driveStatus.ts); absent where the page isn't on the computer that holds the data (todoom serve). */
+  driveStatus?(): Promise<DriveReport>;
+  startDrive?(): Promise<void>;
   /** Snapshots of the data folder, kept on this computer (see snapshots.ts), newest first. */
   listSnapshots(): Promise<SnapshotInfo[]>;
   /** Copies the data files into a snapshot, on the disk's side (TOD-253). False: some aren't downloaded yet, none made. */
@@ -161,6 +165,8 @@ const tauriBackend: Backend = {
   saveLocalSettings: (content) => invoke("save_local_settings", { content }),
   agentApprovals: () => invoke<string | null>("agent_approvals"),
   saveAgentApprovals: (content) => invoke("save_agent_approvals", { content }),
+  driveStatus: () => invoke<DriveReport>("drive_status"),
+  startDrive: () => invoke("start_drive"),
   listSnapshots: () => invoke<SnapshotInfo[]>("list_snapshots"),
   takeSnapshot: (name) => invoke<boolean>("take_snapshot", { name }),
   deleteSnapshot: (name) => invoke("delete_snapshot", { name }),
@@ -205,6 +211,9 @@ const readForgeRepos = (): Record<string, boolean> | null => {
 
 // This computer's own settings file, as it is: a test may put an unreadable one there.
 const LOCAL_SETTINGS_KEY = "todoom-local-settings";
+
+// The state of Google Drive, as drive.rs gives it.
+const DRIVE_KEY = "todoom-drive";
 
 // The inbox, by file name: a test puts ideas there as the phone would.
 const INBOX_KEY = "todoom-inbox";
@@ -436,6 +445,9 @@ const browserBackend: Backend = {
   },
   agentApprovals: async () => localStorage.getItem("todoom-agent-approvals"),
   saveAgentApprovals: async (content) => localStorage.setItem("todoom-agent-approvals", content),
+  // What a test says of Google Drive; none in a browser otherwise.
+  driveStatus: async () => ({ folder: false, running: null, installed: false, ...JSON.parse(localStorage.getItem(DRIVE_KEY) ?? "{}") }),
+  startDrive: async () => localStorage.setItem(DRIVE_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(DRIVE_KEY) ?? "{}"), running: true })),
   listSnapshots: async () =>
     Object.entries(readSnapshots())
       .map(([name, content]) => ({ name, size: content.length }))

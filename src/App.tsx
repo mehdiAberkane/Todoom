@@ -7,7 +7,7 @@ import { loadTrashSeen, noteTrashed, saveTrashSeen } from "./lib/trash";
 import { indexCards } from "./lib/links";
 import { archivedNumber, numbering, reservedKeys, settledKeys } from "./lib/shortid";
 import { useUpdater } from "./lib/updater";
-import { notifyChanges, ringReminders } from "./lib/notifier";
+import { notifyChanges, notifyDriveStopped, ringReminders } from "./lib/notifier";
 import { useCloseGuard } from "./lib/closeGuard";
 import { useSettingsLayers, type SettingsLayers } from "./lib/settingsLayers";
 import { getLang, systemLang, t } from "./lib/i18n";
@@ -277,6 +277,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     const id = window.setInterval(ring, 30_000);
     return () => window.clearInterval(id);
   }, [status]);
+  const driveStopped = useCallback(() => void settingsHere.current?.(latest.current.settings).then(notifyDriveStopped), []);
   useEffect(() => {
     if (incomplete) return;
     const due = activeBoards.flatMap((board) => dueForArchive(board, data.cards[board.id] ?? [], (id) => mergedHistory(data.history[id])));
@@ -609,6 +610,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         slow={slow}
         dataDir={dataDir}
         others={others}
+        presence={data.presence}
+        host={host}
+        onDriveStopped={driveStopped}
         issues={data.issues}
         backups={backups}
         version={updater.version}

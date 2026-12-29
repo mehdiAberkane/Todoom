@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSettings, Board, Card } from "../types";
 import { mergeSettings } from "./localSettings";
-import { notifyChanges, ringReminders } from "./notifier";
+import { notifyChanges, notifyDriveStopped, ringReminders } from "./notifier";
 import type { Data } from "./store";
 import { toISODate } from "./utils";
 
@@ -42,6 +42,15 @@ describe("notifications turned off (TOD-299)", () => {
 
   it("for the cards only", async () => {
     expect(await moved({ ...SHARED, notifications: { cards: false } })).toBe(0);
+  });
+
+  it("for Google Drive too (TOD-300), which only the switch of all of them cuts", async () => {
+    notifyDriveStopped({ ...SHARED, notifications: { enabled: false } });
+    await later();
+    expect(shown).toEqual([]);
+    notifyDriveStopped({ ...SHARED, notifications: { cards: false } });
+    await later();
+    expect(shown).toHaveLength(1);
   });
 
   it("notes the reminders that ring meanwhile, so they don't all come once turned on again", async () => {
