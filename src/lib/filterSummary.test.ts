@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { filterNames, hiddenByColumn, isFiltering } from "./filterSummary";
+import { setLang } from "./i18n";
 import { NO_FILTER } from "./sorting";
 
 const labels = [{ id: "bug", name: "Bug", color: "#f00" }];
 const priorities = [{ id: "p1", name: "P1", color: "#f00" }];
+
+beforeAll(() => setLang("fr"));
 
 describe("an active filter (TOD-301)", () => {
   it("is any of them, blanks aside", () => {
