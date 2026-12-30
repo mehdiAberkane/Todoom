@@ -25,8 +25,10 @@ ce qui permet de retrouver ses tableaux sur tous ses PC.
 ![Le graphe des dépendances d'un tableau](docs/images/dependances.png)
 
 Installer : prends l'installeur de la [dernière version](https://github.com/mehdiAberkane/Todoom/releases/latest)
-(`.msi` ou `.exe` pour Windows, `.dmg` pour Mac, [Linux plus bas](#installer-sur-linux)), ouvre Todoom, et
-choisis où ranger les données. L'application se met ensuite à jour elle-même.
+(`.msi` pour Windows, `.dmg` pour Mac, [Linux plus bas](#installer-sur-linux)), ouvre Todoom, et
+choisis où ranger les données. L'application se met ensuite à jour elle-même. Au premier lancement de
+l'installeur, Windows peut afficher « Windows a protégé votre ordinateur » : « Informations complémentaires »,
+puis « Exécuter quand même » ([pourquoi, et comment vérifier le fichier](docs/signature-installeurs.md)).
 
 ## Développer
 
