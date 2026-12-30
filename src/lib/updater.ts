@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { isTauri } from "./backend";
 import { isNewer, missedUpdate } from "./missedUpdate";
-import { updateNotes } from "./updateNotes";
+import { notesSince } from "./updateNotes";
 
 const FIRST_CHECK_MS = 5_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
@@ -59,7 +59,7 @@ export async function runUpdate(update: Pick<Update, "version" | "download" | "i
   }
 }
 
-type Found = Pick<Update, "version" | "body" | "download" | "install">;
+type Found = Pick<Update, "version" | "body" | "download" | "install"> & Partial<Pick<Update, "currentVersion" | "rawJson">>;
 
 /**
  * The update found, looked for again when it is asked for (TOD-303). A version found
@@ -82,7 +82,7 @@ export function updateKeeper(
     if (busy) return found;
     known = found;
     // Nothing any more: a version offered until now was taken back.
-    setState((s) => (found ? { kind: "available", version: found.version, notes: updateNotes(found.body) } : s.kind === "available" ? { kind: "idle" } : s));
+    setState((s) => (found ? { kind: "available", version: found.version, notes: notesSince(found, found.currentVersion) } : s.kind === "available" ? { kind: "idle" } : s));
     return found;
   };
 
@@ -106,8 +106,9 @@ export function updateKeeper(
           return;
         }
         known = last;
-        // Asked to update: the newer one is told, not asked about again.
-        const newer = isNewer(last.version, offered.version) ? { version: last.version, notes: updateNotes(last.body) } : undefined;
+        // Asked to update: the newer one is told, not asked about again. Its notes start
+        // after the version offered, whose notes were shown before.
+        const newer = isNewer(last.version, offered.version) ? { version: last.version, notes: notesSince(last, offered.version) } : undefined;
         setState(() => ({ kind: "installing", progress: null, newer }));
         await runUpdate(last, (progress) => setState(() => ({ kind: "installing", progress, newer })));
       } catch (e) {
