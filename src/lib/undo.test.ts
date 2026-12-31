@@ -162,3 +162,17 @@ group("an action, then a change by someone else (TOD-222)", () => {
     expect(undoPlan(groups[0], () => card("a", { columnId: "todo", number: 7, updatedAt: "3" }), () => board()).save).toHaveLength(1);
   });
 });
+
+group("a reason written with an action (TOD-325)", () => {
+  it("comes and goes with the cards that go back, and stays on one changed since", () => {
+    const said = (cardId: string) => ({ comment: { id: `m-${cardId}`, cardId, text: "No", createdAt: "", author: { host: "PC" } }, boardId: "b", added: true });
+    const refused: UndoGroup = {
+      ...of(["a", "b"].map((id) => ({ kind: "card", id, before: card(id), after: card(id, { columnId: "off", updatedAt: "2" }) }))),
+      said: [said("a"), said("b")],
+    };
+    const now: Record<string, Card> = { a: card("a", { columnId: "off", updatedAt: "2" }), b: card("b", { columnId: "off", updatedAt: "9" }) };
+    const plan = undoPlan(refused, (id) => now[id], () => board());
+    expect(plan.said.map((s) => s.comment.cardId)).toEqual(["a"]);
+    expect(plan.stale).toBe(1);
+  });
+});

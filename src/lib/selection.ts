@@ -1,7 +1,8 @@
 // Several cards selected on a board (Ctrl + click, Shift + click), and the
 // changes applied to all of them at once.
 
-import type { Card } from "../types";
+import type { Board, Card, Column } from "../types";
+import { columnRole } from "./links";
 
 /** Ctrl + click: adds the card, or takes it out. */
 export function toggled(selected: ReadonlySet<string>, id: string): Set<string> {
@@ -32,6 +33,20 @@ export function withRange(selected: ReadonlySet<string>, order: string[], anchor
 export function movedTogether(cards: Card[], boardOrder: string[], columnId: string, start: number): Card[] {
   const rank = (c: Card) => boardOrder.indexOf(c.id);
   return [...cards].sort((a, b) => rank(a) - rank(b)).map((c, i) => ({ ...c, columnId, order: start + i }));
+}
+
+/** The same, above every card already in the column, whose lowest position is `top` (TOD-325). */
+export function movedOnTop(cards: Card[], boardOrder: string[], columnId: string, top: number): Card[] {
+  return movedTogether(cards, boardOrder, columnId, top - cards.length);
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/** Where a card lands on another board: its column of the same name, else the first one of the same role, else the first. */
+export function sameColumn(from: Column | undefined, target: Board): string | undefined {
+  const byName = from && target.columns.find((c) => plain(c.name) === plain(from.name));
+  const byRole = from && target.columns.find((c) => columnRole(c) === columnRole(from));
+  return (byName || byRole || target.columns[0])?.id;
 }
 
 /**

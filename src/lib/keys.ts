@@ -52,6 +52,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl + Y, Ctrl + {shift} + Z", "keys.redo"],
   ["Ctrl + Alt + N", "keys.capture"],
   ["Ctrl + {click}, {shift} + {click}", "keys.select"],
+  ["Ctrl + A", "keys.selectAll"],
   ["Ctrl + {enter}", "keys.save"],
   ["{esc}", "keys.escape"],
   ["?", "keys.help"],

@@ -17,7 +17,7 @@ import type { Actions } from "../lib/store";
 import { dueStatus, formatDue, localGet, localSet, reorder, toISODate, uid } from "../lib/utils";
 import { isAsleep } from "../lib/recurring";
 import { cardColor, prioritiesOf } from "../lib/priority";
-import { checklistDone, inGroup, openBlockers, partProgress, type Located } from "../lib/links";
+import { checklistDone, columnRole, inGroup, openBlockers, partProgress, takeColumn, type Located } from "../lib/links";
 import { mergedHistory } from "../lib/activity";
 import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
@@ -38,12 +38,12 @@ import { ArchiveModal } from "./ArchiveModal";
 import { backend } from "../lib/backend";
 import { parseCold } from "../lib/coldRead";
 import { BoardContext, contextSummary } from "./BoardContext";
-import { BulkBar } from "./BulkBar";
+import { BulkBar, type BulkActions } from "./BulkBar";
 import { LanesView } from "./LanesView";
 import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column, CustomTemplate } from "../types";
 import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
-import { blockOrders, dropTogether, movedTogether, toggled, withHidden, withRange } from "../lib/selection";
+import { blockOrders, dropTogether, movedOnTop, movedTogether, sameColumn, toggled, withHidden, withRange } from "../lib/selection";
 import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type BoardFilter, type ColumnSort, type DueFilter } from "../lib/sorting";
 import { filterNames, hiddenByColumn, isFiltering } from "../lib/filterSummary";
 import { FilterBanner } from "./FilterBanner";
@@ -434,6 +434,8 @@ export function BoardView({
     return [...shown, ...cards.filter((c) => selection.has(c.id) && !shown.includes(c.id)).map((c) => c.id)];
   };
 
+  const topOf = (columnId: string, except: ReadonlySet<string>) =>
+    cards.filter((c) => c.columnId === columnId && !except.has(c.id)).reduce((m, c) => Math.min(m, c.order), 0);
   const nextOrder = (columnId: string) =>
     cards.filter((c) => c.columnId === columnId).reduce((m, c) => Math.max(m, c.order), -1) + 1;
 
@@ -517,6 +519,7 @@ export function BoardView({
     update: updateColumn,
     sort: setColumnSort,
     remove: (columnId) => actions.deleteColumn(board, columnId, cards),
+    select: (columnId) => setSelection((s) => new Set([...s, ...(lists[columnId] ?? [])])),
   });
 
   const togglePriority = (id: string) =>
@@ -549,7 +552,35 @@ export function BoardView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selection.size]);
-  const bulk = {
+  const toTake = takeColumn(board.columns);
+  const givenUp = board.columns.find((c) => columnRole(c) === "abandoned");
+  const otherBoards = allBoards.filter((b) => b.id !== board.id && !b.archivedAt);
+  const bulk: BulkActions = {
+    toTop:
+      toTake &&
+      (() => {
+        movedOnTop(selected, boardOrder, toTake.id, topOf(toTake.id, selection)).forEach((c) => actions.saveCard(c));
+        clearSelection();
+      }),
+    // The reason goes on each card, where the next audit finds it.
+    giveUp:
+      givenUp &&
+      ((reason: string) => {
+        movedTogether(selected, boardOrder, givenUp.id, nextOrder(givenUp.id)).forEach((c) => {
+          actions.saveCard(c);
+          actions.addComment(c, reason, true);
+        });
+        clearSelection();
+      }),
+    moveToBoard: (boardId: string) => {
+      const target = otherBoards.find((b) => b.id === boardId);
+      if (!target) return;
+      for (const c of movedTogether(selected, boardOrder, "", 0).map((m) => cardById.get(m.id)!)) {
+        const columnId = sameColumn(board.columns.find((x) => x.id === c.columnId), target);
+        if (columnId) actions.moveCardToBoard(c, {}, target, columnId).catch((e) => setHeldBelow(`${c.title} : ${e instanceof Error ? e.message : String(e)}`));
+      }
+      clearSelection();
+    },
     move: (columnId: string) =>
       movedTogether(selected, boardOrder, columnId, nextOrder(columnId)).forEach((c) => actions.saveCard(c)),
     addLabel: (labelId: string) =>
@@ -567,7 +598,7 @@ export function BoardView({
 
   // Board keys: N new card, E open, A archive, arrows from card to card.
   // Read through a ref, so the listener is set once and sees the latest board.
-  const keys = useRef({ startCard: () => {}, open: (_id: string) => {}, archive: (_id: string) => {}, columns: [] as string[][], dragging: false, lanes: false, bulkArchive: () => {}, selected: 0 });
+  const keys = useRef({ startCard: () => {}, open: (_id: string) => {}, archive: (_id: string) => {}, columns: [] as string[][], dragging: false, lanes: false, bulkArchive: () => {}, selected: 0, selectAll: (_ids: string[]) => {} });
   keys.current = {
     startCard,
     open: openFromBoard,
@@ -580,12 +611,19 @@ export function BoardView({
     lanes: !!laneMode,
     bulkArchive: bulk.archive,
     selected: selected.length,
+    selectAll: (ids: string[]) => setSelection(new Set(ids)),
   };
   useEffect(() => {
     const onNew = () => keys.current.startCard();
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || modalOpen()) return;
+      if (e.altKey || isTyping(e.target) || modalOpen()) return;
       const k = keys.current;
+      // Ctrl + A: every card shown, those a filter hides or a folded column holds apart.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "a" && k.columns.some((c) => c.length)) {
+        e.preventDefault();
+        k.selectAll(k.columns.flat());
+      }
+      if (e.ctrlKey || e.metaKey) return;
       const focused = focusedCardId();
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (key === "n") {
@@ -944,7 +982,7 @@ export function BoardView({
           }}
         />
       )}
-      {selected.length > 0 && <BulkBar board={board} count={selected.length} actions={bulk} />}
+      {selected.length > 0 && <BulkBar board={board} boards={otherBoards} count={selected.length} actions={bulk} />}
       {showContext && (
         <BoardContext board={board} onSave={actions.saveBoard} onClose={() => setShowContext(false)} onOpenSheet={() => setShowSheet(true)} />
       )}

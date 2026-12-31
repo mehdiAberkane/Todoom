@@ -17,6 +17,8 @@ export interface ColumnActions {
   update: (columnId: string, patch: Partial<Column>) => void;
   sort: (column: Column, sort: ColumnSort) => void;
   remove: (columnId: string) => void;
+  /** Adds its cards shown now to the selection (TOD-325). */
+  select: (columnId: string) => void;
 }
 
 interface Props {
@@ -144,7 +146,7 @@ export const ColumnView = memo(function ColumnView({ column, cards, labels, prio
             🗄 {t("dur.d", { d: column.archiveAfter })}
           </span>
         )}
-        <ColumnMenu column={column} onSort={onSort} onUpdate={onUpdate} />
+        <ColumnMenu column={column} onSort={onSort} onUpdate={onUpdate} onSelectAll={cards.length ? () => actions.select(column.id) : undefined} />
         <DangerButton
           className="icon-btn"
           onConfirm={() => actions.remove(column.id)}
@@ -284,10 +286,12 @@ function ColumnMenu({
   column,
   onSort,
   onUpdate,
+  onSelectAll,
 }: {
   column: Column;
   onSort: (sort: ColumnSort) => void;
   onUpdate: (patch: Partial<Column>) => void;
+  onSelectAll?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(column.limit !== undefined ? String(column.limit) : "");
@@ -321,6 +325,17 @@ function ColumnMenu({
               setOpen(false);
             }}
           />
+          {onSelectAll && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                onSelectAll();
+                setOpen(false);
+              }}
+            >
+              {t("column.selectAll")}
+            </button>
+          )}
           <button
             role="menuitem"
             onClick={() => {

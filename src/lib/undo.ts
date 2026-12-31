@@ -26,6 +26,8 @@ export interface UndoGroup {
   entries: UndoEntry[];
   /** For deleted cards, by card id. */
   deleted: Record<string, Deleted>;
+  /** Comments written with the action (a reason, TOD-325), or by undoing it taken away: they come and go with it. */
+  said?: { comment: CardComment; boardId: string; added: boolean }[];
 }
 
 /** Adds a change to a group; a thing changed twice keeps its first « before » and its last « after ». */
@@ -109,6 +111,8 @@ export interface UndoPlan {
   boards: Board[];
   /** Moved to another board by the action: taken back to their board (`to`), from where they are now. */
   moveBack: { now: Card; to: Card }[];
+  /** The comments written with it, of the cards that go back: one that stays as it is keeps its reason. */
+  said: NonNullable<UndoGroup["said"]>;
   /** Changed since the action: left as they are. */
   stale: number;
 }
@@ -125,7 +129,7 @@ export function returned(before: Card, now: Card, boardCards: Card[], floor?: nu
 
 /** What undoing a group writes, given the cards and boards as they are now. */
 export function undoPlan(group: UndoGroup, cardNow: (id: string) => Card | undefined, boardNow: (id: string) => Board | undefined): UndoPlan {
-  const plan: UndoPlan = { save: [], remove: [], recreate: [], boards: [], moveBack: [], stale: 0 };
+  const plan: UndoPlan = { save: [], remove: [], recreate: [], boards: [], moveBack: [], said: [], stale: 0 };
   for (const e of group.entries) {
     if (e.kind === "boardMove") {
       // Back only if the card is still as the move left it, and its old board is still there.
@@ -149,5 +153,7 @@ export function undoPlan(group: UndoGroup, cardNow: (id: string) => Card | undef
     else if (!e.before) plan.remove.push(now);
     else plan.save.push({ ...e.before, updatedAt: now.updatedAt });
   }
+  const back = new Set(plan.save.map((c) => c.id));
+  plan.said = (group.said ?? []).filter((s) => back.has(s.comment.cardId));
   return plan;
 }

@@ -1025,8 +1025,9 @@ button.badge-link:focus-visible { outline: 2px solid var(--accent-2); outline-of
 
 /* Several cards selected */
 .card.selected { border-color: var(--accent-2); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2) 45%, transparent); }
-.bulk-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 32px); padding: 10px 14px; background: var(--panel); border: 1px solid var(--accent-2); border-radius: 12px; box-shadow: 0 14px 40px rgb(var(--shadow-rgb) / 0.55); }
+.bulk-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 32px); padding: 10px 14px; background: var(--panel); border: 1px solid var(--accent-2); border-radius: 12px; box-shadow: 0 14px 40px rgb(var(--shadow-rgb) / 0.55); }
 .bulk-bar select { max-width: 160px; }
+.bulk-reason { flex: 1 1 320px; min-width: 200px; }
 
 /* Sorting a column, due date filter */
 .sort-menu { position: relative; display: inline-flex; }
