@@ -132,7 +132,16 @@ Installer la CLI Claude Code, puis se connecter une fois en lançant `claude` :
 irm https://claude.ai/install.ps1 | iex
 ```
 
-Copier `config.example.json` en `config.json` et le remplir :
+Copier `config.example.json` en `config.json` dans le dossier local de l'application, puis le remplir :
+
+| Système | Dossier de l'agent |
+|---|---|
+| Windows | `%LOCALAPPDATA%\fr.devsecopsforce.todoom\agent` |
+| macOS | `~/Library/Application Support/fr.devsecopsforce.todoom/agent` |
+| Linux | `~/.local/share/fr.devsecopsforce.todoom/agent` |
+
+(`TODOOM_AGENT_DIR` en choisit un autre.) L'agent y garde aussi son journal, les contextes approuvés et l'empreinte de `.git`. Avant TOD-313, ces fichiers étaient à côté du script, donc dans le dépôt : au premier lancement, l'agent les déplace lui-même.
+
 
 | Clé | Rôle |
 |---|---|
@@ -169,7 +178,7 @@ Plusieurs tableaux : mettre leurs réglages dans une liste `boards`. Chaque tabl
 }
 ```
 
-`config.json` contient vos chemins et l'ID de votre tableau : il est ignoré par git.
+`config.json` contient vos chemins et l'ID de votre tableau : il reste hors du dépôt et hors de Drive.
 
 ## Lancement
 
@@ -193,6 +202,6 @@ schtasks /Create /TN "Todoom Agent" /SC ONLOGON /RL LIMITED /TR "\"<chemin>\pyth
 
 Pour l'arrêter : `schtasks /End /TN "Todoom Agent"`, et pour le retirer : `schtasks /Delete /TN "Todoom Agent" /F`.
 
-Le journal est dans `agent\agent.log`. Les outils toujours permis (lecture, écriture, `git status/diff/log/add/commit`) sont en haut de `todoom_agent.py` ; le reste vient de `tools`.
+Le journal est `agent.log`, dans le même dossier que `config.json`. Les outils toujours permis (lecture, écriture, `git status/diff/log/add/commit`) sont en haut de `todoom_agent.py` ; le reste vient de `tools`.
 
 Ne lancez l'agent que sur un seul PC à la fois, sinon deux machines peuvent prendre le même ticket.

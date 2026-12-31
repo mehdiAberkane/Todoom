@@ -11,6 +11,40 @@ import todoom_agent as agent
 agent.CONFIG_PATH = Path(__file__).with_name("no-config-in-tests.json")
 
 
+class AgentFilesTest(unittest.TestCase):
+    """The agent's files are in the app's folder, no longer next to its script (TOD-313)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.old, self.new = Path(tmp.name) / "repo", Path(tmp.name) / "app" / "agent"
+        self.old.mkdir()
+        names = {"CONFIG_PATH": "config.json", "APPROVED_PATH": "approved-contexts.json",
+                 "SETUP_SEEN_PATH": "git-setup-seen.json", "LOG_PATH": "agent.log"}
+        for name, value in {"AGENT_DIR": self.new, **{k: self.new / v for k, v in names.items()}}.items():
+            p = mock.patch.object(agent, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.names = list(names.values())
+
+    def test_moved_once_and_the_new_ones_kept(self):
+        for name in self.names:
+            (self.old / name).write_text(f"old {name}", encoding="utf-8")
+        self.assertEqual(agent.move_old_files(self.old), [])
+        self.assertEqual(list(self.old.iterdir()), [])
+        for name in self.names:
+            self.assertEqual((self.new / name).read_text(encoding="utf-8"), f"old {name}")
+        # One put back there: said, and the file in use stays as it is.
+        (self.old / "config.json").write_text("other", encoding="utf-8")
+        self.assertEqual(agent.move_old_files(self.old), [self.old / "config.json"])
+        self.assertEqual((self.new / "config.json").read_text(encoding="utf-8"), "old config.json")
+
+    def test_stops_when_a_file_cannot_be_moved(self):
+        (self.old / "git-setup-seen.json").write_text("{}", encoding="utf-8")
+        with mock.patch.object(agent.shutil, "move", side_effect=PermissionError("used")), self.assertRaises(SystemExit):
+            agent.move_old_files(self.old)
+
+
 class BoardContextTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
