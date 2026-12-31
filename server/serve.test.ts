@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
 import { createLoader, readArchive, readConflicts, writeData } from "./files";
+import { followFolder } from "./follow";
 import { setLang } from "../src/lib/i18n";
 import { createHttpBackend, type HttpDeps } from "../src/lib/httpBackend";
 
@@ -320,7 +321,8 @@ describe("todoom serve (TOD-144)", () => {
     await until(() => other === 1);
     expect(own).toBe(0);
     writeFileSync(join(dataDir, "boards", "b5", "board.json"), '{"id":"b5","by":"the desktop app"}');
-    await until(() => own === 1 && other === 2);
+    // Twice at most, when the file was seen before it was whole.
+    await until(() => own >= 1 && other > own);
     stopA();
     stopB();
   });
@@ -464,4 +466,58 @@ describe("its limits (TOD-242)", () => {
     await Promise.all(open.map((s) => s.end));
     await expect(raw(at, "/health")).rejects.toThrow();
   });
+
+  it("reads again only the file just written (TOD-317)", async () => {
+    const root = join(temp, "written");
+    mkdirSync(join(root, "boards", "b", "cards"), { recursive: true });
+    for (let i = 0; i < 5; i++) writeFileSync(join(root, "boards", "b", "cards", `c${i}.json`), "{}");
+    const read: string[] = [];
+    const loader = createLoader(root, 1000, (path) => (read.push(basename(path)), Promise.resolve(readFileSync(path, "utf8"))));
+    await loader.load();
+    expect(read).toHaveLength(5);
+    read.length = 0;
+    writeData(root, "boards/b/cards/c2.json", "[]");
+    loader.forget(["boards/b/cards/c2.json"]);
+    expect((await loader.load()).files.find((f) => f.path.endsWith("c2.json"))?.content).toBe("[]");
+    expect(read).toEqual(["c2.json"]);
+    read.length = 0;
+    loader.forget(["boards/b/cards"]);
+    await loader.load();
+    expect(read).toHaveLength(5);
+  });
+
+  // With the system telling what moves, and with the listing alone.
+  for (const watching of [true, false])
+    it(`tells what others change, not what the server wrote itself, ${watching ? "watching" : "listing"} (TOD-317)`, async () => {
+      const root = mkdtempSync(join(tmpdir(), "todoom-follow-"));
+      const card = (name: string) => join(root, "boards", "b", "cards", name);
+      mkdirSync(join(root, "boards", "b", "cards"), { recursive: true });
+      mkdirSync(join(root, "boîte de réception"));
+      writeFileSync(card("c1.json"), "{}");
+      let told = 0;
+      // Watching: listed once at the start, so what is told comes from the system.
+      // Its files are older than the start: one made as it starts is told, in doubt.
+      await new Promise((r) => setTimeout(r, 30));
+      const folder = followFolder(root, () => told++, watching ? 60_000 : 20, watching);
+      folder.start();
+      await new Promise((r) => setTimeout(r, 200));
+      writeData(root, "boards/b/cards/c2.json", "{}");
+      folder.wrote(["boards/b/cards/c2.json"]);
+      mkdirSync(join(root, ".presence"));
+      writeFileSync(join(root, ".presence", "PC.json"), "{}");
+      await new Promise((r) => setTimeout(r, 400));
+      expect(told).toBe(0);
+      const changes = [() => writeFileSync(card("c1.json"), '{"a":1}'), () => rmSync(card("c2.json")), () => writeFileSync(join(root, "boîte de réception", "idee.txt"), "x")];
+      for (const [i, change] of changes.entries()) {
+        change();
+        await vi.waitFor(() => expect(told).toBeGreaterThan(i), { timeout: 5000 });
+        await new Promise((r) => setTimeout(r, 200));
+        expect(told).toBe(i + 1);
+      }
+      folder.stop();
+      writeFileSync(card("c1.json"), '{"b":22}');
+      await new Promise((r) => setTimeout(r, 200));
+      expect(told).toBe(3);
+      rmSync(root, { recursive: true, force: true });
+    });
 });
