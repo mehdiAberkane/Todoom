@@ -4,17 +4,12 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { createInterface } from "node:readline/promises";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type CardView, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
 import { visibleText } from "./visibleText";
-import { ciPage, newCiWatch } from "./ci";
 import { setLang } from "../src/lib/i18n";
-import { serveMcp } from "./mcp";
 import { OPTIONS, refuseUnknown, refuseUnused } from "./options";
-import { ntfyStarted, ntfyTarget, startNtfy } from "./ntfy";
-import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
 import { prioritiesOf } from "../src/lib/priority";
@@ -305,6 +300,8 @@ export async function main(argv: string[]): Promise<number> {
 
   switch (command) {
     case "serve": {
+      // Loaded by the commands that need them only: the others start without (TOD-320).
+      const [{ ntfyStarted, ntfyTarget, startNtfy }, { createTodoomServer, defaultStateDir, isLoopback, stopServer }] = await Promise.all([import("./ntfy"), import("../server/serve")]);
       const host = o.host ?? process.env.TODOOM_HOST ?? "127.0.0.1";
       const port = Number(o.port ?? process.env.TODOOM_PORT ?? 8080);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TodoomError("--port : un numéro de port");
@@ -345,9 +342,11 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
-    case "mcp":
+    case "mcp": {
+      const { serveMcp } = await import("./mcp");
       await serveMcp(findDataDir(o.dir), { board: o.board, attachFrom: o["attach-from"], immediateDelete: !!o["allow-immediate-delete"], readOnly: o["read-only"], noDestructive: o["no-destructive"] });
       return 0;
+    }
 
     case "boards": {
       const s = store();
@@ -620,6 +619,7 @@ export async function main(argv: string[]): Promise<number> {
         throw new TodoomError("Refusé : une carte s'approuve au clavier, dans un terminal (ou par le bouton de la carte dans l'application). Un agent ne peut pas approuver un ticket.");
       const seen = await store().approvalOf(ref);
       console.log(visibleText(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nChecklist :\n<<<\n${seen.checklist}\n>>>\n\nCommentaires (sans ceux de l'agent) :\n<<<\n${seen.comments.join("\n\n")}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`));
+      const { createInterface } = await import("node:readline/promises");
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       const answer = await rl.question("L'agent Python de cet ordinateur peut-il prendre cette carte telle qu'elle est ? (o/N) ");
       rl.close();
@@ -673,6 +673,7 @@ export async function main(argv: string[]): Promise<number> {
       const s = store();
       setLang(s.language());
       const board = rest.length ? s.board(rest.join(" ")) : undefined;
+      const { ciPage, newCiWatch } = await import("./ci");
       out(await ciPage(s.boards(), { board, run: o.run, limit: whole(o.limit, "--limit") }, newCiWatch(), undefined, s.machineNames()));
       return 0;
     }
