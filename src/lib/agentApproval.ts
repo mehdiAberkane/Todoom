@@ -2,9 +2,11 @@
 // reads (a card, the board's context) can be written by whoever writes the shared folder;
 // the only barrier such a writer can't forge is a file of this computer, out of Drive:
 // agent-approvals.json, next to this computer's settings. A card is approved by the
-// fingerprint of its title, its description and its board's context: change one of them
-// and it must be approved again. The app, the todoom command and the Python agent
-// (todoom_agent.py, approval_fingerprint) compute the same fingerprint.
+// fingerprint of all the agent gives to Claude: its title, description, checklist and
+// comments, and its board's context. Change one of them and it must be approved again.
+// The app, the todoom command and the Python agent (todoom_agent.py, approval_fingerprint)
+// compute the same fingerprint: agentApproval.cases.json holds them to it.
+import type { Card, CardComment } from "../types";
 
 export interface Approval {
   fingerprint: string;
@@ -26,14 +28,40 @@ export const MAX_APPROVALS = 2000;
 
 const HEX = /^[0-9a-f]{64}$/;
 
-/** The text that is fingerprinted: the three fields, separated by a NUL no field holds. */
+/** The text that is fingerprinted first: three fields, separated by a NUL no field holds. */
 export const approvalText = (title: string, description: string | null | undefined, context: string | null | undefined) =>
   `${title}\u0000${description ?? ""}\u0000${context ?? ""}`;
 
-/** SHA-256 of approvalText, in hex: Web Crypto, in the app as in Node. */
-export async function approvalFingerprint(title: string, description: string | null | undefined, context: string | null | undefined): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(approvalText(title, description, context)));
+/** The name the Python agent signs its comments with (AUTHOR in todoom_agent.py). */
+const AGENT = "todoom-agent";
+
+/**
+ * The comments to approve: all but those signed by the Python agent (TOD-308), so that its
+ * report of a failure doesn't ask for a new approval. Anyone can sign as it: the agent only
+ * gives Claude those it knows it wrote, by a file of its own computer.
+ */
+export const commentsToApprove = (comments: readonly CardComment[]) => comments.filter((c) => c.author.agent !== AGENT);
+
+/** The checklist and a comment, as the agent gives them to Claude (run_claude). */
+export const checklistText = (card: Pick<Card, "checklist">) => (card.checklist ?? []).map((i) => `- [${i.done ? "x" : " "}] ${i.text}`).join("\n");
+export const commentText = (c: CardComment) => `Commentaire (${c.author.host}, ${c.createdAt.slice(0, 16)}) :\n${c.text}`;
+
+/** SHA-256 in hex: Web Crypto, in the app as in Node. */
+async function sha256(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The fingerprint of approvalText; with a checklist or comments, that of this one and of
+ * theirs, one per line. A card with neither keeps the approval it had before TOD-308.
+ */
+export async function approvalFingerprint(card: Pick<Card, "title" | "description" | "checklist">, comments: readonly CardComment[], context: string | null | undefined): Promise<string> {
+  const base = await sha256(approvalText(card.title, card.description, context));
+  const checklist = checklistText(card);
+  // Whatever order they were read in; a copy made by Drive is the same comment.
+  const said = [...new Set(await Promise.all(commentsToApprove(comments).map((c) => sha256(commentText(c)))))].sort();
+  return checklist || said.length ? sha256([base, await sha256(checklist), ...said].join("\n")) : base;
 }
 
 /** The file read: what isn't an approval is left out; an unreadable file approves nothing. */

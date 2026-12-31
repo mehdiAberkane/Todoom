@@ -554,7 +554,7 @@ def comments_of(card):
             continue
         if isinstance(c, dict) and isinstance(c.get("text"), str):
             comments.append(c)
-    return sorted(comments, key=lambda c: c.get("createdAt", ""))
+    return sorted(comments, key=lambda c: is_text(c.get("createdAt")))
 
 
 def failures(card):
@@ -570,8 +570,69 @@ def failures(card):
     return count
 
 
+def is_text(value):
+    return value if isinstance(value, str) else ""
+
+
+def comment_text(comment):
+    """A comment as given to Claude, and as approved: the same as commentText (agentApproval.ts)."""
+    author = comment.get("author")
+    host = is_text(author.get("host")) if isinstance(author, dict) else ""
+    return f"Commentaire ({host or '?'}, {is_text(comment.get('createdAt'))[:16]}) :\n{comment['text']}"
+
+
+def signed_by_agent(comment):
+    author = comment.get("author")
+    return isinstance(author, dict) and author.get("agent") == AUTHOR["agent"]
+
+
+# The most of its own comments remembered: the oldest go first.
+MAX_OWN = 5000
+
+
+def own_comments():
+    """Fingerprints of the comments this agent wrote (TOD-308), kept out of Drive next to the approvals.
+
+    Anyone who writes the shared folder can sign as the agent: only this file says which
+    ones really are its own.
+    """
+    try:
+        data = load_json(approvals_path().with_name("agent-comments.json"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    return [f for f in data if isinstance(f, str)] if isinstance(data, list) else []
+
+
+def own_mark(card, comment):
+    return fingerprint(f"{card['id']}\0{comment_text(comment)}")
+
+
+def remember_own(card, comment):
+    path = approvals_path().with_name("agent-comments.json")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps([*own_comments(), own_mark(card, comment)][-MAX_OWN:]), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        log.exception("commentaire de l'agent non retenu : il ne sera pas redonné à Claude")
+
+
+def given_comments(card, comments):
+    """Those Claude gets, and that name a branch: the approved ones, and the agent's own reports."""
+    if not CARD_APPROVAL:
+        return comments
+    own = set(own_comments())
+    given = [c for c in comments if not signed_by_agent(c) or own_mark(card, c) in own]
+    if len(given) < len(comments):
+        log.info("« %s » : %d commentaire(s) signé(s) de l'agent, mais pas écrit(s) par lui sur cet ordinateur : "
+                 "pas donné(s) à Claude", card.get("title"), len(comments) - len(given))
+    return given
+
+
 def add_comment(card, text):
     comment = {"id": uid(), "cardId": card["id"], "createdAt": now(), "author": AUTHOR, "text": text}
+    remember_own(card, comment)
     path = BOARD_DIR / "comments" / card["id"] / f"{comment['id']}.json"
     make_dir(path.parent)
     write_json(path, comment)
@@ -974,14 +1035,14 @@ def own_branch_name(name, card):
     return name != BASE_BRANCH and bool(BRANCH_RE.fullmatch(name) or re.fullmatch(f"{BRANCH_RE.pattern}-{suffix}", name))
 
 
-def branch_for(card):
+def branch_for(card, comments):
     """Reuses the branch of an earlier attempt, named in its report, or picks a new one.
 
     Reports are comments now; older ones were appended to the description.
-    Anyone who can write the board folder can write a comment: only a name of
-    the agent's own form is reused, never develop, a release branch or the base.
+    `comments`: those approved and the agent's own (given_comments). Even there, only a
+    name of the agent's own form is reused, never develop, a release branch or the base.
     """
-    reports = "\n".join([description_of(card), *(c["text"] for c in comments_of(card))])
+    reports = "\n".join([description_of(card), *(c["text"] for c in comments)])
     earlier = re.findall(r"^Branche : (\S+)", reports, re.MULTILINE)
     if earlier and own_branch_name(earlier[-1], card) and git("branch", "--list", earlier[-1]):
         return earlier[-1]
@@ -1243,7 +1304,8 @@ def context_text(board_dir=None):
 
 
 def fingerprint(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    # A broken character (half a surrogate pair) keeps bytes of its own: never those of an approved text.
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def approved_contexts():
@@ -1298,19 +1360,29 @@ def approve_context(target, answer=input):
     return True
 
 
-def approval_fingerprint(card, board_dir=None):
-    """SHA-256 of the title, description and board context, NUL between them: as approvalFingerprint (agentApproval.ts)."""
-    board_dir = board_dir or BOARD_DIR
+def checklist_text(card):
+    """The checklist as given to Claude, and as approved: the same as checklistText (agentApproval.ts)."""
+    items = card.get("checklist") if isinstance(card.get("checklist"), list) else []
+    return "\n".join(f"- [{'x' if i.get('done') else ' '}] {i.get('text', '')}" for i in items if isinstance(i, dict))
+
+
+def approval_fingerprint(card, comments):
+    """What Claude gets of a card, as approvalFingerprint (agentApproval.ts) computes it.
+
+    SHA-256 of the title, description and board context, NUL between them; with a checklist
+    or comments (but those signed by the agent), of that one and of theirs, one per line.
+    """
     try:
-        context = read_json(board_dir / "board.json", board_dir).get("description")
+        context = read_json(BOARD_DIR / "board.json").get("description")
     except (OSError, json.JSONDecodeError, AttributeError):
         context = None
-    description = card.get("description")
-    parts = [card.get("title") or "", description if isinstance(description, str) else "", context if isinstance(context, str) else ""]
-    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+    base = fingerprint("\0".join([card.get("title") or "", is_text(card.get("description")), is_text(context)]))
+    checklist = checklist_text(card)
+    said = sorted({fingerprint(comment_text(c)) for c in comments if not signed_by_agent(c)})
+    return fingerprint("\n".join([base, fingerprint(checklist), *said])) if checklist or said else base
 
 
-def card_approval(card):
+def card_approval(card, comments):
     """« approved » (as it is now), « changed » (approved, then changed), or « none » on this computer."""
     try:
         size = approvals_path().stat().st_size
@@ -1321,26 +1393,28 @@ def card_approval(card):
     entry = cards.get(card.get("id")) if isinstance(cards, dict) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("fingerprint"), str):
         return "none"
-    return "approved" if entry["fingerprint"] == approval_fingerprint(card) else "changed"
+    return "approved" if entry["fingerprint"] == approval_fingerprint(card, comments) else "changed"
 
 
 _approval_said = set()
 APPROVAL_MARK = "--- Agent (NON APPROUVÉE) ---"
 
 
-def unapproved(card):
+def unapproved(card, comments):
     """Whether the card may not be taken here; then the card says why, once for each version of it."""
     if not CARD_APPROVAL:
         return False
-    state = card_approval(card)
+    state = card_approval(card, comments)
     if state == "approved":
         return False
-    tag = approval_fingerprint(card)[:12]
+    # Never approved: said once, not again at each remark.
+    tag = approval_fingerprint(card, comments if state == "changed" else [])[:12]
     if (card["id"], tag) not in _approval_said:
         _approval_said.add((card["id"], tag))
         log.info("« %s » n'est pas approuvée sur cet ordinateur (%s) : laissée", card.get("title"), state)
-        if not any(c["text"].startswith(APPROVAL_MARK) and tag in c["text"] for c in comments_of(card)):
-            why = ("Elle a changé depuis son approbation (titre, description ou contexte du tableau)."
+        if not any(c["text"].startswith(APPROVAL_MARK) and tag in c["text"] for c in comments):
+            why = ("Elle a changé depuis son approbation (titre, description, checklist, "
+                   "commentaires ou contexte du tableau)."
                    if state == "changed" else "Elle n'a pas été approuvée sur cet ordinateur.")
             add_comment(card, f"{APPROVAL_MARK}\n{why} L'agent de {AUTHOR['host']} ne la prend pas : tout ce qu'il lit "
                               "peut être écrit par quiconque écrit le dossier partagé. Pour qu'il la prenne : bouton "
@@ -1348,12 +1422,9 @@ def unapproved(card):
     return True
 
 
-def run_claude(card, branch):
-    items = card.get("checklist") if isinstance(card.get("checklist"), list) else []
-    checklist = "\n".join(f"- [{'x' if i.get('done') else ' '}] {i.get('text', '')}" for i in items if isinstance(i, dict))
-    remarks = "\n\n".join(f"Commentaire ({c.get('author', {}).get('host', '?')}, {c.get('createdAt', '')[:16]}) :\n{c['text']}"
-                          for c in comments_of(card))
-    details = "\n\n".join(p for p in (description_of(card).strip(), checklist, remarks) if p) or "(pas de détail)"
+def run_claude(card, branch, comments):
+    remarks = "\n\n".join(comment_text(c) for c in comments)
+    details = "\n\n".join(p for p in (description_of(card).strip(), checklist_text(card), remarks) if p) or "(pas de détail)"
     prompt = PROMPT.format(project=PROJECT, repo=REPO, branch=branch, title=card["title"],
                            details=details, checks=CHECKS, context=board_context())
     proc = run_with_prompt(prompt,
@@ -1422,8 +1493,10 @@ def process(card_path, card, cols):
         return False
     card = fresh
     title = card["title"]
-    # Read again here: the card or the context may have changed since the listing.
-    if unapproved(card):
+    # Read again here: the card or the context may have changed since the listing. The comments
+    # once for all: one that comes later isn't given to Claude for this ticket.
+    comments = comments_of(card)
+    if unapproved(card, comments):
         return False
     if SANDBOX:
         check_setup_since_last_ticket()
@@ -1433,8 +1506,8 @@ def process(card_path, card, cols):
         return False
     if MAX_ATTEMPTS and failures(card) >= MAX_ATTEMPTS:
         add_comment(card, f"--- Agent (LIMITE) ---\n{MAX_ATTEMPTS} échecs de suite sur cette carte : l'agent ne la "
-                          "reprend plus. Écrivez un commentaire (ce qu'il faut faire autrement), puis remettez-la "
-                          "dans « En cours ».")
+                          "reprend plus. Écrivez un commentaire (ce qu'il faut faire autrement), remettez-la dans "
+                          "« En cours », puis approuvez-la de nouveau pour l'agent.")
         move(card_path, card, COL_FAILED, cols)
         log.warning("« %s » : %d échecs de suite, laissée dans « %s »", title, MAX_ATTEMPTS, COL_FAILED)
         return True
@@ -1443,7 +1516,7 @@ def process(card_path, card, cols):
     write_status("working", card)
     try:
         with heartbeat(card):
-            work(card_path, card, cols, claim_events)
+            work(card_path, card, cols, claim_events, given_comments(card, comments))
     except Exception as e:
         log.exception("erreur imprévue sur « %s »", title)
         give_back(card_path, cols, f"Erreur imprévue de l'agent : {type(e).__name__}: {e}")
@@ -1531,7 +1604,7 @@ def recover(cols):
             give_back(path, cols, "L'agent s'est arrêté pendant ce ticket. Sa branche peut contenir un travail partiel.")
 
 
-def work(card_path, card, cols, claim_events):
+def work(card_path, card, cols, claim_events, comments):
     global SETUP
     title = card["title"]
     if claim_events:
@@ -1546,12 +1619,12 @@ def work(card_path, card, cols, claim_events):
         SETUP = git_setup() if SANDBOX else None
         update_base()
         hidden = ignored()  # before the first call to Claude, which names the branch
-        branch = branch_for(card)
+        branch = branch_for(card, comments)
         log.info("ticket « %s » -> branche %s", title, branch)
         # A failed ticket sent back to En cours resumes on its existing branch.
         switch(*([branch] if git("branch", "--list", branch) else ["-c", branch]))
         before, files = git("rev-parse", "HEAD"), untracked()
-        ok, summary = run_claude(card, branch)
+        ok, summary = run_claude(card, branch, comments)
     except SetupChanged:
         stop_on_changed_setup(card_path, card, cols)
     except SandboxNotStopped as e:
@@ -1717,7 +1790,7 @@ def tick(dry_run=False, only=None):
     for card in (c for c in ordered(column_cards, trigger, board) if id(c) in paths):
         path = paths[id(card)]
         if dry_run:
-            if CARD_APPROVAL and card_approval(card) != "approved":
+            if CARD_APPROVAL and card_approval(card, comments_of(card)) != "approved":
                 log.info("[dry-run] « %s » n'est pas approuvée sur cet ordinateur : laissée", card["title"])
                 continue
             log.info("[dry-run] prendrait « %s »", card["title"])

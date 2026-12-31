@@ -597,10 +597,8 @@ export async function main(argv: string[]): Promise<number> {
       const [action, ref] = rest;
       if (!ref || !["approve", "revoke", "status"].includes(action)) throw new TodoomError("Usage : todoom agent approve|revoke|status <carte>");
       if (action === "status") {
-        const { context, description, ...seen } = await store().approvalOf(ref);
-        void context;
-        void description;
-        out(seen);
+        const { card, title, state, fingerprint, approvals } = await store().approvalOf(ref);
+        out({ card, title, state, fingerprint, approvals });
         return 0;
       }
       if (action === "revoke") {
@@ -611,7 +609,7 @@ export async function main(argv: string[]): Promise<number> {
       if (!process.stdin.isTTY || !process.stdout.isTTY)
         throw new TodoomError("Refusé : une carte s'approuve au clavier, dans un terminal (ou par le bouton de la carte dans l'application). Un agent ne peut pas approuver un ticket.");
       const seen = await store().approvalOf(ref);
-      console.log(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`);
+      console.log(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nChecklist :\n<<<\n${seen.checklist}\n>>>\n\nCommentaires (sans ceux de l'agent) :\n<<<\n${seen.comments.join("\n\n")}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`);
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       const answer = await rl.question("L'agent Python de cet ordinateur peut-il prendre cette carte telle qu'elle est ? (o/N) ");
       rl.close();

@@ -15,7 +15,7 @@ import { nextUpdatedAt, uid } from "../../src/lib/ids";
 import { CARD_TEMPLATES, checkTemplates, defaultTemplate, MAX_TEMPLATES, putTemplate, sameName, templateOf, type CardTemplate } from "../../src/lib/templates";
 import { setLang, t } from "../../src/lib/i18n";
 import { toISODate } from "../../src/lib/utils";
-import { approvalFingerprint, approvalState, approve, parseApprovals, revoke, type Approvals } from "../../src/lib/agentApproval";
+import { approvalFingerprint, approvalState, approve, checklistText, commentsToApprove, commentText, parseApprovals, revoke, type Approvals } from "../../src/lib/agentApproval";
 import { refOf } from "../../src/lib/shortid";
 import { FolderStore, TodoomError, byName, readBounded, readJson, refusal, writeAtomic } from "./base";
 
@@ -212,15 +212,15 @@ export abstract class SettingsStore extends FolderStore {
   /** What the agent would see of a card: approved as it is, changed since, or not approved. */
   async approvalOf(ref: string) {
     const { card, board } = this.card(ref);
-    const fingerprint = await approvalFingerprint(card.title, card.description, board.description);
+    const fingerprint = await approvalFingerprint(card, this.comments(board, card.id), board.description);
     const state = approvalState(this.readApprovals(), card.id, fingerprint);
-    return { card: refOf(board, card) ?? card.id, title: card.title, state, fingerprint, approvals: this.approvalsPath, context: board.description ?? "", description: card.description };
+    return { card: refOf(board, card) ?? card.id, title: card.title, state, fingerprint, approvals: this.approvalsPath, context: board.description ?? "", description: card.description, checklist: checklistText(card), comments: commentsToApprove(this.comments(board, card.id)).map(commentText) };
   }
 
   /** Approves a card as it is now (only from the user's own terminal: see todoom.ts), or withdraws it. */
   async setApproval(ref: string, approved: boolean) {
     const { card, board } = this.card(ref);
-    const fingerprint = await approvalFingerprint(card.title, card.description, board.description);
+    const fingerprint = await approvalFingerprint(card, this.comments(board, card.id), board.description);
     const current = this.readApprovals();
     // A file there that isn't read as approvals is never written over: it may be another's.
     if (existsSync(this.approvalsPath) && !Object.keys(current.cards).length && !this.approvalsReadable())
