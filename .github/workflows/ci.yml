@@ -29,7 +29,7 @@ jobs:
   # added to « needs » blocks a merge without touching the repository's settings (TOD-243).
   checks:
     if: always()
-    needs: [windows, linux, installer, rust-linux, docker, sbom]
+    needs: [windows, linux, installer, rust-macos, rust-linux, workflows, dependency-review, docker, sbom]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -37,9 +37,15 @@ jobs:
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          # The one job that may be skipped, and only outside a pull request.
+          REVIEW: ${{ needs.dependency-review.result }}
+          EVENT: ${{ github.event_name }}
         run: |
+          skipped=0
           for result in $RESULTS; do
-            [ "$result" = success ] || { echo "::error::Un job de la CI n'est pas passé : $RESULTS"; exit 1; }
+            [ "$result" = success ] && continue
+            [ "$result" = skipped ] && [ "$REVIEW" = skipped ] && [ "$EVENT" != pull_request ] && [ "$skipped" = 0 ] && { skipped=1; continue; }
+            echo "::error::Un job de la CI n'est pas passé : $RESULTS"; exit 1
           done
 
   windows:
