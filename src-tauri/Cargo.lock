@@ -4065,6 +4065,7 @@ name = "todoom"
 version = "0.41.0"
 dependencies = [
  "base64 0.23.1",
+ "flate2",
  "gethostname",
  "libc",
  "log",
