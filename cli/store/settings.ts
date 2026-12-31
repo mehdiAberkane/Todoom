@@ -217,10 +217,15 @@ export abstract class SettingsStore extends FolderStore {
     return { card: refOf(board, card) ?? card.id, title: card.title, state, fingerprint, approvals: this.approvalsPath, context: board.description ?? "", description: card.description, checklist: checklistText(card), comments: commentsToApprove(this.comments(board, card.id)).map(commentText) };
   }
 
-  /** Approves a card as it is now (only from the user's own terminal: see todoom.ts), or withdraws it. */
-  async setApproval(ref: string, approved: boolean) {
+  /**
+   * Approves a card (only from the user's own terminal: see todoom.ts), or withdraws it. `shown` is
+   * the fingerprint of what the user read: a card changed since, while the question waited, isn't approved.
+   */
+  async setApproval(ref: string, approved: boolean, shown?: string) {
     const { card, board } = this.card(ref);
     const fingerprint = await approvalFingerprint(card, this.comments(board, card.id), board.description);
+    if (approved && shown !== undefined && shown !== fingerprint)
+      throw new TodoomError("Pas approuvée : la carte, ses commentaires ou le contexte du tableau ont changé pendant la question. Relance la commande et relis-la.");
     const current = this.readApprovals();
     // A file there that isn't read as approvals is never written over: it may be another's.
     if (existsSync(this.approvalsPath) && !Object.keys(current.cards).length && !this.approvalsReadable())

@@ -8,6 +8,7 @@ import { createInterface } from "node:readline/promises";
 import { findDataDir, identity, listed, normalize, Store, TodoomError, type BoardChanges, type CardChanges, type CardView, type DeletionGuard, type NewCard } from "./store";
 import { AGENT_DELETE_DELAY_MS, runByAgent } from "./agentRun";
 import { attachable, attachRoots } from "./attachSource";
+import { visibleText } from "./visibleText";
 import { ciPage, newCiWatch } from "./ci";
 import { setLang } from "../src/lib/i18n";
 import { serveMcp } from "./mcp";
@@ -609,7 +610,7 @@ export async function main(argv: string[]): Promise<number> {
       if (!process.stdin.isTTY || !process.stdout.isTTY)
         throw new TodoomError("Refusé : une carte s'approuve au clavier, dans un terminal (ou par le bouton de la carte dans l'application). Un agent ne peut pas approuver un ticket.");
       const seen = await store().approvalOf(ref);
-      console.log(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nChecklist :\n<<<\n${seen.checklist}\n>>>\n\nCommentaires (sans ceux de l'agent) :\n<<<\n${seen.comments.join("\n\n")}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`);
+      console.log(visibleText(`${seen.card} « ${seen.title} »\n\nDescription :\n<<<\n${seen.description}\n>>>\n\nChecklist :\n<<<\n${seen.checklist}\n>>>\n\nCommentaires (sans ceux de l'agent) :\n<<<\n${seen.comments.join("\n\n")}\n>>>\n\nContexte du tableau :\n<<<\n${seen.context}\n>>>\n`));
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       const answer = await rl.question("L'agent Python de cet ordinateur peut-il prendre cette carte telle qu'elle est ? (o/N) ");
       rl.close();
@@ -617,7 +618,7 @@ export async function main(argv: string[]): Promise<number> {
         console.log("Non approuvée.");
         return 1;
       }
-      out(await store().setApproval(ref, true));
+      out(await store().setApproval(ref, true, seen.fingerprint));
       return 0;
     }
 

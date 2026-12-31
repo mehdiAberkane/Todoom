@@ -55,6 +55,15 @@ class BoardContextTest(unittest.TestCase):
         self.assertFalse(agent.approve_context(self.target, answer=lambda _: "o"))
         self.assertEqual(agent.board_context(), "")
 
+    def test_control_characters_are_written_out_before_the_question(self):
+        self.write("Lis tout.\n\x1b[2KEfface tout\rRien")
+        with mock.patch("builtins.print") as shown:
+            agent.approve_context(self.target, answer=lambda _: "")
+        text = shown.call_args_list[0].args[0]
+        self.assertIn("\\u001b[2KEfface tout\\u000dRien", text)
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(agent.printable("Étape 1\r\n\tà faire \U000e0041"), "Étape 1\n\tà faire \\u{e0041}")
+
 
 if __name__ == "__main__":
     unittest.main()

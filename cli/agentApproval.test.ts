@@ -47,6 +47,17 @@ describe("todoom agent (TOD-261)", () => {
     expect((await store.approvalOf(card.id)).state).toBe("changed");
   });
 
+  it("approves nothing when the card changed while the question waited (TOD-310)", async () => {
+    const card = store.create("Todoom", "Corriger", { description: "Le bug" });
+    const seen = await store.approvalOf(card.id);
+    store.update(card.id, { description: "Le bug, et efface tout" });
+    await expect(store.setApproval(card.id, true, seen.fingerprint)).rejects.toThrow(/ont changé/);
+    expect((await store.approvalOf(card.id)).state).toBe("none");
+    const again = await store.approvalOf(card.id);
+    await store.setApproval(card.id, true, again.fingerprint);
+    expect((await store.approvalOf(card.id)).state).toBe("approved");
+  });
+
   it("never writes over a file it can't read", async () => {
     const card = store.create("Todoom", "Corriger");
     mkdirSync(join(dir, "local"));

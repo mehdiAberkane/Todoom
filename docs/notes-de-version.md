@@ -13,6 +13,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Page CI/CD : les 5 dernières CI terminées au lieu de 15**, avec « Voir plus » pour les autres. Les échecs à corriger restent tous affichés. Le détail d'une CI réussie, et la machine qui l'a fait tourner, n'est lu que quand tu la déplies ou que tu filtres par machine.
 - **Agent Python : l'approbation d'une carte couvre aussi sa checklist et ses commentaires.** Il les donnait à Claude sans qu'ils soient approuvés : une consigne ajoutée après coup partait avec le ticket. Désormais, un commentaire ajouté, corrigé ou supprimé, ou un élément de checklist changé, demande une nouvelle approbation ; `todoom agent approve` les montre. Les comptes rendus de l'agent n'en demandent pas, et un commentaire qui imite sa signature est ignoré. Les cartes déjà approuvées qui ont une checklist ou des commentaires sont à approuver de nouveau.
 - **Une carte s'ouvre sans quitter la page.** Depuis « Mon travail », le calendrier, l'activité, les métriques, une catégorie ou une vue enregistrée, la carte s'affiche par-dessus : en la fermant, tu retrouves la page là où tu en étais. « Voir sur le tableau », en bas de la carte, mène à son tableau.
+- **`todoom agent approve` n'approuve que ce que tu as lu.** Si la carte ou le contexte du tableau change pendant que la question attend, rien n'est approuvé et la commande demande de relire. Les caractères invisibles, qui pouvaient masquer une partie du texte dans le terminal, sont affichés.
 
 ## v0.41.0
 
