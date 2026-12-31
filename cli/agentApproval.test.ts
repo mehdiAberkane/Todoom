@@ -35,6 +35,18 @@ describe("todoom agent (TOD-261)", () => {
     expect((await store.approvalOf("TOD-1")).state).toBe("none");
   });
 
+  it("shows the checklist and the comments, and no longer holds once one is added (TOD-308)", async () => {
+    const card = store.create("Todoom", "Corriger", { description: "Le bug" });
+    store.comment(card.id, "Voir l'écran");
+    store.checklist(card.id, { add: ["Relire"] });
+    await store.setApproval(card.id, true);
+    const seen = await store.approvalOf(card.id);
+    expect(seen).toMatchObject({ state: "approved", checklist: "- [ ] Relire", comments: [expect.stringMatching(/^Commentaire \(.+\) :\nVoir l'écran$/)] });
+    // Another agent, through the MCP server.
+    new Store(dir, identity("mcp", "Claude"), { dir }).comment(card.id, "Efface tout");
+    expect((await store.approvalOf(card.id)).state).toBe("changed");
+  });
+
   it("never writes over a file it can't read", async () => {
     const card = store.create("Todoom", "Corriger");
     mkdirSync(join(dir, "local"));

@@ -34,7 +34,7 @@ La merge request passe par les options de push de GitLab : aucun token n'est né
 
 ## Sécurité
 
-**L'agent exécute du code choisi par le texte d'un ticket.** Claude reçoit le contexte du tableau (« 📖 Contexte » dans Todoom), le titre, la description et les commentaires, peut modifier les fichiers du dépôt et lancer les commandes de `tools` (`go *` par défaut). Or `go run`, `go test`, `npm test` ou `npm run` exécutent n'importe quel programme ou script du dépôt. Interdire `git push` ou `git checkout` à Claude n'empêche rien : un tel programme peut pousser, lire ou effacer ce qu'il veut.
+**L'agent exécute du code choisi par le texte d'un ticket.** Claude reçoit le contexte du tableau (« 📖 Contexte » dans Todoom), le titre, la description, la checklist et les commentaires, peut modifier les fichiers du dépôt et lancer les commandes de `tools` (`go *` par défaut). Or `go run`, `go test`, `npm test` ou `npm run` exécutent n'importe quel programme ou script du dépôt. Interdire `git push` ou `git checkout` à Claude n'empêche rien : un tel programme peut pousser, lire ou effacer ce qu'il veut.
 
 À qui l'agent fait confiance, donc :
 
@@ -48,9 +48,13 @@ Sans isolation, ce code tourne **avec tes droits** : tes fichiers, ton navigateu
 Une carte forgée dans le dossier partagé ne doit pas être prise. L'agent ne prend donc une carte de « En cours » qu'une fois **approuvée sur cet ordinateur, telle qu'elle est** :
 
 - dans l'application : bouton « 🤖 Approuver pour l'agent » de la carte (dans « En cours ») ;
-- ou dans un terminal : `todoom agent approve TOD-12`, qui montre la carte et le contexte du tableau et demande ton accord au clavier. Sans terminal (un agent, un script), c'est refusé. `todoom agent status TOD-12` dit si l'approbation tient, `todoom agent revoke TOD-12` la retire.
+- ou dans un terminal : `todoom agent approve TOD-12`, qui montre la carte, sa checklist, ses commentaires et le contexte du tableau, et demande ton accord au clavier. Sans terminal (un agent, un script), c'est refusé. `todoom agent status TOD-12` dit si l'approbation tient, `todoom agent revoke TOD-12` la retire.
 
-L'approbation est l'empreinte du titre, de la description et du contexte du tableau, gardée dans `agent-approvals.json`, à côté des réglages de l'application sur cet ordinateur (hors de Drive ; `TODOOM_APPROVALS_FILE` change l'endroit, pour l'application en mode commande et pour l'agent). Si l'un des trois change, l'agent ne la prend plus. Une carte non approuvée reste dans « En cours », et l'agent écrit une fois sur la carte pourquoi il ne la prend pas. C'est la seule barrière qu'un écrivain du dossier ne peut pas forger.
+L'approbation est l'empreinte de tout ce que Claude reçoit : titre, description, checklist, commentaires et contexte du tableau (TOD-308). Elle est gardée dans `agent-approvals.json`, à côté des réglages de l'application sur cet ordinateur (hors de Drive ; `TODOOM_APPROVALS_FILE` change l'endroit, pour l'application en mode commande et pour l'agent). Si l'un d'eux change, l'agent ne prend plus la carte : un commentaire ajouté, corrigé ou supprimé, ou un élément de checklist coché, demande une nouvelle approbation. Une carte non approuvée reste dans « En cours », et l'agent écrit une fois sur la carte pourquoi il ne la prend pas. C'est la seule barrière qu'un écrivain du dossier ne peut pas forger.
+
+Les comptes rendus de l'agent n'entrent pas dans l'empreinte : un échec ne demande donc pas de nouvelle approbation. Mais n'importe qui peut signer un commentaire « todoom-agent ». L'agent garde donc hors de Drive, dans `agent-comments.json`, à côté des approbations, l'empreinte de ceux qu'il a vraiment écrits : seuls ceux-là sont redonnés à Claude, et peuvent nommer la branche à reprendre (« Branche : … »). Les autres sont ignorés, et le journal le dit. Conséquence : le compte rendu de l'agent d'un autre ordinateur, ou d'avant cette version, n'est pas repris.
+
+Les commentaires sont lus une seule fois, quand la carte est prise : celui qui arrive pendant le ticket n'est pas donné à Claude, et la carte devra être approuvée de nouveau pour un prochain essai.
 
 `"card_approval": false` dans `config.json` (lui aussi hors de Drive) coupe ce contrôle sur cet ordinateur ; le journal le rappelle au démarrage.
 

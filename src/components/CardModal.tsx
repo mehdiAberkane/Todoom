@@ -400,7 +400,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
         <aside className="modal-side">
           {claim && <CardClaim claim={card.claimedBy} onTake={claim.onTake} onRelease={claim.onRelease} />}
           {time && <CardTime card={card} {...time} />}
-          {claim && <AgentApproval card={card} board={board} cardRef={cardRef} />}
+          {claim && activity && <AgentApproval card={card} comments={activity.comments} board={board} cardRef={cardRef} />}
           {create && (
             <>
               <CardClaim claim={draft.claimedBy} onTake={() => set({ claimedBy: create.claim() })} onRelease={() => set({ claimedBy: null })} />
