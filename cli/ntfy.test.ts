@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ntfyStarted, ntfyTarget, ntfyTurn } from "./ntfy";
+import { ntfyMessage, ntfyStarted, ntfyTarget, ntfyTurn, publicUrl } from "./ntfy";
 
 const at = "2026-01-01T00:00:00.000Z";
 let dir: string;
@@ -26,7 +26,7 @@ describe("ntfy from todoom serve (TOD-264)", () => {
   });
 
   it("never writes the whole topic in the journal: its name is its password (TOD-314)", () => {
-    expect(ntfyStarted({ server: "https://ntfy.sh", topic: "mon-sujet-secret" })).toBe("Rappels et échéances envoyés par ntfy (https://ntfy.sh, sujet mo…).");
+    expect(ntfyStarted({ server: "https://ntfy.sh", topic: "mon-sujet-secret" })).toBe("Rappels, échéances et cartes à relire envoyés par ntfy (https://ntfy.sh, sujet mo…).");
     expect(ntfyStarted({ server: "https://ntfy.sh", topic: "abcd" })).not.toContain("ab");
   });
 
@@ -48,5 +48,23 @@ describe("ntfy from todoom serve (TOD-264)", () => {
     expect(sent[1].init.headers).toMatchObject({ Authorization: "Bearer tk" });
     expect(JSON.parse(String(sent[1].init.body))).toMatchObject({ topic: "t", message: "TOD-1 · Appeler\nTodoom", tags: ["alarm_clock"], priority: 4 });
     expect(JSON.parse(readFileSync(join(state, "ntfy-sent.json"), "utf8")).rung).toEqual(["c1@2026-12-21T10:00"]);
+  });
+
+  it("opens the card when the interface's address is known (TOD-333)", () => {
+    expect(publicUrl(" https://todoom.example ")).toBe("https://todoom.example/");
+    expect(publicUrl("http://192.168.1.4:8080/todoom/")).toBe("http://192.168.1.4:8080/todoom/");
+    expect(publicUrl("")).toBeUndefined();
+    for (const wrong of ["todoom.example", "ftp://x.fr", "https://u:secret@x.fr", "https://x.fr/?token=y", "javascript:alert(1)"]) expect(() => publicUrl(wrong), wrong).toThrow(/TODOOM_URL/);
+    const notice = { tone: "arrived", title: "T", body: "B", card: { boardId: "b", cardId: "c1" } } as const;
+    const target = { server: "https://ntfy.example", topic: "t" };
+    expect(ntfyMessage(target, notice)).toEqual({ topic: "t", title: "T", message: "B", tags: ["eyes"], priority: 3 });
+    expect(ntfyMessage({ ...target, open: "https://todoom.example/" }, notice)).toMatchObject({ click: "https://todoom.example/#card=c1" });
+    expect(ntfyMessage({ ...target, open: "https://todoom.example/" }, { ...notice, card: undefined })).toMatchObject({ click: "https://todoom.example/" });
+  });
+
+  it("cuts a long list short, which ntfy would send as a file", () => {
+    const message = ntfyMessage({ server: "s", topic: "t" }, { tone: "arrived", title: "T", body: Array.from({ length: 200 }, (_, i) => `TOD-${i} · Une carte à vérifier`).join("\n") }).message;
+    expect(Buffer.byteLength(message)).toBeLessThan(4_096);
+    expect(message.endsWith("\n…")).toBe(true);
   });
 });

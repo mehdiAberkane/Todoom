@@ -1,9 +1,10 @@
 // `todoom serve` sends the reminders and due dates by ntfy (TOD-264): to a topic the phone's
 // ntfy app follows, even when no computer is open. Set on the server only (TODOOM_NTFY,
 // TODOOM_NTFY_TOKEN), never in the shared folder: a writer of the folder can't send the
-// cards' titles elsewhere. What was sent is kept in the server's state folder.
+// cards' titles elsewhere. TODOOM_URL makes a touch open the card (TOD-333). What was sent is kept in the server's state folder.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { cardHash } from "../src/lib/cardAddress";
 import type { Notice } from "../src/lib/notify";
 import { pushesFor, readMemory, type PushMemory } from "../src/lib/serverReminders";
 import { setLang } from "../src/lib/i18n";
@@ -14,7 +15,32 @@ export interface NtfyTarget {
   server: string;
   topic: string;
   token?: string;
+  /** Where the served interface is reached from the phone: a touch on the message opens the card there. */
+  open?: string;
 }
+
+/** TODOOM_URL: the address of the served interface, as the phone reaches it. Throws when it isn't one. */
+export function publicUrl(value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value.trim());
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return url.href.replace(/\/*$/, "/");
+  } catch {
+    // Said below.
+  }
+  // The password stays out of it: the message goes through the ntfy server.
+  throw new Error("TODOOM_URL : l'adresse de l'interface, comme https://todoom.exemple.fr, sans jeton ni paramètre");
+}
+
+/** ntfy turns a message past 4,096 bytes into an attached file. */
+const MAX_BODY = 3_500;
+function shortened(text: string): string {
+  if (Buffer.byteLength(text) <= MAX_BODY) return text;
+  const lines = text.split("\n");
+  while (lines.length > 1 && Buffer.byteLength(lines.join("\n")) > MAX_BODY) lines.pop();
+  return `${lines.join("\n")}\n…`;
+}
+const TAGS = { remind: "alarm_clock", due: "date", arrived: "eyes", info: "information_source" } as const;
 
 /** TODOOM_NTFY: the topic's address, https://ntfy.sh/my-topic (http only to this machine). Throws when it isn't one. */
 export function ntfyTarget(value: string | undefined, token?: string): NtfyTarget | null {
@@ -36,16 +62,17 @@ export function ntfyTarget(value: string | undefined, token?: string): NtfyTarge
  * Said in the server's journal at its start (`docker logs`). Without a token the topic's name is
  * the only secret, and a journal gets shared: only its first two letters (TOD-314).
  */
-export const ntfyStarted = (target: NtfyTarget): string => `Rappels et échéances envoyés par ntfy (${target.server}, sujet ${target.topic.length > 4 ? target.topic.slice(0, 2) : ""}…).`;
+export const ntfyStarted = (target: NtfyTarget): string => `Rappels, échéances et cartes à relire envoyés par ntfy (${target.server}, sujet ${target.topic.length > 4 ? target.topic.slice(0, 2) : ""}…).`;
 
 /** The message ntfy publishes (JSON publishing: accents and emoji as they are). */
 export function ntfyMessage(target: NtfyTarget, notice: Notice) {
   return {
     topic: target.topic,
     title: notice.title,
-    message: notice.body,
-    tags: [notice.tone === "remind" ? "alarm_clock" : "date"],
+    message: shortened(notice.body),
+    tags: [TAGS[notice.tone]],
     priority: notice.tone === "remind" ? 4 : 3,
+    ...(target.open ? { click: notice.card ? `${target.open}${cardHash(notice.card.cardId)}` : target.open } : {}),
   };
 }
 

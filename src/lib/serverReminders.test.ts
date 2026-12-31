@@ -39,3 +39,43 @@ describe("reminders sent by the server (TOD-264)", () => {
     expect(readMemory(null)).toBeNull();
   });
 });
+
+describe("cards handed back, sent by the server (TOD-333)", () => {
+  const mac = { ...board, columns: [...board.columns, { id: "rev", name: "Contrôle Mac", role: "review" }, { id: "ko", name: "Echec" }] } as Board;
+  const now = at("10:00");
+  const on = (id: string, columnId: string, more: Partial<Card> = {}) => card(id, { columnId, updatedAt: at("09:59").toISOString(), ...more });
+  const look = (cards: Card[], memory: Parameters<typeof pushesFor>[2]) => pushesFor({ boards: [mac], cards: { b: cards } }, now, memory, 23);
+
+  it("says nothing of those already there at the first start, nor after an update of the server", () => {
+    const first = look([on("c1", "rev")], null);
+    expect(first.notices).toEqual([]);
+    expect(look([on("c1", "rev")], { rung: [], due: null }).notices).toEqual([]);
+  });
+
+  it("sends each arrival once, by the column's role, with the board and the short id", () => {
+    const first = look([on("c1", "todo"), on("c2", "rev")], null);
+    const arrived = look([on("c1", "rev"), on("c2", "rev")], first.memory);
+    expect(arrived.notices).toEqual([expect.objectContaining({ tone: "arrived", body: "TOD-1 · Carte c1\nTodoom", card: { boardId: "b", cardId: "c1" } })]);
+    expect(look([on("c1", "rev"), on("c2", "rev")], arrived.memory).notices).toEqual([]);
+    // Taken back, then handed back again: a new arrival. From one such column to another too.
+    const back = look([on("c1", "todo"), on("c2", "ko")], arrived.memory);
+    expect(back.notices.map((n) => n.card?.cardId)).toEqual(["c2"]);
+    expect(look([on("c1", "rev"), on("c2", "ko")], back.memory).notices).toHaveLength(1);
+  });
+
+  it("groups several, and leaves out what isn't an arrival", () => {
+    const none = look([], null).memory;
+    expect(look(["c1", "c2", "c3", "c4"].map((id) => on(id, "rev")), none).notices).toHaveLength(1);
+    // An old card Drive brought late.
+    expect(look([on("c5", "rev", { updatedAt: "2026-12-01T00:00:00Z" })], none).notices).toEqual([]);
+    // Hidden for one look, then there again.
+    const seen = look([on("c1", "rev")], none).memory;
+    expect(look([on("c1", "rev")], look([], seen).memory).notices).toEqual([]);
+  });
+
+  it("keeps what waits in the server's file", () => {
+    const { memory } = look([on("c1", "rev")], null);
+    expect(readMemory(JSON.parse(JSON.stringify(memory)))).toEqual(memory);
+    expect(readMemory({ rung: [], due: null })?.waiting).toBeUndefined();
+  });
+});
