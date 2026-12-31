@@ -17,7 +17,12 @@ import { CardStore } from "./cards";
 
 /** What a search keeps besides the text; names match by their start, case and accents ignored. */
 export interface SearchFilters {
+  /** The archived cards instead of the others. */
   archived?: boolean;
+  /** The archived cards with the others (TOD-327). */
+  withArchived?: boolean;
+  /** This board only. */
+  board?: string;
   label?: string;
   priority?: string;
   column?: string;
@@ -97,6 +102,7 @@ export abstract class ReadingStore extends CardStore {
    * its order (TOD-70, TOD-164). `foundIn` says where the text was first met.
    */
   search(text: string, opts: SearchFilters = {}) {
+    if (opts.board && this.board(opts.board).archivedAt) throw new TodoomError(`Le tableau « ${this.board(opts.board).name} » est dans la corbeille`);
     const q = normalize(text);
     const filtered = [opts.label, opts.priority, opts.column, opts.claimedBy, opts.since].some(Boolean);
     if (!q && !filtered) throw new TodoomError("Recherche vide");
@@ -111,14 +117,13 @@ export abstract class ReadingStore extends CardStore {
       // Read last: one file per comment. An archived card may be filed away, with its comments (TOD-122).
       if (!commentsOf.has(board.id)) commentsOf.set(board.id, this.followersOf(board, "comments"));
       const files = commentsOf.get(board.id)!.get(card.id);
-      const comments = files ? this.commentsIn(files) : opts.archived ? this.comments(board, card.id, true) : [];
+      const comments = files ? this.commentsIn(files) : card.archivedAt ? this.comments(board, card.id, true) : [];
       return comments.some((c) => has(c.text)) ? "comment" : undefined;
     };
-    return this.boards().flatMap((board) =>
-      (opts.archived ? this.archivedCards(board) : this.cards(board))
-        .filter((c) => listed(c, { archived: opts.archived }) || (!opts.archived && listed(c, { waiting: true })))
+    return (opts.board ? [this.board(opts.board)] : this.boards()).flatMap((board) =>
+      [...(opts.archived ? [] : this.cards(board).filter((c) => !c.archivedAt)), ...(opts.archived || opts.withArchived ? this.archivedCards(board) : [])]
         .flatMap((card) => {
-          const found = this.summary(card, board);
+          const found = { ...this.summary(card, board), state: this.stateOf(card, board) };
           if (opts.label && !found.labels.some((l) => starts(l, opts.label!))) return [];
           if (opts.priority && !starts(found.priority, opts.priority)) return [];
           if (opts.column && !starts(found.column, opts.column)) return [];
