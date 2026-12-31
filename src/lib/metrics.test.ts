@@ -10,6 +10,7 @@ const board = {
     { id: "doing", name: "En cours" },
     { id: "done", name: "Terminé" },
   ],
+  labels: [],
 } as unknown as Board;
 
 const by = { host: "PC" };

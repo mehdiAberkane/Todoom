@@ -59,6 +59,7 @@ describe("what happened on a board", () => {
     doneBefore: [ev(before, "column", "En cours", "Terminé")],
     review: [ev(inWeek, "column", "En cours", "A verifier")],
     reviewLeft: [ev(inWeek, "column", "En cours", "A verifier"), ev(after, "column", "A verifier", "En cours")],
+    returned: [ev(before, "column", "En cours", "A verifier"), ev(inWeek, "column", "A verifier", "À faire")],
     created: [ev(inWeek, "created", null, "À faire")],
     linger: [ev(before, "column", "À faire", "En cours")],
     fresh: [ev(inWeek, "column", "À faire", "En cours")],
@@ -70,6 +71,7 @@ describe("what happened on a board", () => {
     card("doneBefore", { columnId: "done" }),
     card("review", { columnId: "check" }),
     card("reviewLeft", { columnId: "doing" }),
+    card("returned"),
     card("created", { createdAt: inWeek }),
     card("linger", { columnId: "doing" }),
     card("fresh", { columnId: "doing" }),
@@ -86,6 +88,8 @@ describe("what happened on a board", () => {
   it("finished, moved to review and still waiting, created, merged: from the history, within the week", () => {
     expect(ids(w.finished)).toEqual(["done"]);
     expect(ids(w.toReview)).toEqual(["review"]);
+    // Sent back after the week's end, « reviewLeft » isn't one of them.
+    expect(ids(w.returned)).toEqual(["returned"]);
     expect(ids(w.created)).toEqual(["created"]);
     expect(ids(w.merged)).toEqual(["merged"]);
   });
@@ -100,7 +104,7 @@ describe("what happened on a board", () => {
     const { name, content } = weeklyReading([board, quiet], { b: cards, q: [card("x", { boardId: "q" })] }, (id) => history[id] ?? [], now);
     expect(name).toBe("Semaine 2026-47.md");
     expect(content).toContain("TODOOM · Semaine 2026-47");
-    expect(content).toContain("== Tous les tableaux ==\n\n- 1 carte terminée\n- 1 carte arrivée en « A verifier », qui y attend\n- 1 carte créée\n- 1 carte en retard\n- 1 carte en cours depuis plus d'une semaine\n- 1 PR/MR fusionnée");
+    expect(content).toContain("== Tous les tableaux ==\n\n- 1 carte terminée\n- 1 carte arrivée en « A verifier », qui y attend\n- 1 carte revenue de relecture\n- 1 carte créée\n- 1 carte en retard\n- 1 carte en cours depuis plus d'une semaine\n- 1 PR/MR fusionnée");
     expect(content).toContain("== Todoom ==");
     expect(content).not.toContain("== Calme ==");
     expect(content).toMatch(/TOD-\d+ {2}linger · 12 jours/);
