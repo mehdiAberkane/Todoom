@@ -180,6 +180,11 @@ déjà passés ne sont pas renvoyés. Sans jeton, **le nom du sujet vaut un mot 
 ntfy.sh, quiconque le connaît lit les messages et peut en envoyer de faux. En choisir un long et au
 hasard, et ne pas le montrer ; le journal du serveur n'en écrit que les deux premières lettres.
 
+Il envoie aussi, une fois par arrivée, les cartes qui arrivent dans une colonne de relecture ou en
+« Echec » (TOD-333), regroupées au-delà de trois. Celles déjà là au premier lancement ne sont pas
+envoyées. Avec `TODOOM_URL=https://todoom.exemple.fr` (l'adresse de l'interface vue du téléphone, sans
+jeton), toucher la notification ouvre la carte. Chaque carte a cette adresse : `…/#card=TOD-12`.
+
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,

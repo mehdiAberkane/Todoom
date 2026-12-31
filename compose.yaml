@@ -18,6 +18,8 @@ services:
       # TODOOM_NTFY=https://ntfy.sh/<a topic of yours>, TODOOM_NTFY_TOKEN if the topic is protected.
       TODOOM_NTFY: ${TODOOM_NTFY:-}
       TODOOM_NTFY_TOKEN: ${TODOOM_NTFY_TOKEN:-}
+      # This interface as the phone reaches it (https://todoom.example.com): a touch on a message opens the card.
+      TODOOM_URL: ${TODOOM_URL:-}
       # The time reminders are read in (« 2026-12-21T10:00 » has no time zone).
       TZ: ${TZ:-Europe/Paris}
     volumes:

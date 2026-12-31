@@ -301,7 +301,7 @@ export async function main(argv: string[]): Promise<number> {
   switch (command) {
     case "serve": {
       // Loaded by the commands that need them only: the others start without (TOD-320).
-      const [{ ntfyStarted, ntfyTarget, startNtfy }, { createTodoomServer, defaultStateDir, isLoopback, stopServer }] = await Promise.all([import("./ntfy"), import("../server/serve")]);
+      const [{ ntfyStarted, ntfyTarget, publicUrl, startNtfy }, { createTodoomServer, defaultStateDir, isLoopback, stopServer }] = await Promise.all([import("./ntfy"), import("../server/serve")]);
       const host = o.host ?? process.env.TODOOM_HOST ?? "127.0.0.1";
       const port = Number(o.port ?? process.env.TODOOM_PORT ?? 8080);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TodoomError("--port : un numéro de port");
@@ -311,6 +311,8 @@ export async function main(argv: string[]): Promise<number> {
       let ntfy;
       try {
         ntfy = ntfyTarget(process.env.TODOOM_NTFY, process.env.TODOOM_NTFY_TOKEN);
+        const open = publicUrl(process.env.TODOOM_URL);
+        if (ntfy && open) ntfy.open = open;
       } catch (e) {
         throw new TodoomError((e as Error).message);
       }

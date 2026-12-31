@@ -41,6 +41,7 @@ import { useInbox } from "./lib/inboxWatcher";
 import { notificationsOn } from "./lib/notify";
 import { clearPopup, usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
+import { askedCard, cardAt } from "./lib/cardAddress";
 import { staleClaims, staleLimits } from "./lib/activityFeed";
 import { ciByUrl } from "./lib/handedBack";
 import { aroundInQueue } from "./lib/reviewQueue";
@@ -510,6 +511,22 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     openBoard(id);
     setLinkedCard(cardId);
   };
+  // The address of a card (TOD-333), from a notification: opened once it is read, then forgotten.
+  const [asked, setAsked] = useState(() => askedCard(location.hash));
+  useEffect(() => {
+    const onHash = () => setAsked(askedCard(location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (!asked) return;
+    const found = cardAt(asked, cardIndex);
+    if (!found && incomplete) return;
+    if (found) openElsewhere(found.board.id, found.card.id);
+    setAsked(null);
+    history.replaceState(null, "", location.pathname + location.search);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openElsewhere is new at each render
+  }, [asked, cardIndex, incomplete]);
   const over = overPage ? cardIndex.get(overPage) : undefined;
   // The cards to review it was opened from (TOD-324): from one to the next, those judged meanwhile left out.
   const around = over && aroundInQueue(toReview, over.card.id, (id) => {
