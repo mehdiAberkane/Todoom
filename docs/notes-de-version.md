@@ -21,6 +21,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Un agent repère les doublons.** `search_cards` peut chercher dans un seul tableau, archives comprises, en un appel, et dit si chaque carte est ouverte, terminée, abandonnée ou archivée. Quand un agent crée une carte dont le titre ressemble à une autre, même terminée ou refusée, la réponse la lui montre.
 - **Un agent rend un ticket en un seul appel, avec un compte rendu complet.** `hand_back` écrit ce qui a été fait, testé et reste à vérifier, enregistre la PR, range la carte dans la colonne de relecture (ou « Echec »), arrête le chrono et la libère. S'il déplace seulement la carte sans compte rendu ou sans PR, la réponse le lui signale.
 - **Agent Python : il ne relit plus toutes les cartes du tableau toutes les 30 secondes**, seulement celles qui ont changé depuis le tour d'avant.
+- **Moins d'écritures dans Drive pour les résumés du téléphone.** Un fichier de `lecture/` déjà à jour n'est plus réécrit, ni au lancement ni par le deuxième ordinateur, et un changement venu d'un agent ou d'un autre ordinateur attend deux à quatre minutes au lieu de quatre secondes. Le résumé « Aujourd'hui » porte la date du jour.
 
 ## v0.41.0
 

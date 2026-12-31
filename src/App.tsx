@@ -325,7 +325,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   }, [incomplete]);
   // Plain text summaries for the phone, in the « lecture » folder.
   const workColumns = useMemo(() => myWorkColumns(appSettings), [appSettings]);
-  useReadingCopy(appSettings.readingCopy !== false, !incomplete && !error, data.boards, data.cards, workColumns, hourTick);
+  useReadingCopy(appSettings.readingCopy !== false, !incomplete && !error, data.boards, data.cards, workColumns, hourTick, status === "saving");
   // Last week in review, once a week, beside them (TOD-71).
   useWeeklyCopy(appSettings.readingCopy !== false && appSettings.weeklySummary !== false, !incomplete && !error, activeBoards, data.cards, data.history, hourTick);
   // Ideas dropped from the phone into the inbox become cards.

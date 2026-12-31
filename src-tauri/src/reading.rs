@@ -32,6 +32,12 @@ pub(crate) fn reading_path(app: &AppHandle, name: &str) -> Result<(PathBuf, Path
     Ok((root, target))
 }
 
+/// Whether the file already holds this text. Its size first: one that differs isn't read.
+pub(crate) fn holds(target: &Path, content: &str) -> bool {
+    fs::metadata(target).is_ok_and(|m| m.len() == content.len() as u64)
+        && fs::read(target).is_ok_and(|bytes| bytes == content.as_bytes())
+}
+
 #[tauri::command]
 pub(crate) async fn list_reading(app: AppHandle) -> Result<Vec<String>, String> {
     blocking(app, |app| {
@@ -65,6 +71,10 @@ pub(crate) async fn write_reading(
                 format!("Summary too big, not written: {name}"),
             ));
         }
+        // At each start, and from each computer, the same text came again and went to Drive (TOD-315).
+        if holds(&target, &content) {
+            return Ok(());
+        }
         remember(&app.state::<AppState>(), &root, &target, false);
         write_atomic(&target, &content)
     })
@@ -84,6 +94,20 @@ pub(crate) async fn remove_reading(app: AppHandle, name: String) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_summary_already_on_disk_is_recognised() {
+        let dir = std::env::temp_dir().join(format!("todoom-reading-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Todoom.md");
+        let _ = fs::remove_file(&file);
+        assert!(!holds(&file, "été"));
+        fs::write(&file, "été").unwrap();
+        assert!(holds(&file, "été"));
+        assert!(!holds(&file, "ete"));
+        assert!(!holds(&file, "éta"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn summary_names_hold_no_path() {

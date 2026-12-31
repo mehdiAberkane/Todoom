@@ -85,7 +85,11 @@ export function todayReading(boards: Board[], cards: Record<string, Card[]>, myW
   const item = (d: DueCard, late: boolean) =>
     `${line(d.board, d.card)}\n    ${d.board.name} · ${formatDue(d.due)}${late ? ` · ${tn("calendar.daysLate", days(d.due))}` : ""}`;
   const allCards = boards.flatMap((b) => cards[b.id] ?? []);
-  const out = [`TODOOM · ${t("reading.todayTitle")}`, t("reading.updated", { when: when(latest(allCards, now.toISOString())) }), ""];
+  // The day, not the hour it was worked out: the same cards give the same text all day, and
+  // on every computer, so the file isn't written again for nothing (TOD-315).
+  const day = now.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const changed = latest(allCards, "");
+  const out = [`TODOOM · ${t("reading.todayTitle")} (${day})`, ...(changed ? [t("reading.updated", { when: when(changed) })] : []), ""];
   const section = (title: string, list: DueCard[], late = false) => {
     out.push(`== ${title} (${list.length}) ==`, "");
     out.push(...(list.length ? list.map((d) => item(d, late)) : [`  (${t("reading.none")})`]), "");

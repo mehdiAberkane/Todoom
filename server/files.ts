@@ -379,6 +379,12 @@ export const listReading = (root: string) => names(join(root, READING_DIR)).filt
 export function writeReading(root: string, name: string, content: string) {
   const target = subFile(root, READING_DIR, name, isReadingName);
   if (Buffer.byteLength(content) > MAX_DATA_FILE_BYTES) throw new Refused(`Résumé trop gros, non écrit : ${name}`, `Summary too large, not written: ${name}`);
+  // Already this text: not written again, as in reading.rs (TOD-315).
+  try {
+    if (statSync(target).size === Buffer.byteLength(content) && readFileSync(target, "utf8") === content) return;
+  } catch {
+    // Not there yet.
+  }
   mkdirSync(dirname(target), { recursive: true });
   writeAtomic(target, content);
 }
