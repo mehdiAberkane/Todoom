@@ -79,7 +79,7 @@ lui passer `--by-hand`, réservé à l'utilisateur.
 - `duplicate_card`, `delete_card` (une carte archivée, à la demande de l'utilisateur seulement) ;
 - `update_checklist` ;
 - `track_time` (chrono d'une carte, minutes à la main : le temps d'un agent est signé à part), `time_report` (le temps d'une période en CSV) ;
-- `claim_card`, `release_card` ;
+- `claim_card`, `release_card`, `hand_back` (rendre un ticket : compte rendu, PR, colonne et libération en un appel) ;
 - `add_comment`, `edit_comment`, `delete_comment` (les siens) ;
 - `list_attachments`, `attach_file`, `remove_attachment` ;
 - `link_cards` (une paire, ou une liste `links`), `unlink_cards` ;
@@ -107,14 +107,15 @@ ignorés, un début unique suffit), les cartes par `TOD-12`.
 5. Faire le travail. Si le tableau a un dépôt :
    - nommer la branche avec `todoom branch TOD-12 --save` (format du tableau) ;
    - une fois la PR/MR ouverte, l'enregistrer avec `update_card` (`mergeRequestUrl`).
-6. `add_comment` : le compte rendu, avec trois parties :
-   - **Fait** : quoi, et quels commits ;
-   - **Testé** : ce qui a vraiment été vérifié, et comment ;
-   - **À vérifier** : ce qui ne l'a pas été.
+6. `hand_back` : rendre le ticket en un appel. Il écrit le compte rendu, enregistre la PR/MR
+   (`mergeRequestUrl`), déplace la carte vers « A verifier » (ou « Echec » avec `failed`), arrête
+   ton chrono et la libère. Donner la même `conversation` qu'à la prise, et trois parties obligatoires :
+   - `done` : quoi, et quels commits ;
+   - `tested` : ce qui a vraiment été vérifié, et comment ;
+   - `toCheck` : ce qui ne l'a pas été.
 
-   Ne jamais présenter comme testé ce qui ne l'a pas été.
-7. `move_card` vers « A verifier » (ou « Echec »), puis `release_card` avec la même
-   `conversation`. Sans elle, la libération est refusée.
+   Ne jamais présenter comme testé ce qui ne l'a pas été. Un compte rendu en cours de route se fait
+   avec `add_comment` ; `move_card` puis `release_card` restent possibles séparément.
 
 L'utilisateur relit dans « A verifier » et passe lui-même la carte en « Terminé ».
 L'application voit les changements en quelques secondes. Drive met quelques secondes à

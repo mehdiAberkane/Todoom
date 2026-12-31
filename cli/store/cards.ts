@@ -6,7 +6,8 @@ import { cardProblem, attachmentProblem, commentProblem, historyProblem } from "
 import { nextUpdatedAt, uid } from "../../src/lib/ids";
 import { prioritiesOf } from "../../src/lib/priority";
 import { similarTo } from "../../src/lib/similar";
-import { blocksNoMore, createsPartCycle, inGroup, inverseOf, isClosed, isFinished, isLinkType, parentsIn, withLink, withoutLink } from "../../src/lib/links";
+import { columnFor, missingForReview, reportOf, type HandBack } from "./handBack";
+import { blocksNoMore, createsPartCycle, inGroup, inverseOf, isClosed, isFinished, isLinkType, isReviewColumn, parentsIn, withLink, withoutLink } from "../../src/lib/links";
 import { archivedNumber, nextNumber, numberLeft, refOf } from "../../src/lib/shortid";
 import { capped, commentPath } from "../../src/lib/activity";
 import { branchName, MR_STATES, safeBranch, webUrl } from "../../src/lib/dev";
@@ -294,7 +295,38 @@ export abstract class CardStore extends BoardStore {
     if (card.wakeOn) next.wakeOn = null;
     const view = this.view(this.save(board, next, card), board);
     // Asked at the top of a column where it waits on a card: shown below it, and said.
-    return where === "top" ? this.withHeldNote(view, board, column) : view;
+    const placed = where === "top" ? this.withHeldNote(view, board, column) : view;
+    if (!isReviewColumn(column) || column.id === card.columnId) return placed;
+    const missing = missingForReview(card, board, this.comments(board, card.id));
+    return missing ? { ...placed, note: [placed.note, missing].filter(Boolean).join(" ") } : placed;
+  }
+
+  /**
+   * Hands a card back in one go (TOD-328): its report in three parts, its pull request,
+   * the column of the review (or « Echec »), its timer stopped, and nobody on it any more.
+   * All checked before anything is written; the report first, so a card never arrives without it.
+   */
+  handBack(cardId: string, back: HandBack): CardView {
+    const { card, board } = this.card(cardId);
+    const ref = refOf(board, card) ?? card.id;
+    for (const [name, value] of [["done", back.done], ["tested", back.tested], ["toCheck", back.toCheck]] as const)
+      if (!value?.trim()) throw new TodoomError(`${name} manque : ce qui a été fait, testé, et reste à vérifier est toujours dit (« rien » s'écrit).`);
+    const who = { ...this.who.author, ...(back.conversation ? { conversation: back.conversation } : {}) };
+    if (card.claimedBy && !sameClaimant(card.claimedBy, who)) throw new TodoomError(`${ref} est pris par ${claimLabel(card.claimedBy)}, pas par toi (même conversation demandée) : rien n'a été écrit.`);
+    const column = back.column ? this.column(board, back.column) : columnFor(board, back.failed);
+    if (!column) throw new TodoomError(`Le tableau « ${board.name} » n'a pas de colonne ${back.failed ? "« Echec »" : "de relecture (« A verifier »)"} : donne column. Colonnes : ${board.columns.map((c) => c.name).join(", ")}`);
+    const next: Card = {
+      ...stopTimer(card, { host: this.who.author.host, ...(this.who.author.agent ? { agent: this.who.author.agent } : {}) }),
+      claimedBy: null,
+      mergeRequest: mergeRequestAfter(card.mergeRequest, { mrUrl: back.mergeRequestUrl }),
+      ...(column.id === card.columnId ? {} : { columnId: column.id, order: this.position(board, column.id, "bottom", card.id) }),
+      ...(card.wakeOn ? { wakeOn: null } : {}),
+    };
+    checkCard(next);
+    this.comment(card.id, reportOf(back, this.language()));
+    const view = this.view(this.save(board, next, card), board);
+    const missing = back.failed ? null : missingForReview(next, board, this.comments(board, card.id));
+    return missing ? { ...view, note: missing } : view;
   }
 
   /** Adds why a card is not where it was asked: it stays below the cards it waits on (TOD-172). */
