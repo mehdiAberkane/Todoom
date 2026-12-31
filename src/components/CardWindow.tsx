@@ -4,6 +4,8 @@ import type { Actions } from "../lib/store";
 import type { Located } from "../lib/links";
 import { mergedHistory } from "../lib/activity";
 import { nextNumber, refOf } from "../lib/shortid";
+import { accepted, awaitsVerdict, sentBack } from "../lib/verdict";
+import { t } from "../lib/i18n";
 import { CardModal } from "./CardModal";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { LabelManager } from "./LabelManager";
@@ -35,6 +37,19 @@ export function CardWindow({ card, board, boardCards, boards, actions, index, co
   onSeeOnBoard?: () => void;
 }) {
   const [showLabels, setShowLabels] = useState(false);
+  // In one action with its comment: a single Ctrl + Z takes both back.
+  const judge = (judged: Card | null, comment?: string) => {
+    if (!judged) return;
+    actions.saveCard(judged);
+    if (comment) actions.addComment(judged, comment, true);
+    onClose();
+  };
+  const verdict = awaitsVerdict(card, board)
+    ? {
+        onAccept: accepted(card, board, boardCards) ? (now: Card) => judge(accepted(now, board, boardCards)) : undefined,
+        onRedo: sentBack(card, board, boardCards) ? (now: Card, reason: string) => judge(sentBack(now, board, boardCards), t("verdict.comment", { reason })) : undefined,
+      }
+    : undefined;
   return (
     <>
       <ErrorBoundary file={`boards/${card.boardId}/cards/${card.id}.json`}>
@@ -99,6 +114,7 @@ export function CardWindow({ card, board, boardCards, boards, actions, index, co
             onAdd: (minutes) => actions.addTime(card, minutes),
             onRemove: (id) => actions.removeTime(card, id),
           }}
+          verdict={verdict}
           onRestore={card.archivedAt ? () => actions.restoreCard(board, card, boardCards) : undefined}
         />
       </ErrorBoundary>

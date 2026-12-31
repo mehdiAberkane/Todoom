@@ -23,6 +23,7 @@ import { CardChecklist } from "./CardChecklist";
 import { CardFields } from "./CardFields";
 import { CardClaim, CardTransfer, NewFiles, CopyRef, Tracking } from "./CardParts";
 import { AgentApproval } from "./AgentApproval";
+import { VerdictButtons, type VerdictProps } from "./VerdictButtons";
 
 interface Props {
   card: Card;
@@ -44,6 +45,8 @@ interface Props {
   claim?: { onTake: () => void; onRelease: () => void };
   /** Time worked on the card (TOD-267); left out for a card not saved yet. Written right away, like the claim. */
   time?: TimeProps;
+  /** For a card to review: done, or to do again (TOD-323). Each gets the card with the edits made here. */
+  verdict?: VerdictProps;
   /** For an archived card: puts it back on the board. */
   onRestore?: () => void;
   /** Files attached to the card; left out for a card not saved yet. */
@@ -88,7 +91,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeOnBoard, isNew = false, links, cardRef, activity, claim, time, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeOnBoard, isNew = false, links, cardRef, activity, claim, time, verdict, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -184,6 +187,11 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeO
     if (pending.length || unfit) return close();
     finish(false, new Set());
     go();
+  };
+  // The verdict takes along what was edited here; a field to choose or to shorten comes first.
+  const judge = (give: (card: Card) => void) => {
+    if (pending.length || unfit) return close();
+    give(current());
   };
   const openLinked = (boardId: string, cardId: string) => leaveFor(() => (links ?? create)?.onOpen(boardId, cardId));
   // A checklist item made a card: this card depends on it (written now, or with the new card).
@@ -464,6 +472,12 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeO
       </div>
 
       <div className="modal-foot">
+        {verdict && (
+          <VerdictButtons
+            onAccept={verdict.onAccept && (() => judge(verdict.onAccept!))}
+            onRedo={verdict.onRedo && ((reason) => judge((c) => verdict.onRedo!(c, reason)))}
+          />
+        )}
         {onSeeOnBoard && (
           <button className="btn-ghost see-on-board" onClick={() => leaveFor(onSeeOnBoard)} title={t("cardModal.seeOnBoardTitle")}>
             {t("cardModal.seeOnBoard", { board: board.name })}

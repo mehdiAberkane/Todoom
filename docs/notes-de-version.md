@@ -29,6 +29,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **La recherche partout se filtre.** « Ouvertes seulement », un tableau ou une catégorie, une étiquette, une priorité : au choix dans la fenêtre, ou au clavier avec `tableau:TOD`, `#Sécurité` et `p1`. Une recherche s'enregistre comme vue.
 - **Trier un lot de cartes d'un coup.** Ctrl+A sélectionne toutes les cartes affichées, le menu ⋯ d'une colonne la sélectionne en entier. La barre d'actions envoie en haut de « À faire », vers un autre tableau, ou abandonne avec un motif écrit sur chaque carte. Un seul Ctrl+Z annule tout.
 - **Sélectionner sans souris.** X sélectionne la carte choisie, Maj + flèches étend la sélection, et les flèches marchent aussi en couloirs. Sur un écran tactile, le bouton « Sélectionner » permet de cocher les cartes au doigt.
+- **Relire en un clic.** Une carte à vérifier ou en échec a deux boutons dans sa fiche : « Terminé » (Alt+T) et « À reprendre » (Alt+R). Le second demande un motif, l'écrit en commentaire, libère la carte et la remet en tête de « À faire ». Un seul Ctrl+Z annule.
 
 ## v0.41.0
 
