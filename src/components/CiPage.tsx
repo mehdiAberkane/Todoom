@@ -10,6 +10,7 @@ import { t, tn } from "../lib/i18n";
 import { openExternal } from "../lib/open";
 import { hostAllowed } from "../lib/reviews";
 import { boardRepos, watchedRepos, type WatchedRepo } from "../lib/reviewWatch";
+import { limitedText } from "../lib/reviewErrorText";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
 import { CiMachineFilter } from "./CiMachineFilter";
@@ -63,6 +64,11 @@ export function CiPage({ boards, machineNames, onNameMachines }: { boards: Board
   const machine = machines.find((m) => machineId !== null && m.ids.includes(machineId));
   const shownOn = ({ w, run }: { w: WatchedRepo; run: CiRun }) => !machine || ranOn(state.jobs[jobsKey(w.repo, run)], machine);
 
+  // Where the last CI of each repository ran, for the list: read when the list is about to open.
+  const lookForMachines = () => {
+    void ciWatch.showJobs(watched.flatMap((w) => finishedRuns(state.repos[w.key]?.runs ?? []).slice(0, 1).map((run) => ({ repo: w.repo, run }))));
+  };
+
   const refresh = async () => {
     setReading(true);
     await ciWatch.look(watched.map((w) => w.repo), true);
@@ -74,7 +80,9 @@ export function CiPage({ boards, machineNames, onNameMachines }: { boards: Board
     .filter(shownOn)
     .sort((a, b) => Number(b.run.status === "running") - Number(a.run.status === "running") || a.run.createdAt.localeCompare(b.run.createdAt));
   const held = watched.flatMap((w) => (state.repos[w.key]?.runs ?? []).filter((r) => r.status === "approval").map((run) => ({ w, run }))).filter(shownOn);
-  const failed = watched.filter((w) => state.repos[w.key]?.error);
+  // One line for a forge that refuses, not one per repository (TOD-307).
+  const refusing = watched.filter((w, i) => state.paused[w.repo.host]?.refused && state.paused[w.repo.host].until > now && watched.findIndex((o) => o.repo.host === w.repo.host) === i).map((w) => w.repo);
+  const failed = watched.filter((w) => state.repos[w.key]?.error && state.repos[w.key].error!.code !== "limited");
   const unread = watched.filter((w) => !state.repos[w.key]).length;
   const unasked = access ? named.filter((w) => !(w.key in access.repos)) : [];
   // A server of one's own is asked by itself, once one of its repositories is allowed.
@@ -95,7 +103,7 @@ export function CiPage({ boards, machineNames, onNameMachines }: { boards: Board
             ☰ {t("ci.compact")}
           </button>
         )}
-        <CiMachineFilter machines={machines} chosen={machine} onChoose={setMachineId} names={machineNames} onRename={onNameMachines} />
+        {watched.length > 0 && <CiMachineFilter onLook={lookForMachines} machines={machines} chosen={machine} onChoose={setMachineId} names={machineNames} onRename={onNameMachines} />}
       </header>
 
       {access && !named.length && <p className="muted">{t("ci.noRepo")}</p>}
@@ -109,6 +117,12 @@ export function CiPage({ boards, machineNames, onNameMachines }: { boards: Board
         </details>
       )}
       {access && named.length > 0 && !watched.length && !unasked.length && !hosts.length && <p className="muted">{t("ci.noneAllowed")}</p>}
+
+      {refusing.map((repo) => (
+        <p key={repo.host} className="reviews-error">
+          {limitedText(repo.forge === "github" ? "gh" : "glab", state.paused[repo.host].until - now)} {t("ci.limitedKept")}
+        </p>
+      ))}
 
       {held.length > 0 && (
         <section aria-label={t("ci.held")}>
@@ -173,8 +187,11 @@ const COMPACT_KEY = "todoom.ciCompact";
 /** Finished runs whose jobs are read to find those of a machine: one question each, once. */
 const SEARCHED = 60;
 
-/** Finished runs shown before « see more ». */
-const SHOWN_FINISHED = 15;
+/** Finished runs shown before « see more », and how many more each time. */
+const SHOWN_FINISHED = 5;
+const MORE_FINISHED = 15;
+/** Failures to fix whose cause is read by itself. */
+const CAUSES = 15;
 const RESULTS = ["failure", "success", "canceled", "settled"] as const;
 
 /** The latest finished runs (TOD-287): the failures nobody has fixed yet, then the others. */
@@ -196,17 +213,18 @@ function FinishedRuns({ watched, state, now, compact, machines, machine }: { wat
     .filter(({ w, run }) => !first.has(jobsKey(w.repo, run)) && settled.has(jobsKey(w.repo, run)) === (result === "settled") && (!result || result === "settled" || run.status === result))
     .sort(latest);
 
-  // Read by themselves, once each: what broke those put first, where those shown ran, and
-  // the last one of each repository, for the list of machines. To find those of a machine,
-  // more of them, as far as the user asks (TOD-294).
+  // Read by themselves, once each: what broke the failures. The others, only once unfolded
+  // (TOD-307), or to find those of a machine, as far as the user asks (TOD-294).
   const looked = others.slice(0, machine ? searched : limit);
-  const wanted = [...failures.slice(0, machine ? searched : SHOWN_FINISHED), ...looked, ...from.flatMap(({ w, runs }) => finishedRuns(runs).slice(0, 1).map((run) => ({ w, run })))];
+  const wanted = [...failures.slice(0, machine ? searched : CAUSES), ...looked.filter(({ run }) => machine || run.status === "failure")];
+  // Those left aside are asked again once the forge answers.
+  const paused = from.some(({ w }) => (state.paused[w.repo.host]?.until ?? 0) > now);
   const wantedKeys = wanted.map(({ w, run }) => jobsKey(w.repo, run)).join(" ");
   useEffect(() => {
     void ciWatch.showJobs(wanted.map(({ w, run }) => ({ repo: w.repo, run })));
     // The list through its keys: it is made again at each second.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantedKeys]);
+  }, [wantedKeys, paused]);
 
   const here = ({ w, run }: { w: WatchedRepo; run: CiRun }) => !machine || ranOn(state.jobs[jobsKey(w.repo, run)], machine);
   const shownFailures = failures.filter(here);
@@ -257,7 +275,7 @@ function FinishedRuns({ watched, state, now, compact, machines, machine }: { wat
         </button>
       )}
       {shownOthers.length > limit && (
-        <button className="btn-ghost small ci-more" onClick={() => setLimit(limit + SHOWN_FINISHED)}>
+        <button className="btn-ghost small ci-more" onClick={() => setLimit(limit + MORE_FINISHED)}>
           {t("ci.more", { n: shownOthers.length - limit })}
         </button>
       )}

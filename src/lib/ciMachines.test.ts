@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseJobs, type CiJobs } from "./ci";
+import { githubJobs, gitlabJobs, type CiJobs } from "./ci";
 import { gitlabMachine, githubMachine, machineIds, machineName, namedMachines, ranOn, renameMachine, waitsFor } from "./ciMachines";
 import { setLang } from "./i18n";
 import { settingsProblem } from "./validate";
@@ -9,8 +9,8 @@ const T = "2026-12-28T10:00:00Z";
 const pc = (description: string, more = {}) => ({ runner: { id: "gid://gitlab/Ci::Runner/1", description, runnerType: "PROJECT_TYPE", ...more }, runnerManager: { systemId: "r_pc", platformName: "linux" } });
 const mac = { runner: { id: "gid://gitlab/Ci::Runner/2", description: "mac-kansa", runnerType: "PROJECT_TYPE" }, runnerManager: { systemId: "s_mac", platformName: "darwin" } };
 const gitlab = (...jobs: object[]): CiJobs =>
-  parseJobs("gitlab", JSON.stringify({ data: { project: { pipeline: { stages: { nodes: [] }, jobs: { nodes: jobs.map((j, i) => ({ id: `x/${i + 1}`, name: `j${i}`, status: "SUCCESS", startedAt: T, finishedAt: T, ...j })) } } } } }), "gitlab.com");
-const github = (...jobs: object[]): CiJobs => parseJobs("github", JSON.stringify({ jobs: jobs.map((j, i) => ({ id: i + 1, name: `j${i}`, status: "completed", conclusion: "success", started_at: T, completed_at: T, ...j })) }), "github.com");
+  gitlabJobs(JSON.stringify({ data: { project: { r0: { iid: "1", stages: { nodes: [] }, jobs: { nodes: jobs.map((j, i) => ({ id: `x/${i + 1}`, name: `j${i}`, status: "SUCCESS", startedAt: T, finishedAt: T, ...j })) } } } } }), "gitlab.com")["1"];
+const github = (...jobs: object[]): CiJobs => githubJobs(JSON.stringify({ jobs: jobs.map((j, i) => ({ id: i + 1, name: `j${i}`, status: "completed", conclusion: "success", started_at: T, completed_at: T, ...j })) }));
 
 describe("the machines that run the CI (TOD-294)", () => {
   it("makes one machine of all the runners of a computer", () => {

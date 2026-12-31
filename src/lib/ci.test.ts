@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cases from "./ciArgs.cases.json";
 import QUERIES from "./ciQueries.json";
-import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, mainSteps, parseBranches, parseJobs, parseRuns, progressOf, settledFailures, standingFailures } from "./ci";
+import { byStage, causeOf, clock, elapsed, finishedRuns, githubStatus, gitlabStatus, isGoing, githubJobs, gitlabJobs, mainSteps, parseBranches, parseRuns, progressOf, settledFailures, standingFailures } from "./ci";
 import { ciArgs } from "./ciArgs";
+import { splitAnswer } from "./ciQuota";
 import { CI_FAST_MS, CI_LIMITED_MS, CI_SLOW_MS, CiWatch, jobsKey, nextCiLook } from "./ciWatch";
-import type { Repo } from "./reviews";
+import { setLang } from "./i18n";
+import { reviewErrorText } from "./reviewErrorText";
+import { reviewError, type Repo } from "./reviews";
 
 const GH: Repo = { forge: "github", host: "github.com", path: "o/r" };
 const GL: Repo = { forge: "gitlab", host: "gitlab.com", path: "g/p" };
@@ -25,7 +28,7 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
   it("asks what the application asks", () => {
     for (const c of cases) {
       const got = ciArgs(c.forge, c.host, c.path, c.what, c.id);
-      const want = c.args?.map((a) => (a.startsWith("query=@") ? `query=${QUERIES[a.slice(7) as keyof typeof QUERIES]}` : a)) ?? null;
+      const want = c.args?.map((a) => a.replace(/@(\w+)$/, (_, name: string) => QUERIES[name as keyof typeof QUERIES])) ?? null;
       expect(got?.args ?? null, JSON.stringify(c)).toEqual(want);
       expect(got?.tool ?? null).toBe(c.tool);
     }
@@ -67,11 +70,11 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
 
   it("says where a GitHub run is: its jobs done, the step under way", () => {
     const step = (name: string, status: string, conclusion: string | null = null) => ({ name, status, conclusion, started_at: status === "queued" ? null : T, completed_at: status === "completed" ? at(1) : null });
-    const jobs = parseJobs("github", ghJobs(
+    const jobs = githubJobs(ghJobs(
       { id: 1, name: "lint", status: "completed", conclusion: "success", created_at: T, started_at: T, completed_at: at(2), html_url: "https://x", steps: [] },
       { id: 2, name: "test", status: "in_progress", conclusion: null, created_at: T, started_at: at(1), completed_at: null, steps: [step(`Run actions/checkout@${"a".repeat(40)}`, "completed", "success"), step("Run tests", "in_progress"), step("Post", "queued")] },
       { id: 3, name: "mac", status: "queued", conclusion: null, created_at: T, started_at: T, completed_at: null, steps: [] },
-    ), "github.com");
+    ));
     expect(progressOf(jobs)).toEqual({ done: 1, total: 3, queued: 1, now: [{ job: "test", step: "Run tests" }] });
     expect(jobs.jobs[1].steps[0].name).toBe("Run actions/checkout");
     expect(jobs.jobs[2].startedAt).toBeNull();
@@ -80,7 +83,7 @@ describe("the CI of a repository, whatever the forge (TOD-285)", () => {
 
   it("puts GitLab's jobs under their stages, in the order of the file", () => {
     const job = (id: number, name: string, stage: string, status: string, allowFailure = false) => ({ id: `gid://gitlab/Ci::Build/${id}`, name, status, stage: { name: stage }, createdAt: T, queuedAt: T, startedAt: T, finishedAt: T, webPath: `/g/p/-/jobs/${id}`, allowFailure });
-    const jobs = parseJobs("gitlab", gl({ pipeline: { stages: { nodes: [{ name: "build" }, { name: "test" }] }, jobs: { count: 120, nodes: [job(4, "sast", "test", "FAILED", true), job(3, "unit", "test", "RUNNING"), job(1, "compile", "build", "SUCCESS")] } } }), "gitlab.com");
+    const jobs = gitlabJobs(gl({ r0: { iid: "7", stages: { nodes: [{ name: "build" }, { name: "test" }] }, jobs: { count: 120, nodes: [job(4, "sast", "test", "FAILED", true), job(3, "unit", "test", "RUNNING"), job(1, "compile", "build", "SUCCESS")] } } }), "gitlab.com")["7"];
     expect(byStage(jobs.jobs).map((g) => [g.stage, g.jobs.map((j) => j.name)])).toEqual([["build", ["compile"]], ["test", ["unit", "sast"]]]);
     expect(jobs.jobs[2]).toMatchObject({ id: "4", status: "failure", optional: true, steps: [] });
     // Over a hundred: those not read count in the progress.
@@ -217,7 +220,7 @@ describe("the finished runs (TOD-287)", () => {
 
   it("names the job and the step that broke", () => {
     const j = (name: string, conclusion: string, end: number, steps: unknown[] = []) => ({ id: end, name, status: "completed", conclusion, started_at: T, completed_at: at(end), steps });
-    const jobs = parseJobs("github", ghJobs(j("checks", "failure", 9), j("test", "failure", 4, [{ name: "Tests", status: "completed", conclusion: "failure" }]), j("lint", "success", 1)), "github.com");
+    const jobs = githubJobs(ghJobs(j("checks", "failure", 9), j("test", "failure", 4, [{ name: "Tests", status: "completed", conclusion: "failure" }]), j("lint", "success", 1)));
     expect(causeOf(jobs)).toEqual({ job: "test", step: "Tests" });
     expect(causeOf({ jobs: jobs.jobs.map((x) => ({ ...x, optional: true })), total: 3 })).toBeNull();
     // No machine came: GitHub stops the job, and the run fails.
@@ -226,11 +229,11 @@ describe("the finished runs (TOD-287)", () => {
 
   it("tells a machine that never came from a job that broke", () => {
     const stopped = { id: 1, name: "mac", status: "completed", conclusion: "cancelled", created_at: T, started_at: T, completed_at: at(15), runner_id: 0, steps: [] };
-    const jobs = parseJobs("github", ghJobs(stopped), "github.com");
+    const jobs = githubJobs(ghJobs(stopped));
     expect(jobs.jobs[0]).toMatchObject({ startedAt: null, noMachine: true });
     expect(causeOf(jobs)).toEqual({ job: "mac", step: null, noMachine: true });
     // Stopped by someone while it worked.
-    expect(causeOf(parseJobs("github", ghJobs({ ...stopped, runner_id: 4, steps: [{ name: "Tests", status: "completed", conclusion: "cancelled" }] }), "github.com"))).toEqual({ job: "mac", step: "Tests" });
+    expect(causeOf(githubJobs(ghJobs({ ...stopped, runner_id: 4, steps: [{ name: "Tests", status: "completed", conclusion: "cancelled" }] })))).toEqual({ job: "mac", step: "Tests" });
   });
 
   it("reads the jobs of a finished run once, and again only later when that failed", async () => {
@@ -251,7 +254,7 @@ describe("when the repositories are asked (TOD-285)", () => {
     const answers: Record<string, string> = { "o/r": ghRuns(ghRun(1, "completed", "success"), ghRun(2, "in_progress")), "o/r#2": ghJobs(), "o/r@7": ghRuns(ghRun(1, "completed", "success")), "o/r#1": ghJobs() };
     const readCi = vi.fn(async (_f: string, _h: string, path: string, what: string, id?: string) => {
       const answer = answers[what === "runs" ? path : `${path}${what === "jobs" ? "#" : "@"}${id}`];
-      if (!answer) throw new Error("failed:HTTP 403: API rate limit exceeded");
+      if (!answer) throw new Error("limited:glab:40");
       return answer;
     });
     const watch = new CiWatch({ readCi }, memory());
@@ -265,7 +268,8 @@ describe("when the repositories are asked (TOD-285)", () => {
     expect(watch.state.jobs[jobsKey(GH, { id: "2" })]).toEqual({ jobs: [], total: 0 });
     const { "github:github.com/o/r": gh, "gitlab:gitlab.com/g/p": limited } = watch.state.repos;
     expect(nextCiLook(gh) - gh.at).toBe(CI_FAST_MS);
-    expect(nextCiLook(limited) - limited.at).toBe(CI_LIMITED_MS);
+    // As soon as GitLab said, and a second more.
+    expect(Math.abs(nextCiLook(limited, watch.state.paused["gitlab.com"]) - Date.now() - 41_000)).toBeLessThan(1000);
     expect(nextCiLook({ ...gh, runs: gh.runs.slice(1) }) - gh.at).toBe(CI_SLOW_MS);
     expect(nextCiLook(undefined)).toBe(0);
 
@@ -283,10 +287,116 @@ describe("when the repositories are asked (TOD-285)", () => {
     // An error keeps what was known.
     delete answers["o/r"];
     await watch.look([GH], true);
-    expect(watch.state.repos["github:github.com/o/r"]).toMatchObject({ error: { code: "failed" }, runs: [{ id: "2" }] });
+    expect(watch.state.repos["github:github.com/o/r"]).toMatchObject({ error: { code: "limited" }, runs: [{ id: "2" }] });
     changed.mockClear();
     stop();
     await watch.look([GH], true);
     expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe("the count of requests GitLab allows (TOD-307)", () => {
+  const T0 = Date.parse(T);
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: T0 }));
+  afterEach(() => void vi.useRealTimers());
+  const pipeline = (iid: number, status: string) => ({ iid: String(iid), name: null, status, source: "push", ref: "main", refPath: "refs/heads/main", sha: "1", path: `/g/p/-/pipelines/${iid}`, createdAt: at(-iid), startedAt: at(-iid), finishedAt: null });
+  const jobsOf = (ids: string) => gl(Object.fromEntries(ids.split(",").map((iid, i) => [`r${i}`, { iid, stages: { nodes: [] }, jobs: { count: 0, nodes: [] } }])));
+  const withCount = (body: string, remaining: number, resetIn: number) =>
+    `HTTP/2.0 200 OK\nDate: ${new Date(T0 + 5 * 3_600_000).toUTCString()}\r\nRatelimit-Limit: 100\r\nRatelimit-Remaining: ${remaining}\r\nRatelimit-Reset: ${T0 / 1000 + 5 * 3600 + resetIn}\r\n\r\n${body}`;
+  /** A GitLab with these pipelines under way in every repository; `answer` may change or refuse an answer. */
+  const forge = (going: number, answer: (body: string, path: string) => string = (b) => b) =>
+    vi.fn(async (_f: string, _h: string, path: string, what: string, id?: string) =>
+      answer(what === "jobs" ? jobsOf(id!) : gl({ pipelines: { nodes: what === "past" ? [] : Array.from({ length: going }, (_, i) => pipeline(i + 1, "RUNNING")) } }), path),
+    );
+  const other: Repo = { ...GL, path: "g/q" };
+
+  it("reads the jobs of eight pipelines in two questions", async () => {
+    const readCi = forge(8);
+    const watch = new CiWatch({ readCi }, memory());
+    await watch.look([GL]);
+    expect(readCi.mock.calls.filter((c) => c[3] === "jobs").map((c) => c[4])).toEqual(["1,2,3,4,5", "6,7,8"]);
+    expect(Object.keys(watch.state.jobs)).toHaveLength(8);
+    readCi.mockClear();
+    vi.setSystemTime(T0 + CI_FAST_MS);
+    await watch.look([GL]);
+    // Nine before.
+    expect(readCi).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves every repository of the host alone once refused, then asks again", async () => {
+    let refuse = false;
+    const readCi = forge(1, (body) => {
+      if (refuse) throw new Error("limited:glab:40");
+      return body;
+    });
+    const watch = new CiWatch({ readCi }, memory());
+    await watch.look([GL, other]);
+    refuse = true;
+    vi.setSystemTime(T0 + CI_FAST_MS);
+    readCi.mockClear();
+    await watch.look([GL]);
+    expect(readCi).toHaveBeenCalledTimes(1);
+    expect(watch.state.paused["gitlab.com"]).toEqual({ until: T0 + CI_FAST_MS + 41_000, refused: true });
+    // What was read stays.
+    expect(watch.state.repos["gitlab:gitlab.com/g/p"]).toMatchObject({ error: { code: "limited", seconds: 40 }, runs: [{ id: "1" }] });
+    refuse = false;
+    vi.setSystemTime(T0 + CI_FAST_MS + 40_000);
+    await watch.look([GL, other]);
+    await watch.showJobs([{ repo: other, run: { id: "99" } }]);
+    expect(readCi).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(T0 + CI_FAST_MS + 41_000);
+    await watch.look([GL, other]);
+    expect(watch.state.repos["gitlab:gitlab.com/g/p"].error).toBeNull();
+    // Left aside meanwhile, not given up.
+    await watch.showJobs([{ repo: other, run: { id: "99" } }]);
+    expect(watch.state.jobs[jobsKey(other, { id: "99" })]).toBeDefined();
+  });
+
+  it("asks nothing more of the host within a look, and tries again when asked by hand", async () => {
+    const readCi = forge(1, () => {
+      throw new Error("limited:glab:");
+    });
+    const watch = new CiWatch({ readCi }, memory());
+    const repos = Array.from({ length: 9 }, (_, i) => ({ ...GL, path: `g/r${i}` }));
+    await watch.look(repos);
+    // Those already on their way, no more.
+    expect(readCi.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(repos.every((r) => watch.state.repos[`gitlab:gitlab.com/${r.path}`].error?.code === "limited")).toBe(true);
+    expect(watch.state.paused["gitlab.com"].until).toBe(T0 + CI_LIMITED_MS.gitlab);
+    readCi.mockClear();
+    await watch.look([GL], true);
+    expect(readCi).toHaveBeenCalledTimes(1);
+  });
+
+  it("slows down before the count is used up, by GitLab's own clock", async () => {
+    let left = 26;
+    const readCi = forge(1, (body) => withCount(body, left, 30));
+    const watch = new CiWatch({ readCi }, memory());
+    await watch.look([GL]);
+    expect(watch.state.paused).toEqual({});
+    left = 25;
+    vi.setSystemTime(T0 + CI_FAST_MS);
+    await watch.look([GL]);
+    const { until, refused } = watch.state.paused["gitlab.com"];
+    expect([until, refused]).toEqual([T0 + CI_FAST_MS + 30_000, false]);
+    readCi.mockClear();
+    vi.setSystemTime(until - 1);
+    await watch.look([GL]);
+    expect(readCi).not.toHaveBeenCalled();
+    // A run unfolded by the user is read all the same.
+    await watch.showJobs([{ repo: GL, run: { id: "50" } }], true);
+    expect(readCi).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads an answer with or without its headers", () => {
+    expect(splitAnswer("{}")).toEqual({ body: "{}", quota: null });
+    expect(splitAnswer("HTTP/2.0 200 OK\nDate: x\r\n\r\n{}")).toEqual({ body: "{}", quota: null });
+    expect(splitAnswer(withCount("{}\n\n", 3, 12))).toEqual({ body: "{}\n\n", quota: { limit: 100, remaining: 3, resetMs: 12_000 } });
+  });
+
+  it("says who refuses, and for how long", () => {
+    setLang("fr");
+    expect(reviewErrorText(reviewError("limited:glab:40"))).toMatch(/^GitLab demande de patienter.*dans 40 s\.$/);
+    expect(reviewErrorText(reviewError("limited:gh:"))).toMatch(/^GitHub demande de patienter.*quelques minutes\.$/);
   });
 });

@@ -6,7 +6,7 @@ import { CiWatch } from "../src/lib/ciWatch";
 import { setLang } from "../src/lib/i18n";
 import type { Board } from "../src/types";
 import { ciPage, pastFile } from "./ci";
-import { findTool, forgeAccess, readCi, refusalOf, toolError, varsToDrop } from "./forge";
+import { findTool, forgeAccess, limitError, readCi, refusalOf, toolError, varsToDrop } from "./forge";
 
 const dir = mkdtempSync(join(tmpdir(), "todoom-ci-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -115,5 +115,10 @@ describe("gh and glab launched by the command (TOD-288)", () => {
     expect(toolError("gh", "To get started, please run: gh auth login")).toBe("auth:gh");
     expect(toolError("glab", "404 Not Found")).toBe("notfound");
     expect(toolError("gh", "\n boom \nmore")).toBe("failed:boom");
+    const refused = "HTTP/1.1 429 Too Many Requests\nRatelimit-Remaining: 0\r\nRetry-After: 42\r\n\r\nRetry-After: 7\n";
+    expect(limitError("glab", "glab: HTTP 429\n", refused)).toBe("limited:glab:42");
+    expect(limitError("glab", "glab: HTTP 429\n", "Retry later\n")).toBe("limited:glab:");
+    expect(limitError("gh", "gh: API rate limit exceeded (HTTP 403)", "")).toBe("limited:gh:");
+    expect(limitError("glab", "glab: HTTP 500", refused)).toBeNull();
   });
 });
