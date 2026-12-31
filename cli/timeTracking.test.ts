@@ -38,9 +38,9 @@ describe("time worked, through the command (TOD-267)", () => {
     expect(view.time).toEqual({ minutes: 45, agentMinutes: 45, running: false });
     me.addTime("TOD-1", 15);
     expect(() => me.addTime("TOD-1", 0)).toThrow(/Durée refusée/);
-    const today = new Date();
-    const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const csv = me.timeReport(day, day, ["Todoom"]);
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    // Time counts on the day it began: just after midnight, the 45 minutes began the day before (an hour leaves a margin).
+    const csv = me.timeReport(day(new Date(Date.now() - 60 * 60_000)), day(new Date()), ["Todoom"]);
     expect(csv.trim().split("\r\n")).toHaveLength(3);
     expect(csv).toContain("Claude");
     expect(me.timeReport("2020-01-01", "2020-01-31")).not.toContain("TOD-1");
