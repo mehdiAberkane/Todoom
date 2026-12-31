@@ -28,6 +28,16 @@ export function laneOf(board: Board, card: Card, mode: Exclude<LaneMode, "">): s
   return board.labels.find((l) => card.labels.includes(l.id))?.id ?? "";
 }
 
+/** The lanes that hold cards, each with its card ids column by column, in the columns' own order. */
+export function laneRows(board: Board, mode: Exclude<LaneMode, "">, lists: Record<string, string[]>, cardById: Map<string, Card>): { lane: Lane; cells: string[][] }[] {
+  return lanesOf(board, mode)
+    .map((lane) => ({
+      lane,
+      cells: board.columns.map((col) => (lists[col.id] ?? []).filter((id) => cardById.has(id) && laneOf(board, cardById.get(id)!, mode) === lane.id)),
+    }))
+    .filter((row) => row.cells.some((cell) => cell.length));
+}
+
 /** Each board's lane mode, kept on this computer. */
 export const loadLaneMode = (boardId: string): LaneMode => {
   const v = localGet(`todoom-lanes-${boardId}`);

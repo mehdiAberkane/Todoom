@@ -40,9 +40,9 @@ import { parseCold } from "../lib/coldRead";
 import { BoardContext, contextSummary } from "./BoardContext";
 import { BulkBar, type BulkActions } from "./BulkBar";
 import { LanesView } from "./LanesView";
-import { loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
+import { laneRows, loadLaneMode, saveLaneMode, type LaneMode } from "../lib/lanes";
 import type { Attachment, Column, CustomTemplate } from "../types";
-import { focusCard, focusedCardId, isTyping, modalOpen, nextCard } from "../lib/keys";
+import { extended, focusCard, focusedCardId, isTyping, modalOpen, nextCard, nextInLanes } from "../lib/keys";
 import { blockOrders, dropTogether, movedOnTop, movedTogether, sameColumn, toggled, withHidden, withRange } from "../lib/selection";
 import { byOrder, columnSort, DUE_FILTERS, loadFilter, matchesDue, matchesQuery, dropPlan, orderColumn, saveFilter, tiedWith, type BoardFilter, type ColumnSort, type DueFilter } from "../lib/sorting";
 import { filterNames, hiddenByColumn, isFiltering } from "../lib/filterSummary";
@@ -179,6 +179,8 @@ export function BoardView({
   // Cards selected with Ctrl / Shift + click, and the last one clicked, where a Shift range starts.
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  // On a touch screen, no Ctrl nor Shift: a mode where a press selects (TOD-331).
+  const [picking, setPicking] = useState(false);
   const [newCard, setNewCard] = useState<Card | null>(null);
   // The board picked for the new card in its editor (TOD-105); this one until then.
   const [newCardBoardId, setNewCardBoardId] = useState<string | null>(null);
@@ -540,9 +542,11 @@ export function BoardView({
   });
   const clearSelection = () => {
     setSelection(new Set());
+    setPicking(false);
     anchor.current = null;
   };
   const openFromBoard = useStable((id: string) => {
+    if (picking) return selectCard(id, false);
     clearSelection();
     setOpenCardId(id);
   });
@@ -598,7 +602,7 @@ export function BoardView({
 
   // Board keys: N new card, E open, A archive, arrows from card to card.
   // Read through a ref, so the listener is set once and sees the latest board.
-  const keys = useRef({ startCard: () => {}, open: (_id: string) => {}, archive: (_id: string) => {}, columns: [] as string[][], dragging: false, lanes: false, bulkArchive: () => {}, selected: 0, selectAll: (_ids: string[]) => {} });
+  const keys = useRef({ startCard: () => {}, open: (_id: string) => {}, archive: (_id: string) => {}, columns: [] as string[][], dragging: false, lanes: null as string[][][] | null, bulkArchive: () => {}, selected: 0, selectAll: (_ids: string[]) => {}, extend: (_from: string, _to: string) => {}, select: (_id: string) => {} });
   keys.current = {
     startCard,
     open: openFromBoard,
@@ -608,10 +612,15 @@ export function BoardView({
     },
     columns: board.columns.filter((c) => !c.collapsed).map((c) => lists[c.id] ?? []),
     dragging: !!activeId,
-    lanes: !!laneMode,
+    lanes: laneMode ? laneRows(board, laneMode, lists, cardById).map((row) => row.cells.filter((_, i) => !board.columns[i].collapsed)) : null,
     bulkArchive: bulk.archive,
     selected: selected.length,
     selectAll: (ids: string[]) => setSelection(new Set(ids)),
+    extend: (from: string, to: string) => {
+      setSelection((s) => extended(s, from, to));
+      anchor.current = to;
+    },
+    select: (id: string) => selectCard(id, false),
   };
   useEffect(() => {
     const onNew = () => keys.current.startCard();
@@ -643,10 +652,15 @@ export function BoardView({
           k.archive(focused);
           setTimeout(() => focusCard(after), 50);
         }
-      } else if (key.startsWith("Arrow") && !k.dragging && !k.lanes) {
-        const target = nextCard(k.columns, focused, key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight");
+      } else if (key === "x" && focused) {
+        e.preventDefault();
+        k.select(focused);
+      } else if (key.startsWith("Arrow") && !k.dragging) {
+        const dir = key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+        const target = k.lanes ? nextInLanes(k.lanes, focused, dir) : nextCard(k.columns, focused, dir);
         if (target) {
           e.preventDefault();
+          if (e.shiftKey && focused) k.extend(focused, target);
           focusCard(target);
         }
       }
@@ -726,6 +740,9 @@ export function BoardView({
         <div className="board-tools">
           <button className="btn-primary" onClick={startCard} disabled={!board.columns.length} title={t("board.newCardTitle")}>
             {t("board.newCard")}
+          </button>
+          <button className={`btn-ghost touch-only ${picking ? "on" : ""}`} aria-pressed={picking} onClick={() => (picking ? clearSelection() : setPicking(true))} title={t("board.pickTitle")}>
+            {t("board.pick")}
           </button>
           <input aria-label={t("board.search")}
             ref={searchBox}
@@ -854,6 +871,7 @@ export function BoardView({
           blockers={blockers}
           comments={comments}
           selectedIds={selection}
+          picking={picking}
           onOpen={openFromBoard}
           onSelect={selectCard}
         />

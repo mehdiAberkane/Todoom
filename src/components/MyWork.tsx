@@ -212,6 +212,8 @@ export function MyWork({
                     key={card.id}
                     className="card"
                     tabIndex={0}
+                    role="button"
+                    data-card-id={card.id}
                     onClick={() => onOpen(board.id, card.id)}
                     onKeyDown={(e) => e.key === "Enter" && onOpen(board.id, card.id)}
                   >

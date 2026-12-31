@@ -1,5 +1,5 @@
 import type { Board, Card } from "../types";
-import { laneOf, lanesOf, type LaneMode } from "../lib/lanes";
+import { laneRows, type LaneMode } from "../lib/lanes";
 import { prioritiesOf } from "../lib/priority";
 import { refOf } from "../lib/shortid";
 import { t } from "../lib/i18n";
@@ -18,6 +18,7 @@ export function LanesView({
   blockers,
   comments,
   selectedIds,
+  picking,
   onOpen,
   onSelect,
 }: {
@@ -29,16 +30,13 @@ export function LanesView({
   blockers: Map<string, string[]>;
   comments: Record<string, unknown[]>;
   selectedIds: ReadonlySet<string>;
+  /** A press selects instead of opening (touch screens, TOD-331). */
+  picking: boolean;
   onOpen: (id: string) => void;
   onSelect: (id: string, range: boolean) => void;
 }) {
   const priorities = prioritiesOf(board);
-  const rows = lanesOf(board, mode)
-    .map((lane) => ({
-      lane,
-      cells: board.columns.map((col) => (lists[col.id] ?? []).map((id) => cardById.get(id)!).filter((c) => c && laneOf(board, c, mode) === lane.id)),
-    }))
-    .filter((row) => row.cells.some((cell) => cell.length));
+  const rows = laneRows(board, mode, lists, cardById);
 
   return (
     <div className="lanes" title={t("lanes.dragHint")}>
@@ -62,14 +60,16 @@ export function LanesView({
                   </div>
                 ) : (
                   <div key={board.columns[i].id} className="lane-cell">
-                    {cards.map((card) => (
+                    {cards.map((id) => cardById.get(id)!).map((card) => (
                       <article
                         key={card.id}
                         className={`card ${selectedIds.has(card.id) ? "selected" : ""}`}
                         tabIndex={0}
+                        role="button"
+                        aria-selected={selectedIds.has(card.id)}
                         data-card-id={card.id}
                         onClick={(e) => {
-                          if (e.ctrlKey || e.metaKey) onSelect(card.id, false);
+                          if (picking || e.ctrlKey || e.metaKey) onSelect(card.id, false);
                           else if (e.shiftKey) onSelect(card.id, true);
                           else onOpen(card.id);
                         }}

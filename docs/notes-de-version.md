@@ -28,6 +28,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Les vues enregistrées sont les mêmes sur tous tes ordinateurs**, et ne montrent plus les cartes terminées, sauf demande. Leur page affiche priorité, étiquettes et prise, les plus urgentes d'abord, et filtre par rôle de colonne et par « prise » ou « libre ». Tes vues actuelles sont reprises toutes seules.
 - **La recherche partout se filtre.** « Ouvertes seulement », un tableau ou une catégorie, une étiquette, une priorité : au choix dans la fenêtre, ou au clavier avec `tableau:TOD`, `#Sécurité` et `p1`. Une recherche s'enregistre comme vue.
 - **Trier un lot de cartes d'un coup.** Ctrl+A sélectionne toutes les cartes affichées, le menu ⋯ d'une colonne la sélectionne en entier. La barre d'actions envoie en haut de « À faire », vers un autre tableau, ou abandonne avec un motif écrit sur chaque carte. Un seul Ctrl+Z annule tout.
+- **Sélectionner sans souris.** X sélectionne la carte choisie, Maj + flèches étend la sélection, et les flèches marchent aussi en couloirs. Sur un écran tactile, le bouton « Sélectionner » permet de cocher les cartes au doigt.
 
 ## v0.41.0
 
