@@ -27,7 +27,7 @@ import { UndoToast } from "./components/UndoToast";
 import { RefusedToast } from "./components/RefusedToast";
 import { ViewPage } from "./components/ViewPage";
 import { rescheduled } from "./lib/calendar";
-import { filterFor, loadViews, saveViews, type SavedView } from "./lib/views";
+import { filterFor, forgetLocalViews, localViews, needsPage, viewsFrom, type SavedView } from "./lib/views";
 import { NO_FILTER, saveFilter } from "./lib/sorting";
 import { RoutineToast, type RoutineNotice } from "./components/RoutineToast";
 import { CaptureForm } from "./components/QuickCapture";
@@ -162,13 +162,18 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const [boardId, setBoardId] = useState(() => localGet("todoom-board"));
   // The page shown in place of a board, if any; the metrics page carries its scope ("all", a board id or "category:<id>").
   const [page, setPage] = useState<null | "settings" | "myWork" | "calendar" | "activity" | "ci" | { metrics: string } | { view: string } | { category: string }>(null);
-  // Saved views (TOD-166). `viewRound` redraws a board whose filter a view has just changed.
-  const [views, setViews] = useState(loadViews);
+  // Saved views (TOD-166), shared by every computer (TOD-329). `viewRound` redraws a board whose filter a view has just changed.
+  const views = useMemo(() => viewsFrom(appSettings.savedViews), [appSettings.savedViews]);
   const [viewRound, setViewRound] = useState(0);
-  const changeViews = (next: SavedView[]) => {
-    saveViews(next);
-    setViews(next);
-  };
+  const changeViews = (savedViews: SavedView[]) => layers.save({ ...appSettings, savedViews });
+  // Those this computer kept for itself before: added to the shared ones once, then no longer read here.
+  useEffect(() => {
+    if (incomplete || error) return;
+    const missing = localViews().filter((v) => !views.some((x) => x.id === v.id));
+    if (missing.length) changeViews([...views, ...missing]);
+    else forgetLocalViews();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the data is there, then once they are in it
+  }, [incomplete, error, views]);
   const showSettings = page === "settings";
   const showMyWork = page === "myWork";
   const showCalendar = page === "calendar";
@@ -587,7 +592,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         onDeleteView={(id) => changeViews(views.filter((v) => v.id !== id))}
         onOpenView={(view) => {
           const target = view.boardId ? activeBoards.find((b) => b.id === view.boardId) : undefined;
-          if (!target) return setPage({ view: view.id });
+          if (!target || needsPage(view)) return setPage({ view: view.id });
           saveFilter(target.id, filterFor(target, view));
           setViewRound((n) => n + 1);
           openBoard(target.id);
@@ -667,7 +672,9 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             view={shownView}
             boards={activeBoards}
             cards={data.cards}
+            comments={data.comments}
             onOpenCard={openOver}
+            onChange={(view) => changeViews(views.map((v) => (v.id === view.id ? view : v)))}
             onDelete={() => {
               changeViews(views.filter((v) => v.id !== shownView.id));
               setPage(null);

@@ -48,6 +48,14 @@ function plainTexts(card: Card, ref: string | null, said: CardComment[] | undefi
   return [...own.texts, spoken];
 }
 
+/** Whether a card holds every word of `query`, wherever each is; its short id too. An empty query takes them all. */
+export function matchesWords(query: string, board: Board, card: Card, said?: CardComment[]): boolean {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const texts = plainTexts(card, refOf(board, card), said);
+  return words.every((w) => texts.some((text) => text.includes(w)));
+}
+
 /** A short piece of `text` around the first of `words`, on one line. */
 function snippet(text: string, words: string[]): string {
   const flat = text.replace(/\s+/g, " ").trim();

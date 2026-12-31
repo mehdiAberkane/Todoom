@@ -190,6 +190,8 @@ const SETTINGS: Check[] = [
   ["cardTemplates", (v) => listOf(isTemplate)(v) && len(v) <= LIMITS.items],
   ["boardCategories", (v) => distinct(listOf(shaped([["id", isId], ["name", textUpTo(LIMITS.name, 1)]])))(v) && len(v) <= LIMITS.columns],
   ["ciMachines", (v) => distinct(listOf(shaped([["id", textUpTo(LIMITS.name, 1)], ["name", textUpTo(LIMITS.name, 1)]])))(v) && len(v) <= LIMITS.columns],
+  // What a view asks is checked loosely: a newer version's is left out by viewsFrom, it doesn't refuse the whole file.
+  ["savedViews", (v) => distinct(listOf(shaped([["id", isId], ["name", textUpTo(LIMITS.name, 1)], ["boardId", nullable(isId)], ["query", optional(textUpTo(LIMITS.itemText))], ["labels", listOf(textUpTo(LIMITS.name))], ["priorities", listOf(textUpTo(LIMITS.name))]])))(v) && len(v) <= LIMITS.columns],
   ["updatedAt", optional(isStamp)],
 ];
 
@@ -327,7 +329,7 @@ export const settingsProblem = (raw: unknown) => problem(raw, SETTINGS, false);
  * Settings that hold for the whole data folder (TOD-121): only the shared settings.json has them.
  * Turned back on by one computer, two of them would turn the same phone idea into two cards.
  */
-export const SHARED_ONLY_SETTINGS: readonly string[] = ["backgroundFile", "readingCopy", "weeklySummary", "inbox", "cardTemplates", "boardCategories", "ciMachines"];
+export const SHARED_ONLY_SETTINGS: readonly string[] = ["backgroundFile", "readingCopy", "weeklySummary", "inbox", "cardTemplates", "boardCategories", "ciMachines", "savedViews"];
 /** The settings a computer may hold for itself, over the shared ones; null there means the default value. */
 export const LOCAL_SETTINGS = SETTINGS.filter(([f]) => f !== "updatedAt" && !SHARED_ONLY_SETTINGS.includes(f)).map(
   ([f, ok]): Check => [f, (v) => v === null || ok(v)],

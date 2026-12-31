@@ -3,8 +3,8 @@ import type { Board, Card } from "../types";
 import { rescheduled, spread } from "./calendar";
 import { ringing } from "./notify";
 import { successorOf } from "./recurring";
-import { cardProblem } from "./validate";
-import { filterFor, loadViews, saveViews, viewCards, viewOf } from "./views";
+import { cardProblem, settingsProblem } from "./validate";
+import { filterFor, forgetLocalViews, localViews, needsPage, viewCards, viewOf, viewRows, viewsFrom, type SavedView } from "./views";
 
 const board = (id: string, labels: [string, string][] = []): Board =>
   ({ id, name: id, key: id.toUpperCase(), columns: [{ id: "todo", name: "À faire" }, { id: "done", name: "Terminé" }], labels: labels.map(([i, name]) => ({ id: i, name, color: "#fff" })), createdAt: "", updatedAt: "", archivedAt: null }) as Board;
@@ -57,10 +57,62 @@ describe("saved views", () => {
     expect(viewCards(board("c"), [card("e")], view)).toEqual([]);
   });
 
-  it("are read back, and a damaged list is empty", () => {
-    saveViews([view]);
-    expect(loadViews()).toEqual([view]);
+  it("are read from the settings, what isn't known left out", () => {
+    expect(viewsFrom([view, { id: "../x", name: "no" }, { id: "v2", name: "Later", roles: ["review", "new"], claim: "maybe", due: "someday", closed: 1 }])).toEqual([
+      view,
+      { id: "v2", name: "Later", boardId: null, query: "", labels: [], priorities: [], due: "", roles: ["review"] },
+    ]);
+    expect(viewsFrom("no")).toEqual([]);
+    expect(settingsProblem({ savedViews: [view, { id: "v2", name: "Later", claim: "maybe" }] })).toBeNull();
+    for (const bad of [{}, [{ id: "../x", name: "x" }], [view, view], [{ ...view, name: "" }]]) expect(settingsProblem({ savedViews: bad })).toEqual({ code: "bad_field", field: "savedViews" });
+  });
+
+  it("kept on this computer before are taken over once (TOD-329)", () => {
+    localStorage.setItem("todoom-views", JSON.stringify([view]));
+    expect(localViews()).toEqual([view]);
+    forgetLocalViews();
+    expect(localViews()).toEqual([]);
+    expect(viewsFrom(JSON.parse(localStorage.getItem("todoom-views-moved")!))).toEqual([view]);
+    // A second start doesn't lose the copy put aside.
+    forgetLocalViews();
+    expect(viewsFrom(JSON.parse(localStorage.getItem("todoom-views-moved")!))).toEqual([view]);
     localStorage.setItem("todoom-views", "{broken");
-    expect(loadViews()).toEqual([]);
+    expect(localViews()).toEqual([]);
+  });
+
+  it("show the work left, the most urgent first, unless asked for more (TOD-329)", () => {
+    const at = { ...board("a"), columns: [{ id: "todo", name: "À faire" }, { id: "rev", name: "A verifier" }, { id: "done", name: "Terminé" }, { id: "off", name: "Abandonné" }] } as Board;
+    const p1 = { priority: "p1" };
+    const cards = {
+      a: [
+        card("low", { priority: "p3" }),
+        card("none"),
+        card("late", { ...p1, due: "2026-12-09" }),
+        card("soon", { ...p1, due: "2026-12-08", claimedBy: { host: "PC", at: "" } }),
+        card("rev", { ...p1, columnId: "rev" }),
+        card("done", { ...p1, columnId: "done" }),
+        card("off", { ...p1, columnId: "off" }),
+        card("old", { ...p1, archivedAt: "2026-12-01" }),
+      ],
+      b: [card("other", { ...p1, boardId: "b", title: "Café crème" })],
+    };
+    const all: SavedView = { id: "v", name: "P1", boardId: null, query: "", labels: [], priorities: [], due: "" };
+    const ids = (extra: Partial<SavedView> = {}, comments = {}) => viewRows({ ...all, ...extra }, [at, board("b")], cards, comments).map((r) => r.card.id);
+    expect(ids()).toEqual(["soon", "late", "rev", "other", "low", "none"]);
+    expect(ids({ priorities: ["P1"] })).toEqual(["soon", "late", "rev", "other"]);
+    expect(ids({ priorities: ["P1"], closed: true }).sort()).toEqual(["done", "late", "off", "other", "rev", "soon"]);
+    expect(ids({ roles: ["review", "done"] })).toEqual(["rev", "done"]);
+    expect(ids({ claim: "taken" })).toEqual(["soon"]);
+    expect(ids({ claim: "free", boardId: "b" })).toEqual(["other"]);
+    // Words as the search finds them, in the comments too.
+    expect(ids({ query: "creme cafe" })).toEqual(["other"]);
+    expect(ids({ query: "relu" }, { low: [{ text: "Relu hier" }] })).toEqual(["low"]);
+    expect([needsPage(all), needsPage({ ...all, claim: "free" }), needsPage({ ...all, roles: ["done"] })]).toEqual([false, true, true]);
+  });
+
+  it("keep the group they were made on (TOD-266)", () => {
+    const grouped = viewOf("v3", "Lot", a, { query: "", labels: [], priorities: [], due: "", parent: "p" }, false);
+    expect(filterFor(a, grouped).parent).toBe("p");
+    expect(viewCards(a, [card("p"), card("in", { links: [{ type: "partOf", cardId: "p" }] }), card("out")], grouped).map((c) => c.id)).toEqual(["p", "in"]);
   });
 });

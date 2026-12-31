@@ -276,7 +276,31 @@ export interface AppSettings {
   boardCategories?: BoardCategory[];
   /** Names the user gave to the machines that run the CI (TOD-294), in place of the detected ones. */
   ciMachines?: MachineName[];
+  /** Saved views (TOD-166), shared by every computer since TOD-329. */
+  savedViews?: SavedView[];
   updatedAt: string;
+}
+
+/** A filter given a name (views.ts), on one board or on all of them. */
+export interface SavedView {
+  id: string;
+  name: string;
+  /** The board it filters, or null for every board. */
+  boardId: string | null;
+  query: string;
+  /** Label names. */
+  labels: string[];
+  /** Priority level names. */
+  priorities: string[];
+  due: "" | "overdue" | "today" | "week" | "none";
+  /** The finished and abandoned cards too: left out unless asked for (TOD-329). */
+  closed?: boolean;
+  /** Only the columns that have one of these roles. */
+  roles?: ("todo" | "doing" | "review" | "done" | "abandoned")[];
+  /** Only the cards somebody works on, or only the others. */
+  claim?: "taken" | "free";
+  /** Only a parent card and those grouped under it. */
+  parent?: string;
 }
 
 /** A machine of the CI page, by what the forge knows it by (ciMachines.ts). */

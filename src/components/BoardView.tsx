@@ -747,7 +747,7 @@ export function BoardView({
             {filtering && (
               <SaveView
                 onSave={(name, everyBoard) =>
-                  onSaveView(viewOf(uid(), name, board, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter }, everyBoard))
+                  onSaveView(viewOf(uid(), name, board, { query, labels: labelFilter, priorities: priorityFilter, due: dueFilter, parent: parentFilter ?? undefined }, everyBoard))
                 }
               />
             )}

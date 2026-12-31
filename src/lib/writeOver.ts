@@ -128,6 +128,7 @@ export function mergeSettings(base: Json, ours: Json, theirs: Json, decided?: st
   for (const [field, key] of [
     ["boardCategories", "id"],
     ["ciMachines", "id"],
+    ["savedViews", "id"],
     ["cardTemplates", "name"],
   ] as const) {
     if (same(base[field], ours[field]) || ours[field] === undefined) continue;
