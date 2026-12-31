@@ -861,6 +861,31 @@ class RobustTicketTest(unittest.TestCase):
         card = agent.read_json(self.path)
         self.assertEqual((card["columnId"], card["claimedBy"]), ("c4", None))
 
+    def test_a_turn_reads_only_the_cards_that_changed(self):
+        self.card(columnId="c3")
+        for i in range(20):
+            agent.write_json(self.board / "cards" / f"n{i}.json", {"id": f"n{i}", "title": "N", "columnId": "c3"})
+        real, read = agent.load_json, []
+        with mock.patch.object(agent, "load_json", side_effect=lambda p: (read.append(Path(p).name), real(p))[1]), \
+             mock.patch.object(agent, "write_status"), mock.patch.object(agent, "process", return_value=False) as process:
+            agent.tick()
+            self.assertEqual(len([n for n in read if n != "board.json"]) >= 21, True)
+            read.clear()
+            agent.tick()
+            self.assertEqual(read, ["board.json"])  # nothing moved: the board once, no card
+            read.clear()
+            self.card(columnId="c1")
+            (self.board / "cards" / "n3.json").unlink()
+            agent.tick()
+            self.assertEqual(sorted(read), ["board.json", "x.json"])
+            self.assertEqual(process.call_args.args[1]["id"], "x")
+            # One that can't be read is tried again at each turn: Drive may only have been holding it.
+            (self.board / "cards" / "bad.json").write_text("{", encoding="utf-8")
+            for _ in range(2):
+                read.clear()
+                agent.tick()
+                self.assertIn("bad.json", read)
+
     def test_a_badly_encoded_file_does_not_stop_the_loop(self):
         self.card()
         (self.board / "cards" / "y.json").write_bytes(b'{"id": "y", "title": "\xff\xfe"}')
@@ -1129,29 +1154,23 @@ class ClaimTest(unittest.TestCase):
         mine = {"id": "a", "columnId": "c1", "claimedBy": {**agent.AUTHOR, "at": "x"}}
         free = {"id": "b", "columnId": "c1"}
         theirs = {"id": "c", "title": "C", "columnId": "c1", "claimedBy": {"host": agent.HOST, "agent": "Claude", "at": "x"}}
-        files = {"board.json": board, "a.json": mine, "b.json": free, "c.json": theirs}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name) / "boards" / "b"
+        (folder / "cards").mkdir(parents=True)
+        agent.write_json(folder / "board.json", board)
+        for card in (mine, free, theirs):
+            agent.write_json(folder / "cards" / f"{card['id']}.json", card)
 
-        class FakePath:
-            def __init__(self, name):
-                self.name = name
-                self.stem = name.removesuffix(".json")
-
-            def __truediv__(self, other):
-                return FakePath(other)
-
-            def glob(self, _):
-                return [FakePath(n) for n in ("a.json", "b.json", "c.json")]
-
-        with mock.patch.object(agent, "BOARD_DIR", FakePath("board")), \
-             mock.patch.object(agent, "read_json", side_effect=lambda p: files.get(p.name, board)), \
-             mock.patch.object(agent, "ensure_columns", return_value=cols), \
-             mock.patch.object(agent, "write_status"), \
-             mock.patch.object(agent, "process", return_value=False) as process:
-            agent.tick()
-        # Left by process (False): the next one is tried in the same turn.
-        self.assertEqual(sorted(call.args[1]["id"] for call in process.call_args_list), ["a", "b"])
-        with mock.patch.object(agent, "BOARD_DIR", FakePath("board")),              mock.patch.object(agent, "read_json", side_effect=lambda p: files.get(p.name, board)),              mock.patch.object(agent, "ensure_columns", return_value=cols),              mock.patch.object(agent, "write_status"),              mock.patch.object(agent, "process", return_value=True) as process:
-            agent.tick()
+        for taken, tried in ((False, ["a", "b"]), (True, None)):
+            with mock.patch.object(agent, "BOARD_DIR", folder), \
+                 mock.patch.object(agent, "write_status"), \
+                 mock.patch.object(agent, "recover"), \
+                 mock.patch.object(agent, "process", return_value=taken) as process:
+                agent.tick()
+            if tried:
+                # Left by process (False): the next one is tried in the same turn.
+                self.assertEqual(sorted(call.args[1]["id"] for call in process.call_args_list), tried)
         # One ticket per turn: the next turn reads the board afresh.
         self.assertEqual(len(process.call_args_list), 1)
 
