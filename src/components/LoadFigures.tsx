@@ -1,5 +1,5 @@
 import type { Board, Card } from "../types";
-import { DRAW_BOUND_MS, formatBytes, mostDone, SIZE_BOUND, sizeAgo, type LoadStats } from "../lib/loadStats";
+import { DRAW_BOUND_MS, formatBytes, LISTING_BOUND_MS, mostDone, RECEIVE_BOUND_MS, receiveMs, SIZE_BOUND, sizeAgo, type LoadStats } from "../lib/loadStats";
 import { formatDateTime } from "../lib/utils";
 import { locale, t } from "../lib/i18n";
 
@@ -21,6 +21,7 @@ export function LoadFigures({ stats, boards, cards }: { stats: LoadStats | null;
   const growth = (then: { bytes: number } | null, key: "load.statsWeek" | "load.statsMonth") =>
     then && <li>{t(key, { size: formatBytes(then.bytes, lang), diff: `${stats.bytes >= then.bytes ? "+" : "−"}${formatBytes(Math.abs(stats.bytes - then.bytes), lang)}` })}</li>;
   const done = mostDone(boards, cards);
+  const received = receiveMs(stats);
   return (
     <div className="load-figures">
       <p className="muted">{t("load.statsAt", { date: formatDateTime(stats.at) })}</p>
@@ -33,10 +34,15 @@ export function LoadFigures({ stats, boards, cards }: { stats: LoadStats | null;
             <Bound ok={stats.drawnMs <= DRAW_BOUND_MS}>{t("load.statsDrawn", { ms: stats.drawnMs, bound: DRAW_BOUND_MS })}</Bound>
           </li>
         )}
-        <li>{t("load.statsReceived", { ms: stats.receivedMs })}</li>
+        <li>{received === null ? t("load.statsReceived", { ms: stats.receivedMs }) : <Bound ok={received <= RECEIVE_BOUND_MS}>{t("load.statsReceivedBound", { ms: received, bound: RECEIVE_BOUND_MS })}</Bound>}</li>
         {stats.server && (
           <li>
-            {t("load.statsServer", { listed: stats.server.listed, listing: stats.server.listingMs, total: stats.server.totalMs, read: stats.server.read, cached: stats.server.cached })}
+            <Bound ok={stats.server.listingMs <= LISTING_BOUND_MS}>{t("load.statsListing", { listed: stats.server.listed.toLocaleString(lang), ms: stats.server.listingMs, bound: LISTING_BOUND_MS })}</Bound>
+          </li>
+        )}
+        {stats.server && (
+          <li>
+            {t("load.statsServer", { total: stats.server.totalMs, read: stats.server.read, cached: stats.server.cached })}
           </li>
         )}
         {growth(week, "load.statsWeek")}

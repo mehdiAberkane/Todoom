@@ -31,6 +31,16 @@ export function heavyDoneColumns(boards: Board[], cardsOf: (boardId: string) => 
     .sort((a, b) => b.count - a.count);
 }
 
+/** The boards of these columns with the archiving set on each of them, once per board (TOD-316). */
+export function archivingHeavy(heavy: HeavyDone[], days = DONE_ARCHIVE_DAYS): Board[] {
+  const boards = new Map(heavy.map(({ board }) => [board.id, board]));
+  for (const { board, column } of heavy) {
+    const at = boards.get(board.id)!;
+    boards.set(board.id, { ...at, columns: at.columns.map((c) => (c.id === column.id ? { ...c, archiveAfter: days } : c)) });
+  }
+  return [...boards.values()];
+}
+
 const DAY_MS = 86_400_000;
 
 /**

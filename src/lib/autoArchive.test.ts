@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card, HistoryEvent } from "../types";
-import { DONE_ARCHIVE_DAYS, dueForArchive, enteredAt, heavyDoneColumns } from "./autoArchive";
+import { archivingHeavy, DONE_ARCHIVE_DAYS, dueForArchive, enteredAt, heavyDoneColumns } from "./autoArchive";
 
 const board = {
   id: "b",
@@ -81,5 +81,15 @@ describe("boards that keep many finished cards (TOD-246)", () => {
     expect(heavy.map((h) => [h.board.name, h.column.name, h.count])).toEqual([["Kanade", "Fini", 120]]);
     expect(heavyDoneColumns([fewer], (id) => cards[id] ?? [], 50).map((h) => h.count)).toEqual([99]);
     expect(DONE_ARCHIVE_DAYS).toBe(30);
+  });
+
+  it("sets them all at once, each board once whatever its columns (TOD-316)", () => {
+    const column = (id: string, archiveAfter?: number) => ({ id, name: id, ...(archiveAfter ? { archiveAfter } : {}) });
+    const one = { id: "b1", columns: [column("todo"), column("done"), column("done2")] } as Board;
+    const two = { id: "b2", columns: [column("done")] } as Board;
+    const heavy = [{ board: one, column: one.columns[1], count: 200 }, { board: two, column: two.columns[0], count: 150 }, { board: one, column: one.columns[2], count: 100 }];
+    const saved = archivingHeavy(heavy);
+    expect(saved.map((b) => [b.id, b.columns.map((c) => c.archiveAfter)])).toEqual([["b1", [undefined, 30, 30]], ["b2", [30]]]);
+    expect(one.columns[1].archiveAfter).toBeUndefined();
   });
 });

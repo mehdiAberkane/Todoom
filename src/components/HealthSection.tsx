@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Data } from "../lib/loadFolder";
 import type { Board, Card } from "../types";
-import { DONE_ARCHIVE_DAYS, heavyDoneColumns } from "../lib/autoArchive";
+import { archivingHeavy, DONE_ARCHIVE_DAYS, heavyDoneColumns } from "../lib/autoArchive";
 import { backend } from "../lib/backend";
 import { cardProblem } from "../lib/validate";
 import { diagnose, differences, findingText, FOLLOWERS, withCopy, type Finding, type Follower } from "../lib/doctor";
@@ -63,6 +63,7 @@ export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJourna
 
   // Boards that keep many finished cards and archive none (TOD-246): offered, never done on their own.
   const heavy = heavyDoneColumns(data.boards, (id) => data.cards[id] ?? []);
+  const heavyBoards = archivingHeavy(heavy);
 
   return (
     <section className="settings-section">
@@ -95,6 +96,17 @@ export function HealthSection({ data, backups, onSave, onSaveBoard, onOpenJourna
               </li>
             ))}
           </ul>
+          {heavyBoards.length > 1 && (
+            <button
+              className="btn-ghost small"
+              onClick={() => {
+                heavyBoards.forEach(onSaveBoard);
+                setMessage({ text: t("health.heavyAllDone", { n: heavyBoards.length, days: DONE_ARCHIVE_DAYS }) });
+              }}
+            >
+              {t("health.heavyArchiveAll", { n: heavyBoards.length, days: DONE_ARCHIVE_DAYS })}
+            </button>
+          )}
         </div>
       )}
       <div className="settings-row">
