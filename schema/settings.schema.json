@@ -182,6 +182,28 @@
         }
       }
     },
+    "savedViews": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Saved views: a filter given a name, on one board or on all of them. Shared by every computer.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "boardId": { "type": ["string", "null"], "description": "The board it filters; null: every board." },
+          "query": { "type": "string", "maxLength": 2000, "description": "Words a card must all hold: short id, title, description, checklist, comments." },
+          "labels": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "description": "Label names, every one required." },
+          "priorities": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "description": "Priority level names, one of them is enough." },
+          "due": { "type": "string", "description": "overdue, today, week, none, or empty for any." },
+          "closed": { "type": "boolean", "description": "The finished and abandoned cards too. Default false: the work left only." },
+          "roles": { "type": "array", "items": { "type": "string" }, "description": "Only the columns that have one of these roles: todo, doing, review, done, abandoned." },
+          "claim": { "type": "string", "description": "taken: only the cards somebody works on; free: only the others." },
+          "parent": { "type": "string", "description": "Only this parent card and those grouped under it." }
+        }
+      }
+    },
     "updatedAt": {
       "type": "string"
     }

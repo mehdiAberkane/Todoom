@@ -1580,6 +1580,25 @@ button.ci-box:hover, .ci-box[aria-expanded="true"] { border-color: var(--box, va
 
 .view-title {
   flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
+  align-items: baseline;
+  min-width: 0;
+}
+.view-priority {
+  flex: 0 0 2.4rem;
+}
+.view-filters,
+.view-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: center;
+  font-size: 13px;
+}
+.view-roles {
+  gap: 0.3rem;
 }
 
 /* A card that started before its due date: the days on the way. */

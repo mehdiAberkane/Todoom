@@ -25,6 +25,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **`todoom serve` ne relit plus tout le dossier.** Enregistrer une carte ne fait relire qu'elle, et le dossier n'est plus relisté en entier toutes les 3 secondes : le système dit ce qui a changé, avec une vérification complète une fois par minute.
 - **Des instantanés cinq fois plus légers.** Ils sont maintenant compressés sur le disque ; les anciens restent lisibles et se restaurent comme avant.
 - **Santé du dossier : archiver partout d'un seul clic.** Quand plusieurs tableaux gardent beaucoup de cartes terminées, un bouton règle l'archivage après 30 jours sur tous. Les temps de lecture du dossier y sont comparés à leurs repères.
+- **Les vues enregistrées sont les mêmes sur tous tes ordinateurs**, et ne montrent plus les cartes terminées, sauf demande. Leur page affiche priorité, étiquettes et prise, les plus urgentes d'abord, et filtre par rôle de colonne et par « prise » ou « libre ». Tes vues actuelles sont reprises toutes seules.
 
 ## v0.41.0
 

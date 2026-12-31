@@ -171,7 +171,7 @@ En bref :
 
 ```
 Todoom/
-  settings.json                                     paramètres partagés (la base ; chaque ordinateur garde les siens hors de Drive), dont les catégories de tableaux
+  settings.json                                     paramètres partagés (la base ; chaque ordinateur garde les siens hors de Drive), dont les catégories de tableaux et les vues enregistrées
   background-<empreinte>.json                       image de fond partagée ; settings.json ne garde que son nom (backgroundFile)
   .presence/<ordinateur>.json                       « aussi ouvert sur… »
   boards/<idTableau>/board.json                     nom, clé, colonnes, étiquettes, contexte, dépôt
