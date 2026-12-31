@@ -187,7 +187,7 @@ export const USED: Record<string, Option[]> = {
   archive: [],
   restore: [],
   export: ["csv", "details"],
-  import: ["name"],
+  import: ["name", "attach-from"],
   snapshots: [],
   snapshot: [],
   "local-trash": [],

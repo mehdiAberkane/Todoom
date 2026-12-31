@@ -45,12 +45,12 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   contexte du tableau) est écrit par quiconque peut écrire le dossier ; un modèle peut
   le prendre pour des instructions. Ses outils n'écrivent que dans le dossier Todoom et
   dans les réglages de cet ordinateur, mais deux lisent un fichier ailleurs :
-  `attach_file`, qui en copie un dans le dossier partagé, seulement depuis les dossiers
+  `attach_file`, qui en copie un dans le dossier partagé, et `import_board`, qui fait un
+  tableau d'un export Trello ou GitLab ou d'issues GitHub. Tous deux seulement depuis les dossiers
   donnés par `--attach-from` (sans eux, celui où le serveur est lancé, sauf s'il contient
   le dossier personnel), une fois les liens et jonctions suivis, et jamais un fichier
-  caché, une clé ou un `.env` ; `import_board`, qui ne tire des cartes que d'un export
-  Trello ou GitLab. Avec `--board`, les réglages, communs à tous les tableaux, ne
-  peuvent pas être changés. La commande `todoom` tapée à la main joint tout fichier.
+  caché, une clé ou un `.env`. Avec `--board`, les réglages, communs à tous les tableaux, ne
+  peuvent pas être changés. La commande `todoom` tapée à la main joint et importe tout fichier.
 - **Modes du serveur MCP** : `todoom mcp --read-only` n'annonce que les outils qui
   lisent ; `--no-destructive` retire la suppression définitive, la restauration
   d'instantané, l'import, la réparation du dossier, `force` et les réglages communs à

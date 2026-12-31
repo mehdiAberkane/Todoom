@@ -158,7 +158,7 @@ export function strictInput(tool: string, shape: z.ZodRawShape) {
 
 export interface McpOptions {
   board?: string;
-  /** Folders attach_file may read (--attach-from). */
+  /** Folders attach_file and import_board may read (--attach-from). */
   attachFrom?: string[];
   /** Deletions for good without the 24 h wait (--allow-immediate-delete). */
   immediateDelete?: boolean;
@@ -1419,14 +1419,14 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     {
       title: "Import a board",
       description:
-        "Makes a new board from a file of this computer, as the app's « Importer »: a Trello board exported as JSON, GitLab issues (the CSV of « Export as CSV », or the JSON of the issues API), or GitHub issues (the JSON of the issues API, or of `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments`: the repository becomes the board's, each card keeps its issue's address). Columns, labels, cards, checklists and comments are brought over; nothing is written if a card is refused. Only when the user asks for it. Refused if a board of that name exists: give another name.",
+        "Makes a new board from a file of this computer, as the app's « Importer »: a Trello board exported as JSON, GitLab issues (the CSV of « Export as CSV », or the JSON of the issues API), or GitHub issues (the JSON of the issues API, or of `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments`: the repository becomes the board's, each card keeps its issue's address). Columns, labels, cards, checklists and comments are brought over; nothing is written if a card is refused. Only when the user asks for it, and only a file of the folders the server allows (--attach-from, else the folder it was started in), never a hidden file or a key. Refused if a board of that name exists: give another name.",
       inputSchema: {
-        path: z.string().describe("Absolute path of the file on this computer (20 MB at most)"),
+        path: z.string().describe("Absolute path of the file on this computer, inside an allowed folder (20 MB at most)"),
         name: z.string().optional().describe("Name of the new board; the one in the file if left out"),
       },
       annotations: writes,
     },
-    ({ path, name }) => run(() => store.importBoard(path, { name })),
+    ({ path, name }) => run(() => store.importBoard(attachable(path, roots, "import"), { name })),
   );
 
   server.registerTool(
