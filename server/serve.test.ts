@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -198,6 +198,13 @@ describe("todoom serve (TOD-144)", () => {
 
     await b.writeReading("Semaine.md", "# ok");
     expect(await b.listReading()).toEqual(["Semaine.md"]);
+    // The same text again leaves the file alone (TOD-315).
+    const summary = join(dataDir, "lecture", "Semaine.md");
+    utimesSync(summary, 1_000, 1_000);
+    await b.writeReading("Semaine.md", "# ok");
+    expect(statSync(summary).mtimeMs).toBe(1_000_000);
+    await b.writeReading("Semaine.md", "# no");
+    expect(readFileSync(summary, "utf8")).toBe("# no");
     await expect(b.writeReading("../x.md", "no")).rejects.toThrow();
     await b.removeReading("Semaine.md");
 

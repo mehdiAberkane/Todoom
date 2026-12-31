@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
 import { boardReading, readingChanges, readingFiles, readingName, todayReading } from "./reading";
+import { readingDelay } from "./readingWriter";
 
 beforeAll(() => setLang("fr"));
 
@@ -66,6 +67,22 @@ describe("reading files", () => {
     expect(text).toContain("== Aujourd'hui (1) ==\n\n- TOD-2  now");
     expect(text).toContain("== 7 prochains jours (0) ==\n\n  (rien)");
     expect(text).toContain("== Mon travail ==\n\nTodoom · En cours\n- TOD-5  wip");
+  });
+
+  it("give the same text all day for the same cards (TOD-315)", () => {
+    const cards = { b1: [card("late", { number: 1, due: "2026-11-19" })] };
+    const at = (hour: number, day = 22) => todayReading([board()], cards, ["En cours"], new Date(2026, 10, day, hour));
+    expect(at(9)).toContain("Aujourd'hui (dimanche 22 novembre 2026)");
+    expect(at(18)).toBe(at(9));
+    expect(at(9, 23)).not.toBe(at(9));
+  });
+
+  it("wait a moment after a change made here, minutes after one from the folder (TOD-315)", () => {
+    expect(readingDelay(true, 0, 1_000, 60_000)).toBe(4_000);
+    expect(readingDelay(false, 0, 0, 60_000)).toBe(180_000);
+    // Other changes meanwhile don't put it off: counted from the first one.
+    expect(readingDelay(false, 0, 100_000, 60_000)).toBe(80_000);
+    expect(readingDelay(false, 0, 900_000, 60_000)).toBe(4_000);
   });
 
   it("make one file per board on the list, a twin name told apart", () => {
