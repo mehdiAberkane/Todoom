@@ -18,6 +18,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **`todoom serve` n'écrit plus le nom du sujet ntfy dans son journal**, seulement ses deux premières lettres : sans jeton, ce nom est le seul secret du sujet. Si tu as déjà partagé un journal du serveur, change de sujet.
 - **Agent Python : ses réglages et son journal quittent le dépôt**, pour le dossier local de l'application (`fr.devsecopsforce.todoom/agent`). Dans un dépôt rangé sous le dossier d'un serveur web (XAMPP), n'importe quelle page locale pouvait les lire. L'agent les déplace lui-même à son prochain lancement.
 - **Un agent crée un lot de cartes déjà rangées.** `create_cards` accepte une carte parente pour tout le lot (ou par carte) et la checklist de chacune, en un seul appel ; `create_card` accepte aussi une checklist. Une parente introuvable, et aucune carte n'est créée.
+- **Un agent repère les doublons.** `search_cards` peut chercher dans un seul tableau, archives comprises, en un appel, et dit si chaque carte est ouverte, terminée, abandonnée ou archivée. Quand un agent crée une carte dont le titre ressemble à une autre, même terminée ou refusée, la réponse la lui montre.
 
 ## v0.41.0
 

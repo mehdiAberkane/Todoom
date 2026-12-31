@@ -8,6 +8,7 @@ import { boardProblem, cardProblem, isId, MAX_DATA_FILE_BYTES, type IssueReason,
 import { cardFileId, conflictDestination, isBoardFile, isNewerFile } from "../../src/lib/conflicts";
 import { nextUpdatedAt } from "../../src/lib/ids";
 import { priorityOf } from "../../src/lib/priority";
+import { columnRole } from "../../src/lib/links";
 import { deriveKey, keyHolder, parseRef, refOf, reservedKeys } from "../../src/lib/shortid";
 import { capped, changesBetween, eventsFor, historyPath, writerName } from "../../src/lib/activity";
 import { branchName, safeBranch } from "../../src/lib/dev";
@@ -975,6 +976,14 @@ export abstract class FolderStore {
   protected summary(card: Card, board: Board) {
     const v = this.view(card, board);
     return { id: v.id, ref: v.ref, board: v.board, column: v.column, title: v.title, priority: v.priority, labels: v.labels, due: v.due, claimedBy: v.claimedBy ? claimLabel(v.claimedBy) : null, updatedAt: v.updatedAt };
+  }
+
+  /** Where a card stands, to tell an idea already done or refused from one still to do (TOD-327). */
+  protected stateOf(card: Card, board: Board): "archived" | "done" | "abandoned" | "open" {
+    if (card.archivedAt) return "archived";
+    const column = board.columns.find((c) => c.id === card.columnId);
+    const role = column && columnRole(column);
+    return role === "done" || role === "abandoned" ? role : "open";
   }
 
   /**

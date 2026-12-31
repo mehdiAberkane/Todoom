@@ -34,7 +34,8 @@ export function creationTools(server: McpServer, store: Store) {
       run(() => {
         const card = store.create(board, title, { column, description, labels, createLabels, priority, due, template, parent, checklist, needPriority: true });
         const suggestion = store.labelSuggestion(board, [card]);
-        return suggestion ? { ...card, suggestion } : card;
+        const similar = store.similarCards(board, [card]);
+        return { ...card, ...(suggestion ? { suggestion } : {}), ...(similar ? { similar } : {}) };
       }),
   );
 
@@ -67,14 +68,17 @@ export function creationTools(server: McpServer, store: Store) {
       annotations: writes,
     },
     ({ board, cards, createLabels, parent }) => {
-      let suggestion: ReturnType<Store["labelSuggestion"]> = null;
+      const beside: object[] = [];
       const result = run(() => {
         const made = store.createMany(board, cards, { createLabels, parent, needPriority: true });
-        suggestion = store.labelSuggestion(board, made);
+        const suggestion = store.labelSuggestion(board, made);
+        const similar = store.similarCards(board, made);
+        if (suggestion) beside.push({ suggestion });
+        if (similar) beside.push({ similar });
         return made.map((c) => ({ id: c.id, ref: c.ref, title: c.title, column: c.column }));
       });
       // Beside the list, which stays the array it was.
-      if (suggestion) result.content.push({ type: "text", text: JSON.stringify({ suggestion }, null, 2) });
+      for (const note of beside) result.content.push({ type: "text", text: JSON.stringify(note, null, 2) });
       return result;
     },
   );

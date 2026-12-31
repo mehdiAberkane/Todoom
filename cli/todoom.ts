@@ -124,9 +124,10 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom checklist <carte> [--add <texte>]... [--check <élément>]... [--uncheck <élément>]... [--remove <élément>]...
                                               élément : position (1 = le premier), identifiant
                                               ou début unique du texte
-  todoom search [<texte>] [--archived]        cartes de tous les tableaux : texte dans le titre, la
-        [--label <nom>] [--priority <nom>]    description, la checklist ou les commentaires,
-        [--column <nom>] [--claimed <nom>]    et/ou filtres
+  todoom search [<texte>] [--board <tableau>] cartes de tous les tableaux, ou d'un seul : texte dans
+        [--archived | --with-archived]        le titre, la description, la checklist ou les
+        [--label <nom>] [--priority <nom>]    commentaires, et/ou filtres ; --archived : les cartes
+        [--column <nom>] [--claimed <nom>]    archivées seulement, --with-archived : avec les autres
         [--since AAAA-MM-JJ]
   todoom doctor [--fix]                       ce qui cloche dans le dossier ; --fix fusionne les
                                               copies de conflit et enlève les temporaires
@@ -280,11 +281,13 @@ export async function main(argv: string[]): Promise<number> {
   const byAgent = runByAgent({ tty: !!process.stdin.isTTY, agent: process.env.TODOOM_AGENT, as: o.as, byHand: o["by-hand"] });
   const deletion: DeletionGuard = byAgent ? { minAgeMs: AGENT_DELETE_DELAY_MS, snapshotFirst: true } : {};
 
-  /** Shows new cards; an agent that gave them no label is told those of the board, on the error output (TOD-283). */
+  /** Shows new cards; an agent is told the board's labels if it gave none (TOD-283), and the cards with a near title (TOD-327), on the error output. */
   const created = (board: string, made: CardView | CardView[]) => {
     out(made);
     const suggestion = byAgent ? store().labelSuggestion(board, [made].flat()) : null;
     if (suggestion) console.error(JSON.stringify({ suggestion }));
+    const similar = byAgent ? store().similarCards(board, [made].flat()) : null;
+    if (similar) console.error(JSON.stringify({ similar }));
   };
 
   // Older than the app of this computer (TOD-263): said once, on the error output, JSON untouched.
@@ -563,8 +566,8 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "search":
-      await store().warm({ comments: true });
-      out(store().search(rest.join(" "), { archived: o.archived, label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
+      await store().warm({ comments: true, board: o.board });
+      out(store().search(rest.join(" "), { board: o.board, archived: o.archived, withArchived: o["with-archived"], label: o.label?.[0], priority: o.priority, column: o.column, claimedBy: o.claimed, since: o.since }));
       return 0;
 
     case "doctor":

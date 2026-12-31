@@ -926,12 +926,14 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   server.registerTool(
     "search_cards",
     {
-      title: "Search every board",
+      title: "Search the boards",
       description:
-        "Cards of every board (not in the trash) holding the text in their title, description, checklist or comments (case and accents ignored), and/or passing the filters; each board in the order the app shows it, without their descriptions (use get_card). Give a text, a filter, or both.",
+        "Cards of every board (not in the trash), or of one, holding the text in their title, description, checklist or comments (case and accents ignored), and/or passing the filters; each board in the order the app shows it, without their descriptions (use get_card), with its state: open, done, abandoned or archived. Give a text, a filter, or both.",
       inputSchema: {
         text: z.string().optional(),
-        archived: z.boolean().optional().describe("Search the archived cards instead"),
+        board: z.string().optional().describe("Only this board"),
+        archived: z.boolean().optional().describe("Search the archived cards instead of the others"),
+        withArchived: z.boolean().optional().describe("Search the archived cards with the others, in one call: to check that an idea was not already proposed, done or refused"),
         label: z.string().optional().describe("Only cards with this label"),
         priority: z.string().optional().describe("Only cards of this priority"),
         column: z.string().optional().describe("Only cards in this column"),
@@ -946,7 +948,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       // given twice because the folder moved between two pages (TOD-249).
       const asked = JSON.stringify([text ?? "", filters]);
       const kept = cursor && lastSearch?.asked === asked && Date.now() - lastSearch.at < SEARCH_KEPT_MS ? lastSearch.found : undefined;
-      if (!kept) await warmed(() => store.warm({ comments: !!text }));
+      if (!kept) await warmed(() => store.warm({ comments: !!text, board: filters.board }));
       return runPage(() => {
         const found = kept ?? store.search(text ?? "", filters);
         lastSearch = { asked, found, at: Date.now() };

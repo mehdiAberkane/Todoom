@@ -99,6 +99,45 @@ describe("search (TOD-164)", () => {
   });
 });
 
+describe("an idea already there (TOD-327)", () => {
+  const columns = ["À faire", "Terminé", "Abandonné"].map((name, i) => ({ id: `c${i}`, name }));
+  const board = (id: string, name: string, key: string) => {
+    mkdirSync(join(dir, "boards", id), { recursive: true });
+    writeFileSync(join(dir, "boards", id, "board.json"), JSON.stringify({ id, name, key, columns, labels: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }));
+  };
+  beforeEach(() => {
+    board("b", "Todoom", "TOD");
+    board("o", "Autre", "AUT");
+    store.createMany("Todoom", [{ title: "Compresser les instantanés" }, { title: "Compresser les images", column: "Terminé" }, { title: "Compresser le journal", column: "Abandonné" }, { title: "Rien à voir" }]);
+    store.create("Autre", "Compresser ailleurs");
+    store.archive("TOD-1");
+  });
+
+  it("searches one board, its archives included, and says where each card stands", () => {
+    const found = (opts: object) => store.search("compresser", opts).map((c) => [c.ref, c.state]);
+    expect(found({ board: "todoom", withArchived: true }).sort()).toEqual([["TOD-1", "archived"], ["TOD-2", "done"], ["TOD-3", "abandoned"]]);
+    expect(found({ board: "Todoom" })).toHaveLength(2);
+    expect(found({ board: "Todoom", archived: true })).toEqual([["TOD-1", "archived"]]);
+    expect(found({})).toHaveLength(3);
+    expect(() => found({ board: "Nulle part" })).toThrow(/introuvable/);
+  });
+
+  it("names the cards with a near title in the answer to a creation, which goes ahead", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(dir, {}).connect(a);
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(b);
+    const call = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content.map((c) => JSON.parse(c.text));
+    const [one] = await call("create_card", { board: "Todoom", title: "[Idée] Compresser chaque instantané", priority: "P2" });
+    expect(one).toMatchObject({ ref: "TOD-5", similar: { cards: [{ card: "TOD-5", near: [{ ref: "TOD-1", state: "archived" }] }] } });
+    const [made, ...beside] = await call("create_cards", { board: "Todoom", cards: [{ title: "Journal : le compresser", priority: "P2" }, { title: "Tout autre chose", priority: "P2" }] });
+    expect(made).toHaveLength(2);
+    expect(beside.find((n) => n.similar).similar.cards).toMatchObject([{ card: "TOD-6", near: [{ ref: "TOD-3", column: "Abandonné", state: "abandoned" }] }]);
+    expect(await call("create_card", { board: "Todoom", title: "Imprimer", priority: "P2" })).not.toMatchObject([{ similar: {} }]);
+    await client.close();
+  });
+});
+
 describe("waiting for a change (TOD-164)", () => {
   const wait = (opts: { since?: string; signal?: AbortSignal } = {}) => store.waitForChange("Todoom", { timeoutSeconds: 1, everyMs: 20, ...opts });
 

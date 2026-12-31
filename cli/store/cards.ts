@@ -5,6 +5,7 @@ import type { Attachment, Board, Card, Column, CardComment, HistoryEvent, LinkTy
 import { cardProblem, attachmentProblem, commentProblem, historyProblem } from "../../src/lib/validate";
 import { nextUpdatedAt, uid } from "../../src/lib/ids";
 import { prioritiesOf } from "../../src/lib/priority";
+import { similarTo } from "../../src/lib/similar";
 import { blocksNoMore, createsPartCycle, inGroup, inverseOf, isClosed, isFinished, isLinkType, parentsIn, withLink, withoutLink } from "../../src/lib/links";
 import { archivedNumber, nextNumber, numberLeft, refOf } from "../../src/lib/shortid";
 import { capped, commentPath } from "../../src/lib/activity";
@@ -198,6 +199,22 @@ export abstract class CardStore extends BoardStore {
       labels: this.board(boardName).labels.map((l) => l.name),
       how: "Optional: labels help the user sort the board. Set those that fit with update_card (addLabels; createLabels: true for one the board lacks), or todoom update <card> --label <name> [--create-labels].",
     };
+  }
+
+  /**
+   * For an agent that created cards: those of the board, finished, abandoned and archived
+   * included, with a near title (TOD-327). Said after the creation, which is never refused for it.
+   */
+  similarCards(boardName: string, made: Pick<CardView, "id" | "ref" | "title">[]) {
+    const board = this.board(boardName);
+    const fresh = new Set(made.map((c) => c.id));
+    const others = [...this.cards(board).filter((c) => !c.archivedAt), ...this.archivedCards(board)].filter((c) => !fresh.has(c.id));
+    const cards = made.flatMap((c) => {
+      const near = similarTo(c.title, others).map((o) => ({ ref: refOf(board, o) ?? o.id, title: o.title, column: this.view(o, board).column, state: this.stateOf(o, board) }));
+      return near.length ? [{ card: c.ref ?? c.id, near }] : [];
+    });
+    if (!cards.length) return null;
+    return { cards, how: "These cards of the board have a near title: read them (get_card). If one already says it, was done or was refused, archive the new card, or link them (duplicateOf, relatesTo); otherwise nothing to do." };
   }
 
   protected boardForNewCards(boardName: string): Board {
