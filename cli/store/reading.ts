@@ -2,13 +2,13 @@
 import { existsSync, readdirSync, statSync, watch, type FSWatcher } from "node:fs";
 import { page } from "../page";
 import { join } from "node:path";
-import type { Board, Card, CardComment, HistoryEvent } from "../../src/types";
+import type { AppSettings, Board, Card, CardComment, HistoryEvent } from "../../src/types";
 import { isId, historyProblem } from "../../src/lib/validate";
 import { blocksNoMore, takeColumn } from "../../src/lib/links";
 import { refOf } from "../../src/lib/shortid";
 import { claimLabel, sameClaimant } from "../../src/lib/claim";
 import { dependencyGraph } from "../../src/lib/depGraph";
-import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, writerLabel, writersOf, type ActivityKind, type Period } from "../../src/lib/activityFeed";
+import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, staleLimits, writerLabel, writersOf, type ActivityKind, type Period } from "../../src/lib/activityFeed";
 import { agenda, dueCards, type DueCard } from "../../src/lib/calendar";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../../src/lib/metrics";
 import { toISODate } from "../../src/lib/utils";
@@ -323,7 +323,7 @@ export abstract class ReadingStore extends CardStore {
         ...(i.event ? { field: i.event.field, from: i.event.from ?? null, to: i.event.to ?? null } : {}),
         ...(i.comment ? { comment: i.comment.text } : {}),
       })),
-      staleClaims: staleClaims(boards, cards, history, comments)
+      staleClaims: staleClaims(boards, cards, history, comments, Date.now(), staleLimits(this.settings().settings as Pick<AppSettings, "claimHours" | "claimTodoHours">))
         .filter((s) => !only || s.board.id === only.id)
         .map((s) => ({ ...this.named(s.card, s.board), claimedBy: claimLabel(s.card.claimedBy!), quietSince: s.since })),
     };

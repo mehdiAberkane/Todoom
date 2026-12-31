@@ -61,6 +61,8 @@ interface Props {
   /** The « Activité » page (TOD-72). */
   activityOpen: boolean;
   onOpenActivity: () => void;
+  /** Claims that look forgotten (TOD-332). */
+  staleCount: number;
   /** Cards late or due today. */
   calendarCount: number;
   onOpenCalendar: () => void;
@@ -225,6 +227,11 @@ export function Sidebar(props: Props) {
         )}
         <button className={`board-link my-work-link ${props.activityOpen ? "active" : ""}`} onClick={props.onOpenActivity} title={t("activity.linkTitle")}>
           <span className="board-name">{t("activity.link")}</span>
+          {props.staleCount > 0 && (
+            <span className="count urgent" title={tn("activity.staleCount", props.staleCount)}>
+              {props.staleCount}
+            </span>
+          )}
         </button>
         {props.views.length > 0 && (
           <>

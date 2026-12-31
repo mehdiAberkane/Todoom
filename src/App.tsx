@@ -41,9 +41,10 @@ import { useInbox } from "./lib/inboxWatcher";
 import { notificationsOn } from "./lib/notify";
 import { clearPopup, usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
+import { staleClaims, staleLimits } from "./lib/activityFeed";
 import { ciByUrl } from "./lib/handedBack";
 import { aroundInQueue } from "./lib/reviewQueue";
-import { awaitsVerdict } from "./lib/verdict";
+import { awaitsVerdict, sentBack } from "./lib/verdict";
 import { PrCi } from "./components/PrCi";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
@@ -550,6 +551,13 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   // follow the day's change for an app left open overnight (TOD-94).
   const today = toISODate(new Date());
   // Late or due today, every board: shown next to the calendar link.
+  // Claims that look forgotten (TOD-332), looked at again as the hours pass.
+  const limits = staleLimits(appSettings);
+  const stale = useMemo(
+    () => staleClaims(activeBoards, data.cards, data.history, data.comments, Date.now(), { hours: limits.hours, todoHours: limits.todoHours }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hourTick: the time that passed
+    [activeBoards, data.cards, data.history, data.comments, limits.hours, limits.todoHours, hourTick],
+  );
   const urgentCount = useMemo(() => {
     const now = agenda(dueCards(activeBoards, data.cards), today);
     return now.overdue.length + now.today.length;
@@ -596,6 +604,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         ciOpen={showCi}
         onOpenCi={isServed ? undefined : () => setPage("ci")}
         activityOpen={showActivity}
+        staleCount={stale.length}
         onOpenActivity={() => setPage("activity")}
         onOpenMetrics={() => openMetrics("all")}
         myWorkCount={myWorkCount}
@@ -694,7 +703,10 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             }}
           />
         ) : showActivity ? (
-          <ActivityPage boards={activeBoards} cards={data.cards} history={data.history} comments={data.comments} onOpenCard={openOver} />
+          <ActivityPage boards={activeBoards} cards={data.cards} history={data.history} comments={data.comments} stale={stale} onRelease={actions.releaseCard} onSendBack={(b, card) => {
+              const back = sentBack(card, b, data.cards[b.id] ?? []);
+              if (back) actions.saveCard(back);
+            }} onOpenCard={openOver} />
         ) : showCalendar ? (
           <CalendarPage
             boards={activeBoards}

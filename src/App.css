@@ -1367,6 +1367,8 @@ button.ci-box:hover, .ci-box[aria-expanded="true"] { border-color: var(--box, va
 .today-section li:hover { background: rgb(var(--ink) / 0.05); }
 .today-title { font-size: 13px; line-height: 1.3; }
 .today-meta { font-size: 11px; }
+/* Over the row, whose whole surface opens the card. */
+.stale-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; }
 .month { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
 .month-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .month-nav h2 { margin: 0; font-size: 16px; min-width: 150px; text-align: center; text-transform: capitalize; }

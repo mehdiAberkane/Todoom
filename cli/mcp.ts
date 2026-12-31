@@ -1,6 +1,7 @@
 // `todoom mcp`: the same operations as the command, as MCP tools over stdio.
 
 import { basename } from "node:path";
+import { STALE_MAX, STALE_MIN } from "../src/lib/activityFeed";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -795,6 +796,8 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         boardTemplate: z.string().nullable().optional().describe("simple, dev, or the name of a board to copy"),
         snapshotKeep: z.number().int().min(MIN_KEEP).max(MAX_KEEP).nullable().optional().describe("Daily snapshots kept on each computer (7 at least)"),
         captureBoard: z.string().nullable().optional().describe("Board (name) quick capture and the phone's ideas go to"),
+        claimHours: z.number().int().min(STALE_MIN).max(STALE_MAX).nullable().optional().describe("Hours without anything written after which a claim looks forgotten (24)"),
+        claimTodoHours: z.number().int().min(STALE_MIN).max(STALE_MAX).nullable().optional().describe("The same for a card still in the column to take from (4)"),
         readingCopy: z.boolean().nullable().optional().describe("Text summaries for the phone (« lecture » folder)"),
         weeklySummary: z.boolean().nullable().optional().describe("A summary of each past week in « lecture »"),
         inbox: z.boolean().nullable().optional().describe("Ideas dropped from the phone become cards"),

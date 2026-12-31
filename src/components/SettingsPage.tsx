@@ -8,7 +8,7 @@ import { cardsNotify, notifySettings, plain } from "../lib/notify";
 import { isTauri } from "../lib/backend";
 import { ensurePermission, notifyPermission, show } from "../lib/notifier";
 import { imageToBackground } from "../lib/image";
-import { t } from "../lib/i18n";
+import { t, tn } from "../lib/i18n";
 import { boardSetup, defaultTemplate } from "../lib/templates";
 import { CardTemplatesSection } from "./CardTemplatesSection";
 import { PALETTES, resolvePalette, THEMES, veilOf, type ThemeChoice } from "../lib/appearance";
@@ -20,6 +20,7 @@ import type { CheckState, UpdateState } from "../lib/updater";
 import type { SettingsLayers } from "../lib/settingsLayers";
 import { LOCAL_KEYS } from "../lib/localSettings";
 import { DangerButton } from "./ui";
+import { staleLimits } from "../lib/activityFeed";
 import { issueText } from "../lib/doctor";
 import { backend } from "../lib/backend";
 
@@ -465,6 +466,26 @@ export function SettingsPage({
             </ul>
           </div>
         )}
+      </section>
+
+      <section className="settings-section">
+        <h2>{t("settings.claims")}</h2>
+        <p className="muted">{t("settings.claimsIntro")}</p>
+        {(["claimHours", "claimTodoHours"] as const).map((key) => (
+          <label key={key} className="settings-row">
+            {mark(key)}
+            <span>{t(`settings.${key}`)}</span>
+            <select value={staleLimits(settings)[key === "claimHours" ? "hours" : "todoHours"]} onChange={(e) => onSave({ ...settings, backgroundDim: dim, [key]: Number(e.target.value) })}>
+              {[...new Set([1, 2, 4, 8, 12, 24, 48, 72, 168, staleLimits(settings)[key === "claimHours" ? "hours" : "todoHours"]])]
+                .sort((a, b) => a - b)
+                .map((h) => (
+                  <option key={h} value={h}>
+                    {tn("settings.hours", h)}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ))}
       </section>
 
       {health}
