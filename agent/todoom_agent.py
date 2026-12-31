@@ -1341,13 +1341,25 @@ def board_context():
             f"ticket.\n<<<\n{text}\n>>>\n\n")
 
 
+# What a terminal would obey (it could hide or rewrite lines) or not show. The command does the same (cli/visibleText.ts).
+HIDDEN = re.compile("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\xad\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\U000e0000-\\U000e007f]")
+
+
+def printable(text):
+    """Text of the shared folder with its control characters written out, to be read before an approval."""
+    def written(m):
+        code = ord(m.group())
+        return f"\\u{{{code:x}}}" if code > 0xFFFF else f"\\u{code:04x}"
+    return HIDDEN.sub(written, text.replace("\r\n", "\n"))
+
+
 def approve_context(target, answer=input):
     """Shows the board's context and records its fingerprint if the user says yes. Returns whether it did."""
     text = context_text(target["board_dir"])
     if not text:
         print("Ce tableau n'a pas de contexte : rien à approuver.")
         return False
-    print(f"Contexte du tableau {target['board_dir']} :\n<<<\n{text}\n>>>")
+    print(f"Contexte du tableau {target['board_dir']} :\n<<<\n{printable(text)}\n>>>")
     if answer("Le donner à Claude avant chaque ticket de ce tableau ? (o/N) ").strip().lower() not in ("o", "oui", "y", "yes"):
         print("Non approuvé.")
         return False
