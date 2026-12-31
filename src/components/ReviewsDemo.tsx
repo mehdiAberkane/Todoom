@@ -111,7 +111,7 @@ export function ReviewsDemo() {
         settings={DEFAULT_SETTINGS}
         onSaveSettings={none}
         index={new Map()}
-        comments={{}}
+        comments={{}} history={{}}
         reviews={PROJECT_REVIEWS}
         releases={PROJECT_RELEASES}
         onOpen={none}

@@ -163,7 +163,7 @@ export const CardBody = memo(function CardBody({
  * The card's merge request (pull request on GitHub): a click opens it in the
  * browser, without opening the card or starting a drag.
  */
-function MrBadge({ url, state }: { url: string; state: MergeRequestState }) {
+export function MrBadge({ url, state }: { url: string; state: MergeRequestState }) {
   // Its CI only when it asks for a look: failed, or still running (TOD-330).
   const ci = useCiOf({ mergeRequest: { url, state } });
   const label = (
