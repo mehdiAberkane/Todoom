@@ -1124,6 +1124,8 @@ export const en: Record<Key, string> = {
   "cardModal.firstComment": "First comment, posted with the card",
   "cardModal.attachWhenSaved": "Attached when the card is saved.",
   "cardModal.attachFailed": "\"{name}\" could not be attached: {error}",
+  "cardModal.seeOnBoard": "See on the board “{board}”",
+  "cardModal.seeOnBoardTitle": "Saves and shows the card on its board",
   "cardModal.saveTitle": "Save and close the card (Ctrl + Enter)",
   "conflict.title": "⚠ This card was also changed elsewhere",
   "conflict.intro": "For each field changed on both sides, pick the version to keep.",

@@ -16,6 +16,7 @@ import { localGet, localSet, toISODate } from "./lib/utils";
 import { Sidebar } from "./components/Sidebar";
 import { SWEEP_MS, SWEEP_RETRY_MS, nextSweepBoard, sweepBusy } from "./lib/sweep";
 import { BoardView } from "./components/BoardView";
+import { CardWindow } from "./components/CardWindow";
 import { Setup } from "./components/Setup";
 import { defaultTemplate } from "./lib/templates";
 import { useAppearance } from "./lib/theme";
@@ -27,7 +28,7 @@ import { RefusedToast } from "./components/RefusedToast";
 import { ViewPage } from "./components/ViewPage";
 import { rescheduled } from "./lib/calendar";
 import { filterFor, loadViews, saveViews, type SavedView } from "./lib/views";
-import { saveFilter } from "./lib/sorting";
+import { NO_FILTER, saveFilter } from "./lib/sorting";
 import { RoutineToast, type RoutineNotice } from "./components/RoutineToast";
 import { CaptureForm } from "./components/QuickCapture";
 import { Modal } from "./components/ui";
@@ -447,9 +448,13 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     if (!incomplete && data.conflicts.length) actions.settle(data.conflicts);
   }, [data.conflicts, incomplete, actions]);
 
+  // A card opened over the page shown (TOD-322): closed, the page is still there, scrolled as it was.
+  const [overPage, setOverPage] = useState<string | null>(null);
+  const openOver = (_boardId: string, cardId: string) => setOverPage(cardId);
   const openBoard = (id: string) => {
     setBoardId(id);
     setPage(null);
+    setOverPage(null);
   };
   // The board list on a phone (TOD-264): closed once a board or a page is chosen.
   const [navOpen, setNavOpen] = useState(false);
@@ -492,6 +497,8 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     openBoard(id);
     setLinkedCard(cardId);
   };
+  const over = overPage ? cardIndex.get(overPage) : undefined;
+  const saveTemplates = (cardTemplates: CustomTemplate[]) => layers.save({ ...appSettings, cardTemplates });
   // A click on a card's notice in the popup (TOD-212).
   usePopup(openElsewhere);
   // The board read it when it mounted; don't open it again on a later visit.
@@ -652,7 +659,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
               if (b) actions.saveBoard(inCategory(b, category));
             }}
             onOpenBoard={openBoard}
-            onOpenCard={openElsewhere}
+            onOpenCard={openOver}
             onOpenMetrics={() => openMetrics(`category:${shownCategory.id}`)}
           />
         ) : shownView ? (
@@ -660,19 +667,19 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             view={shownView}
             boards={activeBoards}
             cards={data.cards}
-            onOpenCard={openElsewhere}
+            onOpenCard={openOver}
             onDelete={() => {
               changeViews(views.filter((v) => v.id !== shownView.id));
               setPage(null);
             }}
           />
         ) : showActivity ? (
-          <ActivityPage boards={activeBoards} cards={data.cards} history={data.history} comments={data.comments} onOpenCard={openElsewhere} />
+          <ActivityPage boards={activeBoards} cards={data.cards} history={data.history} comments={data.comments} onOpenCard={openOver} />
         ) : showCalendar ? (
           <CalendarPage
             boards={activeBoards}
             cards={data.cards}
-            onOpenCard={openElsewhere}
+            onOpenCard={openOver}
             onReschedule={(card, due) => actions.saveCard(rescheduled(card, due))}
           />
         ) : showCi ? (
@@ -685,7 +692,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             scope={metrics}
             categories={categories}
             onScope={openMetrics}
-            onOpenCard={openElsewhere}
+            onOpenCard={openOver}
           />
         ) : showMyWork ? (
           <MyWork
@@ -697,7 +704,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             comments={data.comments}
             reviews={openReviews}
             releases={releases}
-            onOpen={openElsewhere}
+            onOpen={openOver}
           />
         ) : showSettings ? (
           <SettingsPage
@@ -739,7 +746,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             history={data.history}
             info={data.info[board.id]}
             templates={appSettings.cardTemplates ?? NO_TEMPLATES}
-            onSaveTemplates={(cardTemplates) => layers.save({ ...appSettings, cardTemplates })}
+            onSaveTemplates={saveTemplates}
           />
         ) : status === "loading" || pending.length > 0 ? (
           <div className="empty-state">
@@ -758,6 +765,31 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         )}
         </Suspense>
       </main>
+      {over && !over.board.archivedAt && (
+        <CardWindow
+          key={over.card.id}
+          card={over.card}
+          board={over.board}
+          boardCards={data.cards[over.board.id] ?? []}
+          boards={activeBoards}
+          actions={actions}
+          index={cardIndex}
+          comments={data.comments}
+          history={data.history}
+          attachments={data.attachments}
+          templates={appSettings.cardTemplates ?? NO_TEMPLATES}
+          onSaveTemplates={saveTemplates}
+          onClose={() => setOverPage(null)}
+          onOpenCard={openOver}
+          onFilterParts={() => {
+            // On its board, like a saved view: the filter first, then the board drawn with it.
+            saveFilter(over.board.id, { ...NO_FILTER, parent: over.card.id });
+            setViewRound((n) => n + 1);
+            openBoard(over.board.id);
+          }}
+          onSeeOnBoard={() => openElsewhere(over.board.id, over.card.id)}
+        />
+      )}
       {showPalette && (
         <CommandPalette
           commands={commands}

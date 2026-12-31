@@ -1125,6 +1125,8 @@ export const fr = {
   "cardModal.firstComment": "Premier commentaire, publié avec la carte",
   "cardModal.attachWhenSaved": "Joints à l'enregistrement de la carte.",
   "cardModal.attachFailed": "« {name} » n'a pas pu être joint : {error}",
+  "cardModal.seeOnBoard": "Voir sur le tableau « {board} »",
+  "cardModal.seeOnBoardTitle": "Enregistre et montre la carte sur son tableau",
   "cardModal.saveTitle": "Enregistre et ferme la carte (Ctrl + Entrée)",
   "conflict.title": "⚠ Cette carte a aussi été modifiée ailleurs",
   "conflict.intro": "Pour chaque champ modifié des deux côtés, choisis la version à garder.",

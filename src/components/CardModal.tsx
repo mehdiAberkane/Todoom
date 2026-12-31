@@ -30,6 +30,8 @@ interface Props {
   onSave: (card: Card) => void;
   onClose: () => void;
   onManageLabels: () => void;
+  /** Opened over a page (TOD-322): leaves it for the card's board, with what was edited here saved. */
+  onSeeOnBoard?: () => void;
   /** A card not on the board yet: closing without typing anything creates nothing. */
   isNew?: boolean;
   /** Links to other cards; left out for a card not saved yet. */
@@ -86,7 +88,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew = false, links, cardRef, activity, claim, time, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeOnBoard, isNew = false, links, cardRef, activity, claim, time, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -177,12 +179,13 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
     }
   };
   const close = () => leave(false);
-  // Saves this card on the way to the linked one; if a field needs a choice, stays here.
-  const openLinked = (boardId: string, cardId: string) => {
+  // Saves this card on the way to the linked one, or to its board; if a field needs a choice, stays here.
+  const leaveFor = (go: () => void) => {
     if (pending.length || unfit) return close();
     finish(false, new Set());
-    (links ?? create)?.onOpen(boardId, cardId);
+    go();
   };
+  const openLinked = (boardId: string, cardId: string) => leaveFor(() => (links ?? create)?.onOpen(boardId, cardId));
   // A checklist item made a card: this card depends on it (written now, or with the new card).
   const itemToCard = links || create ? (onItemToCard ?? create?.onItemToCard) : undefined;
   const makeItemCard = (id: string, text: string) => {
@@ -369,7 +372,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
             onItemToCard={itemToCard && makeItemCard}
           />
 
-          {links && <LinkSection card={card} {...links} onOpen={openLinked} />}
+          {links && <LinkSection card={card} {...links} onOpen={openLinked} onFilterParts={links.onFilterParts && (() => leaveFor(links.onFilterParts!))} />}
           {create && newIndex && (
             <LinkSection
               card={draft}
@@ -461,6 +464,11 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, isNew 
       </div>
 
       <div className="modal-foot">
+        {onSeeOnBoard && (
+          <button className="btn-ghost see-on-board" onClick={() => leaveFor(onSeeOnBoard)} title={t("cardModal.seeOnBoardTitle")}>
+            {t("cardModal.seeOnBoard", { board: board.name })}
+          </button>
+        )}
         <button className="btn-primary" onClick={close} title={t("cardModal.saveTitle")}>
           {t("cardModal.save")}
         </button>
