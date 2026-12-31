@@ -23,6 +23,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Agent Python : il ne relit plus toutes les cartes du tableau toutes les 30 secondes**, seulement celles qui ont changé depuis le tour d'avant.
 - **Moins d'écritures dans Drive pour les résumés du téléphone.** Un fichier de `lecture/` déjà à jour n'est plus réécrit, ni au lancement ni par le deuxième ordinateur, et un changement venu d'un agent ou d'un autre ordinateur attend deux à quatre minutes au lieu de quatre secondes. Le résumé « Aujourd'hui » porte la date du jour.
 - **`todoom serve` ne relit plus tout le dossier.** Enregistrer une carte ne fait relire qu'elle, et le dossier n'est plus relisté en entier toutes les 3 secondes : le système dit ce qui a changé, avec une vérification complète une fois par minute.
+- **Des instantanés cinq fois plus légers.** Ils sont maintenant compressés sur le disque ; les anciens restent lisibles et se restaurent comme avant.
 
 ## v0.41.0
 

@@ -12,6 +12,7 @@ import { isId, MAX_DATA_FILE_BYTES } from "../src/lib/validate";
 import { MAX_ATTACHMENT_BYTES } from "../src/lib/attachments";
 import { refuseLinks } from "../cli/store";
 import { LocalTrash, TrashError } from "../cli/localTrash";
+import { readSnapshotFile, removeSnapshotFile, snapshotFile, snapshotFiles, writeSnapshotFile } from "../cli/snapshotFiles";
 import { BilingualError } from "../src/lib/bilingual";
 import type { InboxFile } from "../src/lib/inbox";
 import { kindOf } from "../src/lib/loadFolder";
@@ -453,35 +454,27 @@ export type Loader = ReturnType<typeof createLoader>;
 
 // ---- The server's own state, outside the data folder: snapshots and settings -----
 
-function snapshotPath(state: string, name: string): string {
+const snapshotDir = (state: string) => join(state, "snapshots");
+
+function snapshotName(name: string): string {
   if (!name || name.length > 80 || name.startsWith(".") || !/^[A-Za-z0-9_-]+$/.test(name)) throw new Refused(`Nom d'instantané invalide : ${name}`, `Invalid snapshot name: ${name}`);
-  const dir = join(state, "snapshots");
-  mkdirSync(dir, { recursive: true });
-  return join(dir, `${name}.json`);
+  return name;
 }
 
-export function listSnapshots(state: string): SnapshotInfo[] {
-  return names(join(state, "snapshots"))
-    .filter((n) => /^[A-Za-z0-9_-]{1,80}\.json$/.test(n))
-    .map((n) => ({ name: n.slice(0, -5), size: sizeOf(join(state, "snapshots", n)) ?? 0 }))
-    .sort((a, b) => b.name.localeCompare(a.name));
-}
+export const listSnapshots = (state: string): SnapshotInfo[] => snapshotFiles(snapshotDir(state));
 
 /** Copies the data files into a snapshot, as the app does (snapshots.rs). False: some are still being read. */
 export async function takeSnapshot(root: string, state: string, loader: Loader, name: string, host: string): Promise<boolean> {
-  const path = snapshotPath(state, name);
+  snapshotName(name);
   const { files, pending } = await loader.load();
   if (pending.length) return false;
   // The archive kept apart too (TOD-122): refused over the caps of a load, the snapshot fails rather than leaving it out.
   const snapshot = snapshotOf([...files, ...readArchive(root)], host);
   refusedAs(() => checkSnapshotData(snapshot));
-  writeSnapshot(path, JSON.stringify(snapshot));
-  return true;
-}
-
-function writeSnapshot(path: string, content: string) {
+  const content = JSON.stringify(snapshot);
   refusedAs(() => checkSnapshotFile(Buffer.byteLength(content)));
-  writeAtomic(path, content);
+  writeSnapshotFile(snapshotDir(state), name, content);
+  return true;
 }
 
 /** A snapshot's refusal, as the server's own. */
@@ -494,16 +487,16 @@ function refusedAs<T>(f: () => T): T {
   }
 }
 
-export const deleteSnapshot = (state: string, name: string) => rmSync(snapshotPath(state, name), { force: true });
+export const deleteSnapshot = (state: string, name: string) => removeSnapshotFile(snapshotDir(state), snapshotName(name));
 
 /** A stored snapshot read and checked as a restore does it; the reason, when it would be refused. */
 function openStored(state: string, name: string) {
-  const path = snapshotPath(state, name);
-  const size = sizeOf(path);
-  if (size === null) throw new Refused(`${name} introuvable`, `${name} not found`);
-  refusedAs(() => checkSnapshotFile(size));
+  const path = snapshotFile(snapshotDir(state), snapshotName(name));
+  if (!path) throw new Refused(`${name} introuvable`, `${name} not found`);
+  const text = readSnapshotFile(path, MAX_SNAPSHOT_BYTES);
+  if (text === null) throw refusedAs(() => (checkSnapshotFile(MAX_SNAPSHOT_BYTES + 1), new Error(name)));
   try {
-    return openSnapshot(readFileSync(path, "utf8"));
+    return openSnapshot(text);
   } catch (e) {
     if (e instanceof SnapshotRefused) throw new Refused(e.message, e.en);
     throw e;

@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardProblem } from "../src/lib/validate";
 import { toISODate } from "../src/lib/utils";
@@ -699,7 +700,7 @@ describe("snapshots (TOD-109)", () => {
     writeFileSync(join(store.snapshotDir, "pas un nom.json"), "{}");
     const { name, files } = store.takeSnapshot();
     expect(name).toMatch(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_manual$/);
-    const saved = JSON.parse(readFileSync(join(store.snapshotDir, `${name}.json`), "utf8"));
+    const saved = JSON.parse(gunzipSync(readFileSync(join(store.snapshotDir, `${name}.json.gz`))).toString());
     expect(saved).toMatchObject({ version: 1, host: expect.any(String) });
     // The board and the card (with its history), not the broken card nor the presence file.
     expect(Object.keys(saved.files).sort()).toEqual(expect.arrayContaining(["boards/b1/board.json"]));
@@ -781,7 +782,7 @@ describe("snapshots (TOD-109)", () => {
       writeFileSync(join(dir, rel), "{}");
     }
     const taken = store.takeSnapshot();
-    const held = Object.keys(JSON.parse(readFileSync(join(store.snapshotDir, `${taken.name}.json`), "utf8")).files);
+    const held = Object.keys(JSON.parse(gunzipSync(readFileSync(join(store.snapshotDir, `${taken.name}.json.gz`))).toString()).files);
     for (const rel of odd) expect(held).not.toContain(rel);
     expect(store.restoreSnapshot(taken.name).skipped).toEqual([]);
     // An older snapshot that holds them is restored, the others left out and said.

@@ -1,5 +1,5 @@
 // What gets a folder back on its feet: its check and repair, the snapshots and the local trash.
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isRestorable } from "../../src/lib/dataPaths";
 import { dirname, join, relative, sep } from "node:path";
 import type { Card, FileEntry } from "../../src/types";
@@ -13,6 +13,7 @@ import { refOf } from "../../src/lib/shortid";
 import { isCold } from "../../src/lib/coldStorage";
 import { setLang } from "../../src/lib/i18n";
 import { abandonedLock } from "../lock";
+import { readSnapshotFile, removeSnapshotFile, snapshotFile, snapshotFiles, writeSnapshotFile } from "../snapshotFiles";
 import { TrashError } from "../localTrash";
 import { TRASH_KEEP_DAYS, trashExpiry } from "../../src/lib/localTrash";
 import { formatBytes, mostDone, SIZE_BOUND, statsOf } from "../../src/lib/loadStats";
@@ -207,15 +208,12 @@ export abstract class BackupStore extends SettingsStore {
   }
 
   protected snapshotList() {
-    if (!existsSync(this.snapshotDir)) return [];
-    return readdirSync(this.snapshotDir, { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith(".json") && isSnapshotName(e.name.slice(0, -5)))
-      .map((e) => {
-        const name = e.name.slice(0, -5);
+    return snapshotFiles(this.snapshotDir)
+      .filter(({ name }) => isSnapshotName(name))
+      .map(({ name, size }) => {
         const { kind, day, time } = parseName(name);
-        return { name, kind, day, time, size: lstatSync(join(this.snapshotDir, e.name)).size };
-      })
-      .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+        return { name, kind, day, time, size };
+      });
   }
 
   /**
@@ -249,17 +247,12 @@ export abstract class BackupStore extends SettingsStore {
     });
     let name = snapshotName(kind);
     // Two in the same second (a restore right after a snapshot): the second one takes the next second.
-    for (let n = 1; existsSync(join(this.snapshotDir, `${name}.json`)); n++) name = snapshotName(kind, new Date(Date.now() + n * 1000));
-    mkdirSync(this.snapshotDir, { recursive: true });
-    const target = join(this.snapshotDir, `${name}.json`);
-    const tmp = `${target}.${process.pid}.tmp`;
-    rmSync(tmp, { force: true, recursive: true });
-    writeFileSync(tmp, content, { encoding: "utf8", flag: "wx" });
-    renameSync(tmp, target);
+    for (let n = 1; snapshotFile(this.snapshotDir, name); n++) name = snapshotName(kind, new Date(Date.now() + n * 1000));
+    writeSnapshotFile(this.snapshotDir, name, content);
     // A dry run of its restore, read back from the disk (TOD-259): a snapshot that couldn't be put back is said now.
     this.openSnapshot(name);
     const keep = (this.settings().settings as Record<string, unknown>).snapshotKeep as number;
-    for (const old of toPrune(this.snapshotList().map((s) => s.name), keep)) if (old !== name) rmSync(join(this.snapshotDir, `${old}.json`), { force: true });
+    for (const old of toPrune(this.snapshotList().map((s) => s.name), keep)) if (old !== name) removeSnapshotFile(this.snapshotDir, old);
     return { name, files: Object.keys(snapshot.files).length };
   }
 
@@ -272,7 +265,7 @@ export abstract class BackupStore extends SettingsStore {
    */
   /** A snapshot's text; refused over the size a restore takes. */
   protected readSnapshot(name: string): string {
-    const text = readUpTo(join(this.snapshotDir, `${name}.json`), MAX_SNAPSHOT_BYTES);
+    const text = readSnapshotFile(snapshotFile(this.snapshotDir, name) ?? join(this.snapshotDir, `${name}.json`), MAX_SNAPSHOT_BYTES);
     if (text === null) throw new TodoomError(`Instantané refusé : au-delà de ${MAX_SNAPSHOT_BYTES / 1024 / 1024} Mo.`);
     return text;
   }
@@ -314,8 +307,7 @@ export abstract class BackupStore extends SettingsStore {
   restoreSnapshot(name: string) {
     this.refuseScopedSnapshot();
     if (!isSnapshotName(name)) throw new TodoomError(`Nom d'instantané refusé : ${name}`);
-    const path = join(this.snapshotDir, `${name}.json`);
-    if (!existsSync(path)) {
+    if (!snapshotFile(this.snapshotDir, name)) {
       const names = this.snapshots().snapshots.map((s) => s.name);
       throw new TodoomError(`Instantané « ${name} » introuvable. Choix : ${names.join(", ") || "aucun"}`);
     }

@@ -4,6 +4,7 @@ import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { createTodoomServer, MAX_CLIENTS, MAX_REFUSALS, type ServeOptions, stopServer } from "./serve";
 import { createLoader, readArchive, readConflicts, writeData } from "./files";
 import { followFolder } from "./follow";
@@ -271,7 +272,7 @@ describe("todoom serve (TOD-144)", () => {
     await b.write("boards/b9/board.json", '{"id":"b9","v":1}');
     await b.write("boards/b9/archive/c1/card.json", '{"id":"c1"}');
     expect(await b.takeSnapshot("2026-12-21")).toBe(true);
-    const made = JSON.parse(readFileSync(join(stateDir, "snapshots", "2026-12-21.json"), "utf8"));
+    const made = JSON.parse(gunzipSync(readFileSync(join(stateDir, "snapshots", "2026-12-21.json.gz"))).toString());
     expect(made).toMatchObject({ version: 1, host: "pc-web" });
     expect(made.files["boards/b9/archive/c1/card.json"]).toBe('{"id":"c1"}');
     await b.write("boards/b9/board.json", '{"id":"b9","v":2}');

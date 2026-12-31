@@ -1,10 +1,14 @@
 use super::*;
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 
 // ---- Snapshots -------------------------------------------------------------
 // A dated copy of the data files, kept on this computer, outside the synced
 // folder: a sync incident or a script that damages files can't take them too.
-// One JSON file per snapshot: { version, createdAt, host, files: { path: content } }.
+// One JSON file per snapshot: { version, createdAt, host, files: { path: content } }, packed
+// with gzip since TOD-319 (<name>.json.gz, five times smaller), plain before it (<name>.json).
+// Both are read and restored, here as in cli/snapshotFiles.ts.
 // Attached files themselves aren't in it (only their descriptions): too big.
 
 pub(crate) fn snapshots_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -27,14 +31,53 @@ pub(crate) fn is_snapshot_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub(crate) fn snapshot_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+/// The files a snapshot can be in: packed, then plain.
+pub(crate) fn snapshot_paths(app: &AppHandle, name: &str) -> Result<[PathBuf; 2], String> {
     if !is_snapshot_name(name) {
         return Err(tr(
             format!("Nom d'instantané invalide : {name}"),
             format!("Invalid snapshot name: {name}"),
         ));
     }
-    Ok(snapshots_dir(app)?.join(format!("{name}.json")))
+    let dir = snapshots_dir(app)?;
+    Ok([
+        dir.join(format!("{name}.json.gz")),
+        dir.join(format!("{name}.json")),
+    ])
+}
+
+/// The file a snapshot is in.
+fn snapshot_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let [packed, plain] = snapshot_paths(app, name)?;
+    Ok(if packed.exists() { packed } else { plain })
+}
+
+pub(crate) fn pack(text: &str) -> Result<Vec<u8>, String> {
+    let mut out = GzEncoder::new(Vec::new(), Compression::default());
+    out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    out.finish().map_err(|e| e.to_string())
+}
+
+/// A snapshot's text, packed or not; refused over `max`, even once unpacked: a small
+/// file can hold a huge one.
+pub(crate) fn read_snapshot(path: &Path, max: u64) -> Result<String, String> {
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    check_snapshot_size(file.metadata().map_err(|e| e.to_string())?.len(), max)?;
+    let mut text = String::new();
+    let read = if path.extension().is_some_and(|e| e == "gz") {
+        GzDecoder::new(file).take(max + 1).read_to_string(&mut text)
+    } else {
+        file.take(max + 1).read_to_string(&mut text)
+    };
+    // Past the limit, the cut may fall inside a character: the size says it first.
+    let size = text.len() as u64;
+    match read {
+        Err(e) => Err(tr(
+            format!("Instantané abîmé : {e}"),
+            format!("Damaged snapshot: {e}"),
+        )),
+        Ok(_) => check_snapshot_size(size, max).map(|()| text),
+    }
 }
 
 /// The most data a snapshot holds: the same as a load (TOD-270), so that a folder
@@ -74,21 +117,21 @@ pub(crate) fn check_snapshot_data(bytes: u64, max: u64) -> Result<(), String> {
     ))
 }
 
-/// Refuses a snapshot file over MAX_SNAPSHOT_BYTES, before it is parsed.
-pub(crate) fn check_snapshot_size(size: u64) -> Result<(), String> {
-    if size <= MAX_SNAPSHOT_BYTES {
+/// Refuses a snapshot over `max` (MAX_SNAPSHOT_BYTES), before it is parsed.
+pub(crate) fn check_snapshot_size(size: u64, max: u64) -> Result<(), String> {
+    if size <= max {
         return Ok(());
     }
     Err(tr(
         format!(
             "Instantané refusé : {} Mo, plus que la limite de {} Mo.",
             mb(size),
-            mb(MAX_SNAPSHOT_BYTES)
+            mb(max)
         ),
         format!(
             "Snapshot refused: {} MB, over the {} MB limit.",
             mb(size),
-            mb(MAX_SNAPSHOT_BYTES)
+            mb(max)
         ),
     ))
 }
@@ -111,7 +154,7 @@ pub(crate) async fn list_snapshots(app: AppHandle) -> Result<Vec<SnapshotInfo>, 
             let Some(name) = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_suffix(".json"))
+                .and_then(|n| n.strip_suffix(".json.gz").or(n.strip_suffix(".json")))
             else {
                 continue;
             };
@@ -124,7 +167,9 @@ pub(crate) async fn list_snapshots(app: AppHandle) -> Result<Vec<SnapshotInfo>, 
                 size,
             });
         }
-        out.sort_by(|a, b| b.name.cmp(&a.name));
+        // The same in both forms (one left by an older version): one snapshot, the packed one.
+        out.sort_by(|a, b| b.name.cmp(&a.name).then(a.size.cmp(&b.size)));
+        out.dedup_by(|a, b| a.name == b.name);
         Ok(out)
     })
     .await
@@ -180,7 +225,7 @@ pub(crate) async fn take_snapshot(app: AppHandle, name: String) -> Result<bool, 
     let what = format!("instantané {name}");
     let result = blocking(app, move |app| {
         let started = Instant::now();
-        let path = snapshot_path(app, &name)?;
+        let [path, plain] = snapshot_paths(app, &name)?;
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
         let loaded = load_files_since(
@@ -198,8 +243,9 @@ pub(crate) async fn take_snapshot(app: AppHandle, name: String) -> Result<bool, 
         let snapshot = snapshot_of(files, hostname(), SystemTime::now());
         check_snapshot_data(snapshot.data_bytes(), MAX_SNAPSHOT_DATA_BYTES)?;
         let content = serde_json::to_string(&snapshot).map_err(|e| e.to_string())?;
-        check_snapshot_size(content.len() as u64)?;
-        write_atomic(&path, &content)?;
+        check_snapshot_size(content.len() as u64, MAX_SNAPSHOT_BYTES)?;
+        write_atomic(&path, pack(&content)?)?;
+        remove_target(&plain)?;
         log::info!(
             "instantané {name} : {} fichiers en {} ms",
             snapshot.files.len(),
@@ -213,7 +259,12 @@ pub(crate) async fn take_snapshot(app: AppHandle, name: String) -> Result<bool, 
 
 #[tauri::command]
 pub(crate) async fn delete_snapshot(app: AppHandle, name: String) -> Result<(), String> {
-    blocking(app, move |app| remove_target(&snapshot_path(app, &name)?)).await
+    blocking(app, move |app| {
+        snapshot_paths(app, &name)?
+            .iter()
+            .try_for_each(|path| remove_target(path))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -315,8 +366,7 @@ pub(crate) struct SnapshotCheck {
 /// Reads and checks a snapshot as a restore does, nothing written; the reason when it
 /// would be refused (TOD-259).
 pub(crate) fn check_file(path: &Path) -> Result<SnapshotCheck, String> {
-    check_snapshot_size(fs::metadata(path).map_err(|e| e.to_string())?.len())?;
-    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let raw = read_snapshot(path, MAX_SNAPSHOT_BYTES)?;
     let snapshot: SnapshotFile = serde_json::from_str(&raw).map_err(|e| {
         tr(
             format!("Instantané abîmé : {e}"),
@@ -344,8 +394,7 @@ pub(crate) async fn restore_snapshot(app: AppHandle, name: String) -> Result<Res
     let what = format!("restauration de l'instantané {name}");
     let result = blocking(app, move |app| {
         let path = snapshot_path(app, &name)?;
-        check_snapshot_size(fs::metadata(&path).map_err(|e| e.to_string())?.len())?;
-        let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let raw = read_snapshot(&path, MAX_SNAPSHOT_BYTES)?;
         let snapshot: SnapshotFile = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let state = app.state::<AppState>();
         let root = data_root(&state)?;
@@ -370,9 +419,9 @@ mod tests {
 
     #[test]
     fn a_snapshot_over_the_limit_is_refused() {
-        assert!(check_snapshot_size(0).is_ok());
-        assert!(check_snapshot_size(MAX_SNAPSHOT_BYTES).is_ok());
-        let err = check_snapshot_size(MAX_SNAPSHOT_BYTES + 1).unwrap_err();
+        assert!(check_snapshot_size(0, MAX_SNAPSHOT_BYTES).is_ok());
+        assert!(check_snapshot_size(MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_BYTES).is_ok());
+        let err = check_snapshot_size(MAX_SNAPSHOT_BYTES + 1, MAX_SNAPSHOT_BYTES).unwrap_err();
         assert!(err.contains("481") && err.contains("480"), "{err}");
     }
 
@@ -400,6 +449,32 @@ mod tests {
         let text = serde_json::to_string(&snapshot).unwrap();
         let back: SnapshotFile = serde_json::from_str(&text).unwrap();
         assert_eq!(back.files.len(), 2);
+    }
+
+    #[test]
+    fn a_snapshot_is_read_packed_or_plain_and_never_past_the_limit() {
+        let dir = std::env::temp_dir().join(format!("todoom-packed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            r#"{{"createdAt":"2026-12-31T10:00:00.000Z","files":{{"boards/b1/board.json":"{{\"name\":\"{}\"}}"}}}}"#,
+            "é".repeat(5_000)
+        );
+        let (packed, plain) = (dir.join("s.json.gz"), dir.join("s.json"));
+        fs::write(&packed, pack(&text).unwrap()).unwrap();
+        fs::write(&plain, &text).unwrap();
+        assert!(fs::metadata(&packed).unwrap().len() * 3 < text.len() as u64);
+        // An old one, plain, is still accepted, and gives the same.
+        assert_eq!(check_file(&packed).unwrap(), check_file(&plain).unwrap());
+        assert_eq!(check_file(&plain).unwrap().files, 1);
+        // Small on the disk, too big once unpacked.
+        for path in [&packed, &plain] {
+            assert_eq!(read_snapshot(path, text.len() as u64).unwrap(), text);
+            assert!(read_snapshot(path, text.len() as u64 - 1).is_err());
+        }
+        fs::write(&packed, "not gzip").unwrap();
+        assert!(check_file(&packed).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

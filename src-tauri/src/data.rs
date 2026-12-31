@@ -158,9 +158,10 @@ pub(crate) fn prepare_write(root: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 /// Writes through a temp file + rename so a half-written file never gets synced.
-pub(crate) fn write_atomic(target: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_atomic(target: &Path, content: impl AsRef<[u8]>) -> Result<(), String> {
+    let content = content.as_ref();
     let tmp = target.with_extension("json.tmp");
-    write_new(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
+    write_new(&tmp, content).map_err(|e| e.to_string())?;
     // On disk before it takes the place of the old one. A drive that can't say so is no error.
     if let Ok(file) = fs::OpenOptions::new().write(true).open(&tmp) {
         let _ = file.sync_all();
