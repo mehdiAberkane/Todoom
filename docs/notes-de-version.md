@@ -30,6 +30,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Trier un lot de cartes d'un coup.** Ctrl+A sélectionne toutes les cartes affichées, le menu ⋯ d'une colonne la sélectionne en entier. La barre d'actions envoie en haut de « À faire », vers un autre tableau, ou abandonne avec un motif écrit sur chaque carte. Un seul Ctrl+Z annule tout.
 - **Sélectionner sans souris.** X sélectionne la carte choisie, Maj + flèches étend la sélection, et les flèches marchent aussi en couloirs. Sur un écran tactile, le bouton « Sélectionner » permet de cocher les cartes au doigt.
 - **Relire en un clic.** Une carte à vérifier ou en échec a deux boutons dans sa fiche : « Terminé » (Alt+T) et « À reprendre » (Alt+R). Le second demande un motif, l'écrit en commentaire, libère la carte et la remet en tête de « À faire ». Un seul Ctrl+Z annule.
+- **Le compte rendu en premier.** Une carte à vérifier ou en échec s'ouvre sur le dernier compte rendu de l'agent, avec sa PR et l'état de sa CI. Sur le tableau, la pastille de la PR montre une CI en échec ou en cours.
 
 ## v0.41.0
 

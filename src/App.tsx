@@ -41,6 +41,8 @@ import { useInbox } from "./lib/inboxWatcher";
 import { notificationsOn } from "./lib/notify";
 import { clearPopup, usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
+import { ciByUrl } from "./lib/handedBack";
+import { PrCi } from "./components/PrCi";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
 import { mayShowImage } from "./lib/imageSize";
@@ -359,6 +361,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     },
   };
   const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
+  const prCi = useMemo(() => ciByUrl(openReviews), [openReviews]);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
   const snapshotKeep = appSettings.snapshotKeep;
   // The backups' state is shown in the sidebar, not only in the console: a snapshot that
@@ -549,6 +552,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
   const others = data.presence.filter((p) => p.host !== host && Date.now() - Date.parse(p.at) < PRESENCE_WINDOW_MS);
 
   return (
+    <PrCi.Provider value={prCi}>
     <div className={`app ${background ? "has-bg" : ""} ${navOpen ? "nav-open" : ""}`} style={backgroundStyle}>
       {/* On a phone (TOD-264) the board list slides in from the left. */}
       <button className="nav-toggle" onClick={() => setNavOpen((open) => !open)} aria-label={t("nav.toggle")} aria-expanded={navOpen}>
@@ -861,5 +865,6 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
         />
       )}
     </div>
+    </PrCi.Provider>
   );
 }

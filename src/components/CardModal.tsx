@@ -23,6 +23,7 @@ import { CardChecklist } from "./CardChecklist";
 import { CardFields } from "./CardFields";
 import { CardClaim, CardTransfer, NewFiles, CopyRef, Tracking } from "./CardParts";
 import { AgentApproval } from "./AgentApproval";
+import { ReviewHead } from "./ReviewHead";
 import { VerdictButtons, type VerdictProps } from "./VerdictButtons";
 
 interface Props {
@@ -308,6 +309,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeO
 
       <div className="modal-body">
         <div className="modal-main">
+          {verdict && activity && <ReviewHead card={card} comments={activity.comments} />}
           {isNew && (
             <div className="card-templates" title={t("tpl.cardTitle")}>
               <span className="muted">{t("tpl.cardLabel")}</span>
