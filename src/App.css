@@ -865,6 +865,11 @@ button.pr-others { cursor: pointer; }
 }
 
 /* Stays in view at the bottom of the card editor, even when it scrolls. */
+/* Done, or to do again: on the left of the foot (TOD-323). */
+.verdict { display: flex; gap: 8px; align-items: center; margin-right: auto; flex-wrap: wrap; }
+.verdict-ok { border-color: var(--ok); }
+.verdict-reason { flex: 1; margin-right: 0; flex-wrap: nowrap; }
+.verdict-reason textarea { flex: 1; min-width: 0; resize: vertical; }
 .modal-foot {
   position: sticky; bottom: -22px; z-index: 1;
   display: flex; justify-content: flex-end; gap: 8px;
