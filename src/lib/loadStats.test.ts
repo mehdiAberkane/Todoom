@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Card } from "../types";
-import { formatBytes, mostDone, recordSize, SIZE_BOUND, sizeAgo, statsOf } from "./loadStats";
+import { formatBytes, mostDone, recordSize, SIZE_BOUND, sizeAgo, statsOf, receiveMs } from "./loadStats";
 
 beforeEach(() => {
   const kept = new Map<string, string>();
@@ -45,5 +45,12 @@ describe("the last load's figures (TOD-262)", () => {
     expect(formatBytes(SIZE_BOUND)).toBe("20 Mo");
     expect(formatBytes(1536, "en")).toBe("2 KB");
     expect(formatBytes(10)).toBe("1 ko");
+  });
+
+  it("counts the time the files took to reach the page without the folder's own (TOD-316)", () => {
+    const server = { listed: 1, listingMs: 80, totalMs: 120, read: 0, cached: 1 };
+    expect(receiveMs({ receivedMs: 165, server })).toBe(45);
+    expect(receiveMs({ receivedMs: 100, server })).toBe(0);
+    expect(receiveMs({ receivedMs: 100 })).toBeNull();
   });
 });

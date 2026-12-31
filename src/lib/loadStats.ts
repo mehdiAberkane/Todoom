@@ -31,6 +31,12 @@ export interface LoadStats {
 /** TOD-114's bounds: the data a page reads at once, and the time to read and draw it. */
 export const SIZE_BOUND = 20 * 1024 * 1024;
 export const DRAW_BOUND_MS = 100;
+/** Past them, listing the folder (TOD-248) and receiving its files (TOD-247) would be worth their own work. */
+export const LISTING_BOUND_MS = 300;
+export const RECEIVE_BOUND_MS = 100;
+
+/** The time the files took to reach the page, the folder's own part taken out; null when it isn't known apart. */
+export const receiveMs = (stats: Pick<LoadStats, "receivedMs" | "server">): number | null => (stats.server ? Math.max(0, stats.receivedMs - stats.server.totalMs) : null);
 
 const encoder = new TextEncoder();
 const sizeOf = (s: string) => {
