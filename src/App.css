@@ -865,6 +865,15 @@ button.pr-others { cursor: pointer; }
 }
 
 /* Stays in view at the bottom of the card editor, even when it scrolls. */
+/* What a review looks for first (TOD-330). */
+.review-head { border: 1px solid var(--border); border-left: 3px solid var(--accent-2); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; background: var(--card); }
+.review-head > header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
+.review-pr { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+.review-report { max-height: 230px; overflow: hidden; }
+.review-report.cut { mask-image: linear-gradient(#000 80%, transparent); }
+.review-report.open { max-height: none; }
+.ci-mark { white-space: nowrap; font-weight: 700; font-size: 12px; }
+.ci-mark .ci { width: auto; color: var(--status); }
 /* Done, or to do again: on the left of the foot (TOD-323). */
 .verdict { display: flex; gap: 8px; align-items: center; margin-right: auto; flex-wrap: wrap; }
 .verdict-ok { border-color: var(--ok); }

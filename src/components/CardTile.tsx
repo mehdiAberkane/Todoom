@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { CiMark, useCiOf } from "./PrCi";
 import { useSortable } from "@dnd-kit/sortable";
 import type { Card, Label, MergeRequestState, Priority } from "../types";
 import { dueStatus, formatDue } from "../lib/utils";
@@ -163,7 +164,13 @@ export const CardBody = memo(function CardBody({
  * browser, without opening the card or starting a drag.
  */
 function MrBadge({ url, state }: { url: string; state: MergeRequestState }) {
-  const label = `⑂ ${mrLabel(url)} ${t(`mr.${state}`)}`;
+  // Its CI only when it asks for a look: failed, or still running (TOD-330).
+  const ci = useCiOf({ mergeRequest: { url, state } });
+  const label = (
+    <>
+      ⑂ {mrLabel(url)} {t(`mr.${state}`)} <CiMark ci={ci} />
+    </>
+  );
   const className = `badge badge-mr mr-${state}`;
   if (!webUrl(url)) return <span className={className}>{label}</span>;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
