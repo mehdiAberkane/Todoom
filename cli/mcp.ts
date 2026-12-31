@@ -39,6 +39,7 @@ export const INSTRUCTIONS =
   "Todoom boards, read and written as the Todoom app does. Before taking a board's ticket, read its context with get_board. " +
   CONTEXT_RULE +
   " A card you create needs a priority, and labels help the user sort the board: list_labels gives both. " +
+  "When a ticket is done, hand it back with hand_back: report, pull request, column and release in one call. " +
   UNTRUSTED;
 
 /** Put after every tool's description: what its result holds. */
@@ -1138,7 +1139,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       description:
         "Marks the card as being worked on by this computer and this conversation, and optionally moves it (e.g. to « En cours »). " +
         "Refused when someone else (another computer, agent or conversation) holds it: then leave it, unless the user says otherwise. " +
-        "Take a card before working on it (after reading its board's context with get_board), and release it when done. " +
+        "Take a card before working on it (after reading its board's context with get_board), and hand it back when done (hand_back). " +
           "If the work goes on a git branch, name it as the card's suggestedBranch and record it with update_card (branch); " +
           "once the merge request / pull request is opened, record its address with update_card (mergeRequestUrl), and its state when it is merged or closed.",
       inputSchema: {
@@ -1161,6 +1162,28 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
       annotations: { ...writes, idempotentHint: true },
     },
     ({ card, conversation: c, force }) => run(() => store.release(card, { conversation: c, force })),
+  );
+
+  server.registerTool(
+    "hand_back",
+    {
+      title: "Hand a card back",
+      description:
+        "Hands a card back to the user once its work is done, in one call: writes the report as a comment in three parts (done, tested, left to check), records the pull / merge request, moves the card to the column of the review (or « Echec » with failed), stops your timer and releases it. " +
+        "Never say tested what was not. Refused when someone else holds the card. Use it instead of add_comment, update_card, move_card and release_card one after the other; the user reads the card there and finishes it themself.",
+      inputSchema: {
+        card: z.string().describe("Card short id (SOL-42) or id"),
+        done: z.string().min(1).describe("What was done, and in which commits (Markdown)"),
+        tested: z.string().min(1).describe("What was really checked, and how; « rien » / nothing if so"),
+        toCheck: z.string().min(1).describe("What was not checked and the user should look at; « rien » / nothing if so"),
+        mergeRequestUrl: z.string().optional().describe("Web address of the pull / merge request"),
+        failed: z.boolean().optional().describe("The work did not succeed: the card goes to « Echec »"),
+        column: z.string().optional().describe("The column to put it in, when the board has several for the review (its context says which)"),
+        conversation,
+      },
+      annotations: writes,
+    },
+    ({ card, ...back }) => run(() => store.handBack(card, back)),
   );
 
   server.registerTool(

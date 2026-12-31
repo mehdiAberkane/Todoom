@@ -172,6 +172,9 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]
                                               prendre le ticket (refusé s'il est pris par un autre)
   todoom release <carte> [--force]            le libérer
+  todoom hand-back <carte> --done <texte> --tested <texte> --to-check <texte>
+        [--mr <adresse>] [--failed]           rendre le ticket en une fois : compte rendu, PR, colonne de
+        [--column <nom>]                      relecture (« Echec » avec --failed), chrono arrêté, libéré
   todoom branch <carte> [--save]              nom de la branche du ticket (texte seul), celui
                                               de la carte ou celui proposé par le format du
                                               tableau ; --save l'enregistre sur la carte.
@@ -790,6 +793,21 @@ export async function main(argv: string[]): Promise<number> {
     case "release":
       need(1, "release <carte> [--force]");
       out(store().release(rest[0], { force: o.force, conversation: o.conversation ?? process.env.TODOOM_CONVERSATION }));
+      return 0;
+
+    case "hand-back":
+      need(1, "hand-back <carte> --done <texte> --tested <texte> --to-check <texte> [--mr <adresse>] [--failed] [--column <nom>]");
+      out(
+        store().handBack(rest[0], {
+          done: text(o.done) ?? "",
+          tested: o.tested ?? "",
+          toCheck: o["to-check"] ?? "",
+          mergeRequestUrl: o.mr,
+          failed: o.failed,
+          column: o.column,
+          conversation: o.conversation ?? process.env.TODOOM_CONVERSATION,
+        }),
+      );
       return 0;
 
     case "branch":

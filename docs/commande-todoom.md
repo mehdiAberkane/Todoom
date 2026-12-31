@@ -123,6 +123,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom time-report <du> <au> [<tableau>]…` | le temps passé de la période (AAAA-MM-JJ, bornes comprises) en CSV, une ligne par période : pour un compte rendu ou une facture |
 | `todoom claim <carte> [--move <colonne>] [--conversation <nom>] [--force]` | prend le ticket (« Pris par » : ce PC, l'agent, la conversation), en le déplaçant au passage ; refusé s'il est pris par quelqu'un d'autre |
 | `todoom release <carte> [--force]` | libère le ticket ; seul celui qui l'a pris peut le libérer, sauf `--force` |
+| `todoom hand-back <carte> --done <texte> --tested <texte> --to-check <texte> [--mr <adresse>] [--failed] [--column <nom>]` | rend le ticket en une fois : commentaire en trois parties (Fait, Testé, À vérifier, toutes obligatoires ; « rien » s'écrit), adresse de la PR/MR, colonne de relecture (« Echec » avec `--failed` ; `--column` s'il y en a plusieurs), chrono arrêté, carte libérée. Refusé si un autre l'a prise |
 | `todoom branch <carte> [--save]` | nom de la branche du ticket, en texte seul : celui de la carte, sinon celui que propose le format du tableau (`feat/TOD-51-titre` par défaut, réglable dans la page de contexte) ; `--save` l’enregistre sur la carte. Ex. : `git switch -c "$(todoom branch TOD-51 --save)"` |
 | `todoom comment <carte> <texte>` | ajoute un commentaire daté, signé du nom du PC (et de l'agent avec `--as` ou `TODOOM_AGENT`) |
 | `todoom comment edit <carte> <id> <texte>` | corrige un commentaire signé du même PC et du même agent ; il garde sa date et dit quand il a été modifié |
@@ -183,7 +184,7 @@ hasard, et ne pas le montrer ; le journal du serveur n'en écrit que les deux pr
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
 `get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs` (avec `machine`, seulement les CI qui ont tourné sur cette machine), `open_reviews` (PR/MR ouvertes des dépôts autorisés, sans commande équivalente),
-`next_card`, `claim_card`, `release_card`, `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
+`next_card`, `claim_card`, `release_card`, `hand_back` (rendre un ticket en un appel), `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_columns`, `create_column`, `update_column` (aussi `collapsed` pour replier ou ouvrir), `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
 dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `branchFormat`,
@@ -226,6 +227,10 @@ un outil), ou avec `TODOOM_AGENT` ou `--as`, `todoom delete` et `todoom board pu
 prend d'abord un instantané), et `todoom attach` et `todoom import` ne prennent qu'un fichier des dossiers `--attach-from` (sinon du
 dossier courant), avec les mêmes refus. Tapée à la main dans un terminal, elle ne les demande pas ; `--by-hand`
 les lève aussi pour un script de l'utilisateur. Un agent ne passe jamais `--by-hand`.
+
+**Rendre un ticket** (TOD-328) : `hand_back` écrit le compte rendu, enregistre la PR, déplace la carte vers la
+colonne de relecture (ou « Echec ») et la libère, sous un seul verrou. `move_card` vers une colonne de relecture
+répond avec une `note` quand la carte n'a aucun commentaire depuis sa prise, ou pas de PR sur un tableau qui a un dépôt.
 
 **Idée déjà proposée** (TOD-327) : la réponse à une création par un agent nomme les cartes du tableau au titre
 proche, terminées, abandonnées et archivées comprises (`similar`), sans la refuser. Pour vérifier avant,
