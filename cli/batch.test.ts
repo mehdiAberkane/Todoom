@@ -44,6 +44,45 @@ describe("batches (TOD-164)", () => {
   });
 });
 
+describe("a batch with a parent and checklists (TOD-326)", () => {
+  it("creates the cards linked to their parent, each with its checklist, in one call", () => {
+    store.createMany("Todoom", [{ title: "Audit" }, { title: "Autre" }]);
+    const made = store.createMany("Todoom", [{ title: "Un", checklist: ["Lire", " Écrire ", ""] }, { title: "Deux", parent: "TOD-2" }, { title: "Trois", checklist: [] }], { parent: "TOD-1" });
+    expect(made.map((c) => c.ref)).toEqual(["TOD-3", "TOD-4", "TOD-5"]);
+    const { card: one, board } = store.card("TOD-3");
+    expect(one.checklist.map((i) => [i.text, i.done])).toEqual([["Lire", false], ["Écrire", false]]);
+    expect(store.detail(one, board).links).toMatchObject([{ type: "partOf", ref: "TOD-1" }]);
+    expect(store.detail(store.card("TOD-1").card, board)).toMatchObject({ parts: { done: 0, total: 2 }, links: [{ ref: "TOD-3" }, { ref: "TOD-5" }] });
+    expect(store.detail(store.card("TOD-2").card, board).links).toMatchObject([{ type: "hasPart", ref: "TOD-4" }]);
+    // The parent was written once, not once per part.
+    expect(store.detail(store.card("TOD-1").card, board).history).toHaveLength(1);
+  });
+
+  it("creates nothing under a parent that is missing or archived, or with a checklist that isn't one", () => {
+    store.create("Todoom", "Audit");
+    expect(() => store.createMany("Todoom", [{ title: "Un" }, { title: "Deux", parent: "TOD-99" }], { parent: "TOD-1" })).toThrow(/Carte 2 : .*Rien n'a été écrit/);
+    expect(() => store.createMany("Todoom", [{ title: "Un", checklist: "Lire" as unknown as string[] }])).toThrow(/liste de textes/);
+    store.archive("TOD-1");
+    expect(() => store.createMany("Todoom", [{ title: "Un" }], { parent: "TOD-1" })).toThrow(/archivée/);
+    expect(store.cards(store.board("Todoom"))).toHaveLength(1);
+    expect(store.board("Todoom").columns).toHaveLength(2);
+  });
+
+  it("takes them through the MCP server", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(dir, {}).connect(a);
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(b);
+    const call = async (name: string, args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0].text);
+    await call("create_card", { board: "Todoom", title: "Audit", priority: "P1", checklist: ["Relire"] });
+    await call("create_cards", { board: "Todoom", parent: "TOD-1", cards: ["Un", "Deux", "Trois"].map((title) => ({ title, priority: "P2", checklist: ["Fait"] })) });
+    const parent = await call("get_card", { card: "TOD-1" });
+    expect(parent).toMatchObject({ parts: { done: 0, total: 3 }, checklist: [{ text: "Relire", done: false }] });
+    expect((await call("get_card", { card: "TOD-4" })).checklist).toMatchObject([{ text: "Fait" }]);
+    await client.close();
+  });
+});
+
 describe("search (TOD-164)", () => {
   it("looks in checklists and comments too, and filters", () => {
     const [a, b] = store.createMany("Todoom", [{ title: "Un", labels: ["Audit"] }, { title: "Deux", column: "En cours" }], { createLabels: true });
