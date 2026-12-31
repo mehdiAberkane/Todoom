@@ -42,6 +42,8 @@ import { notificationsOn } from "./lib/notify";
 import { clearPopup, usePopup } from "./lib/popup";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { ciByUrl } from "./lib/handedBack";
+import { aroundInQueue } from "./lib/reviewQueue";
+import { awaitsVerdict } from "./lib/verdict";
 import { PrCi } from "./components/PrCi";
 import { mayMoveOnMerge, stillToWrite } from "./lib/reviewWatch";
 import { DEFAULT_KEEP } from "./lib/snapshots";
@@ -74,6 +76,7 @@ const ActivityPage = lazy(() => import("./components/ActivityPage").then((m) => 
 
 const NO_TEMPLATES: CustomTemplate[] = [];
 const NO_MACHINES: MachineName[] = [];
+const NO_QUEUE: string[] = [];
 const NO_CATEGORIES: BoardCategory[] = [];
 
 /** The board in that category (TOD-203), or in none for null. */
@@ -458,6 +461,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
 
   // A card opened over the page shown (TOD-322): closed, the page is still there, scrolled as it was.
   const [overPage, setOverPage] = useState<string | null>(null);
+  const [toReview, setToReview] = useState<string[]>(NO_QUEUE);
   const openOver = (_boardId: string, cardId: string) => setOverPage(cardId);
   const openBoard = (id: string) => {
     setBoardId(id);
@@ -506,6 +510,11 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     setLinkedCard(cardId);
   };
   const over = overPage ? cardIndex.get(overPage) : undefined;
+  // The cards to review it was opened from (TOD-324): from one to the next, those judged meanwhile left out.
+  const around = over && aroundInQueue(toReview, over.card.id, (id) => {
+    const l = cardIndex.get(id);
+    return !!l && awaitsVerdict(l.card, l.board);
+  });
   const saveTemplates = (cardTemplates: CustomTemplate[]) => layers.save({ ...appSettings, cardTemplates });
   // A click on a card's notice in the popup (TOD-212).
   usePopup(openElsewhere);
@@ -715,7 +724,11 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             comments={data.comments}
             reviews={openReviews}
             releases={releases}
-            onOpen={openOver}
+            history={data.history}
+            onOpen={(_board, cardId, queue) => {
+              setToReview(queue ?? NO_QUEUE);
+              setOverPage(cardId);
+            }}
           />
         ) : showSettings ? (
           <SettingsPage
@@ -799,6 +812,17 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
             openBoard(over.board.id);
           }}
           onSeeOnBoard={() => openElsewhere(over.board.id, over.card.id)}
+          queue={
+            around
+              ? {
+                  at: around.at,
+                  total: toReview.length,
+                  onNext: around.next ? () => setOverPage(around.next) : undefined,
+                  onPrevious: around.previous ? () => setOverPage(around.previous) : undefined,
+                }
+              : undefined
+          }
+          onJudged={around ? () => setOverPage(around.next ?? around.previous) : undefined}
         />
       )}
       {showPalette && (

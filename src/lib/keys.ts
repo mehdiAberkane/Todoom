@@ -82,6 +82,7 @@ export const SHORTCUTS: [string, string][] = [
   ["{shift} + ← ↑ → ↓", "keys.extend"],
   ["Ctrl + A", "keys.selectAll"],
   ["Alt + T, Alt + R", "keys.verdict"],
+  ["Alt + ↓, Alt + ↑", "keys.queue"],
   ["Ctrl + {enter}", "keys.save"],
   ["{esc}", "keys.escape"],
   ["?", "keys.help"],

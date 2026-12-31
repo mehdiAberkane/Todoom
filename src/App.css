@@ -874,6 +874,14 @@ button.pr-others { cursor: pointer; }
 .review-report.open { max-height: none; }
 .ci-mark { white-space: nowrap; font-weight: 700; font-size: 12px; }
 .ci-mark .ci { width: auto; color: var(--status); }
+/* The cards to review of every board (TOD-324). */
+.review-queue { margin-bottom: 20px; }
+.review-queue h2 { white-space: nowrap; }
+.review-queue ul { list-style: none; margin: 8px 0; padding: 0; }
+.queue-row { display: flex; align-items: center; gap: 8px; }
+.queue-row .view-card { flex: 1; min-width: 0; }
+.queue-wait { flex: 0 0 4.5rem; font-variant-numeric: tabular-nums; color: var(--warn-text); }
+.queue-nav { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; }
 /* Done, or to do again: on the left of the foot (TOD-323). */
 .verdict { display: flex; gap: 8px; align-items: center; margin-right: auto; flex-wrap: wrap; }
 .verdict-ok { border-color: var(--ok); }

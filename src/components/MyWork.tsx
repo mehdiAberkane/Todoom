@@ -1,18 +1,20 @@
 import { orderColumn } from "../lib/sorting";
 import { useMemo, useState, type ReactNode } from "react";
 import { Spinner } from "./ui";
-import type { AppSettings, Board, Card, CardComment } from "../types";
+import type { AppSettings, Board, Card, CardComment, HistoryEvent } from "../types";
 import { prioritiesOf } from "../lib/priority";
 import { openBlockers, type Located } from "../lib/links";
 import { refOf } from "../lib/shortid";
 import { t, tn } from "../lib/i18n";
 import { CardBody } from "./CardTile";
+import { ReviewQueue } from "./ReviewQueue";
 import { DEFAULT_MY_WORK, projectSummaries, workColumns } from "../lib/myWorkView";
 import { formatDuration } from "../lib/timeline";
 import type { Release, Review } from "../lib/reviews";
 
 export { DEFAULT_MY_WORK };
 
+const NO_CATEGORIES: NonNullable<AppSettings["boardCategories"]> = [];
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
 /** Columns picked for the view, by name: case and accents don't matter, so "À vérifier" matches "A verifier". */
@@ -66,6 +68,7 @@ export function MyWork({
   comments,
   reviews,
   releases = {},
+  history,
   onOpen,
 }: {
   boards: Board[];
@@ -78,7 +81,9 @@ export function MyWork({
   reviews: Record<string, Review[]>;
   /** The release of each repository at the last look (TOD-78). */
   releases?: Record<string, Release | null>;
-  onOpen: (boardId: string, cardId: string) => void;
+  history: Record<string, Record<string, HistoryEvent[]>>;
+  /** `queue`: the cards to review it was opened from, in order. */
+  onOpen: (boardId: string, cardId: string, queue?: string[]) => void;
 }) {
   const chosen = myWorkColumns(settings);
   // Boards picked in the summary; none means all.
@@ -124,6 +129,8 @@ export function MyWork({
         <h1>{t("myWork.title")}</h1>
         <span className="board-stats">{tn("board.cards", total)}</span>
       </header>
+
+      <ReviewQueue boards={boards} categories={settings.boardCategories ?? NO_CATEGORIES} cards={cards} history={history} comments={comments} only={only} onOpen={onOpen} />
 
       <section className="projects" aria-label={t("myWork.projects")}>
         <div className="projects-head">

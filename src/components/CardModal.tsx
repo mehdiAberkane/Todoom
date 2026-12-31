@@ -23,6 +23,7 @@ import { CardChecklist } from "./CardChecklist";
 import { CardFields } from "./CardFields";
 import { CardClaim, CardTransfer, NewFiles, CopyRef, Tracking } from "./CardParts";
 import { AgentApproval } from "./AgentApproval";
+import { QueueNav, type QueueProps } from "./QueueNav";
 import { ReviewHead } from "./ReviewHead";
 import { VerdictButtons, type VerdictProps } from "./VerdictButtons";
 
@@ -48,6 +49,8 @@ interface Props {
   time?: TimeProps;
   /** For a card to review: done, or to do again (TOD-323). Each gets the card with the edits made here. */
   verdict?: VerdictProps;
+  /** Opened from the cards to review: goes to the next one, what was edited here saved (TOD-324). */
+  queue?: QueueProps;
   /** For an archived card: puts it back on the board. */
   onRestore?: () => void;
   /** Files attached to the card; left out for a card not saved yet. */
@@ -92,7 +95,7 @@ interface Props {
  * fields edited here are written over it, so changes made elsewhere (another
  * PC, the agent) are kept.
  */
-export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeOnBoard, isNew = false, links, cardRef, activity, claim, time, verdict, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
+export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeOnBoard, isNew = false, links, cardRef, activity, claim, time, verdict, queue, onRestore, attachments, onItemToCard, transfer, create, notice, templates, onSaveTemplates }: Props) {
   // The version the edits started from, moved forward as outside changes come in.
   const [base, setBase] = useState(card);
   const [draft, setDraft] = useState(card);
@@ -274,6 +277,7 @@ export function CardModal({ card, board, onSave, onClose, onManageLabels, onSeeO
           autoFocus={isNew}
         />
         <CharCount value={draft.title} max={LIMITS.title} />
+        {queue && <QueueNav {...queue} onNext={queue.onNext && (() => leaveFor(queue.onNext!))} onPrevious={queue.onPrevious && (() => leaveFor(queue.onPrevious!))} />}
         <button className="icon-btn" onClick={close} title={t("common.closeEsc")}>
           ✕
         </button>

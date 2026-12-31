@@ -8,13 +8,14 @@ import { accepted, awaitsVerdict, sentBack } from "../lib/verdict";
 import { t } from "../lib/i18n";
 import { CardModal } from "./CardModal";
 import { ErrorBoundary } from "./ErrorBoundary";
+import type { QueueProps } from "./QueueNav";
 import { LabelManager } from "./LabelManager";
 
 /**
  * The window of a card already on a board, with all it can do: over its board, or over
  * the page it was opened from (« My work », the calendar…: TOD-322).
  */
-export function CardWindow({ card, board, boardCards, boards, actions, index, comments, history, attachments, templates, onSaveTemplates, notice, onClose, onOpenCard, onFilterParts, onSeeOnBoard }: {
+export function CardWindow({ card, board, boardCards, boards, actions, index, comments, history, attachments, templates, onSaveTemplates, notice, onClose, onOpenCard, onFilterParts, onSeeOnBoard, queue, onJudged }: {
   card: Card;
   board: Board;
   /** Every card of its board, archived ones included: numbers count them. */
@@ -35,6 +36,10 @@ export function CardWindow({ card, board, boardCards, boards, actions, index, co
   onFilterParts: () => void;
   /** Leaves the page for the card's board; left out when that board is already behind. */
   onSeeOnBoard?: () => void;
+  /** Opened from the cards to review (TOD-324). */
+  queue?: QueueProps;
+  /** Once a verdict is given, in place of closing. */
+  onJudged?: () => void;
 }) {
   const [showLabels, setShowLabels] = useState(false);
   // In one action with its comment: a single Ctrl + Z takes both back.
@@ -42,7 +47,7 @@ export function CardWindow({ card, board, boardCards, boards, actions, index, co
     if (!judged) return;
     actions.saveCard(judged);
     if (comment) actions.addComment(judged, comment, true);
-    onClose();
+    (onJudged ?? onClose)();
   };
   const verdict = awaitsVerdict(card, board)
     ? {
@@ -115,6 +120,7 @@ export function CardWindow({ card, board, boardCards, boards, actions, index, co
             onRemove: (id) => actions.removeTime(card, id),
           }}
           verdict={verdict}
+          queue={queue}
           onRestore={card.archivedAt ? () => actions.restoreCard(board, card, boardCards) : undefined}
         />
       </ErrorBoundary>
