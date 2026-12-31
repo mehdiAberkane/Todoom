@@ -356,20 +356,26 @@ describe("the app's pages, read from the command (TOD-101)", () => {
     store.move(a.id, "En cours");
     store.move(a.id, "Terminé");
     store.create("Todoom", "En retard", { due: "2020-01-01" });
+    const redone = store.create("Todoom", "Refaite");
+    store.claim(redone.id);
+    store.move(redone.id, "A verifier");
+    store.move(redone.id, "En cours");
+    store.release(redone.id);
+    store.move(redone.id, "Terminé");
     const m = store.metrics("Todoom");
     expect(m.byColumn).toEqual([
       { column: "À faire", cards: 1 },
       { column: "En cours", cards: 0 },
       { column: "A verifier", cards: 0 },
-      { column: "Terminé", cards: 1 },
+      { column: "Terminé", cards: 2 },
     ]);
-    expect(m).toMatchObject({ board: "Todoom", open: 1, overdue: 1 });
+    expect(m).toMatchObject({ board: "Todoom", open: 1, overdue: 1, review: { cards: 1, sentBack: 1, percent: 100 }, claims: { ended: 1, medianHours: 0, byAuthor: [{ ended: 1 }] }, sentBackByLabel: [] });
     expect(m.finishedPerWeek).toHaveLength(8);
-    expect(m.finishedPerWeek.reduce((n, w) => n + w.count, 0)).toBe(1);
-    expect(m.cycleTime).toMatchObject({ finished: 1, meanDays: 0, medianDays: 0 });
+    expect(m.finishedPerWeek.reduce((n, w) => n + w.count, 0)).toBe(2);
+    expect(m.cycleTime).toMatchObject({ finished: 2, meanDays: 0, medianDays: 0 });
     expect(m.oldestOpen.map((o) => o.title)).toEqual(["En retard"]);
     const all = store.allMetrics();
-    expect(all.total).toMatchObject({ open: 1, overdue: 1 });
+    expect(all.total).toMatchObject({ open: 1, overdue: 1, review: { sentBack: 1 }, claims: { ended: 1 } });
     expect(all.boards).toHaveLength(1);
   });
 });

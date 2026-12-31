@@ -34,6 +34,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **La file « À relire ».** « Mon travail » commence par toutes les cartes à vérifier ou en échec, de tous les tableaux, celle qui attend depuis le plus longtemps d'abord. Depuis une fiche, Alt+↓ passe à la suivante, et un verdict l'ouvre tout seul : on relit à la suite sans revenir à la liste.
 - **Prises oubliées.** Un compteur à côté d'« Activité » signale les cartes prises sur lesquelles rien ne se passe. La liste les libère d'un clic, et peut les remettre en haut de « À faire ». Le délai se règle dans les paramètres : 24 h, et 4 h pour une carte prise mais restée à faire.
 - **Ton téléphone prévient quand une carte est à relire.** `todoom serve` envoie par ntfy les cartes qui arrivent à vérifier ou en échec, une fois chacune. Avec `TODOOM_URL`, toucher la notification ouvre la carte.
+- **Métriques : cartes revenues de relecture et durée de prise.** Sur 8 semaines, par tableau, par étiquette et par agent. Le résumé de la semaine compte aussi les cartes revenues de relecture.
 
 ## v0.41.0
 

@@ -861,7 +861,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
     {
       title: "Metrics",
       description:
-        "The app's metrics page, for one board or all of them: cards by column, open and overdue, finished per week (last 8 weeks), start-to-finish time, average time spent in each column, the open cards waiting longest. Durations in days.",
+        "The app's metrics page, for one board or all of them: cards by column, open and overdue, finished per week (last 8 weeks), start-to-finish time, average time spent in each column, the open cards waiting longest, the cards sent back from review (all and by label) and how long cards stay claimed, by computer and agent (last 8 weeks). Durations in days, claims in hours.",
       inputSchema: { board: z.string().optional().describe("Board name; every board when left out, with their total") },
       annotations: readOnly,
     },

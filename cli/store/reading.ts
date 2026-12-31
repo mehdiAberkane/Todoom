@@ -10,6 +10,7 @@ import { claimLabel, sameClaimant } from "../../src/lib/claim";
 import { dependencyGraph } from "../../src/lib/depGraph";
 import { ACTIVITY_KINDS, activityItems, filterActivity, periodRange, PERIODS, staleClaims, staleLimits, writerLabel, writersOf, type ActivityKind, type Period } from "../../src/lib/activityFeed";
 import { agenda, dueCards, type DueCard } from "../../src/lib/calendar";
+import { claimsByAuthor, percent, type Claimed, type Share } from "../../src/lib/rework";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../../src/lib/metrics";
 import { toISODate } from "../../src/lib/utils";
 import { TodoomError, listed, normalize, writtenFor } from "./base";
@@ -398,10 +399,10 @@ export abstract class ReadingStore extends CardStore {
 
   /** The metrics of every board, and their total. */
   allMetrics() {
-    const { all, perBoard, cycle, oldestOf } = this.figures(this.boards());
+    const { all, perBoard, cycle, oldestOf, rework } = this.figures(this.boards());
     const sum = combined(all);
     return {
-      total: { open: sum.open, overdue: sum.overdue, finishedPerWeek: sum.weekly, cycleTime: cycle(sum.cycleTimes), oldestOpen: oldestOf(sum.openCards) },
+      total: { ...rework(sum, sum.claims), open: sum.open, overdue: sum.overdue, finishedPerWeek: sum.weekly, cycleTime: cycle(sum.cycleTimes), oldestOpen: oldestOf(sum.openCards) },
       boards: perBoard,
     };
   }
@@ -409,6 +410,11 @@ export abstract class ReadingStore extends CardStore {
   protected figures(boards: Board[]) {
     const days = (ms: number | null) => (ms === null ? null : Math.round(ms / 8_640_000) / 10);
     const cycle = (times: number[]) => ({ finished: times.length, meanDays: days(mean(times)), medianDays: days(median(times)) });
+    const hours = (ms: number | null) => (ms === null ? null : Math.round(ms / 360_000) / 10);
+    const rework = (share: Share, claims: Claimed[]) => ({
+      review: { cards: share.reviewed, sentBack: share.returned, percent: percent(share) },
+      claims: { ended: claims.length, medianHours: hours(median(claims.map((c) => c.ms))), byAuthor: claimsByAuthor(claims).map((a) => ({ by: a.by, ended: a.times.length, medianHours: hours(median(a.times)) })) },
+    });
     const oldestOf = (open: OpenCard[]) => oldest(open).map((o) => ({ ...this.named(o.card, o.board), since: o.since }));
     const all = boards.map((board) => {
       const cards = this.cards(board);
@@ -424,8 +430,10 @@ export abstract class ReadingStore extends CardStore {
       cycleTime: cycle(m.cycleTimes),
       timeInColumn: columnAverages(m.board, m.columnTime).map((c) => ({ column: c.column, meanDays: days(c.ms), cards: c.cards })),
       oldestOpen: oldestOf(m.openCards),
+      ...rework(m.rework, m.rework.claims),
+      sentBackByLabel: m.rework.byLabel.map((l) => ({ label: l.label.name, cards: l.reviewed, sentBack: l.returned })),
     }));
-    return { all, perBoard, cycle, oldestOf };
+    return { all, perBoard, cycle, oldestOf, rework };
   }
 }
 

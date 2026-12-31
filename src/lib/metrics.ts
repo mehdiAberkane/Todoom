@@ -2,6 +2,7 @@
 // and durations come from the cards' history (see timeline.ts).
 import type { Board, Card, Column, HistoryEvent } from "../types";
 import { isClosed, roleByName } from "./links";
+import { reworkOf, type Rework } from "./rework";
 import { isAsleep } from "./recurring";
 import { datesOf, finishedPerWeek, staysOf, timeByColumn, weekOf } from "./timeline";
 import { toISODate } from "./utils";
@@ -30,6 +31,8 @@ export interface BoardMetrics {
   /** Total ms spent in each column, and how many cards spent it, by column name; « done » columns left out. */
   columnTime: Map<string, { total: number; cards: number }>;
   openCards: OpenCard[];
+  /** Cards sent back from review and claims ended, over the same 8 weeks (TOD-335). */
+  rework: Rework;
 }
 
 export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: string) => readonly HistoryEvent[], now = new Date()): BoardMetrics {
@@ -55,16 +58,19 @@ export function boardMetrics(board: Board, cards: Card[], historyOf: (cardId: st
     if (card.due && card.due < today) overdue++;
     openCards.push({ card, board, since: started ?? created });
   }
+  const weekly = finishedPerWeek(board, cards, historyOf, 8, now);
   return {
     board,
     byColumn,
     total: live.filter((c) => !isAsleep(c, today)).length,
     open: openCards.length,
     overdue,
-    weekly: finishedPerWeek(board, cards, historyOf, 8, now),
+    weekly,
     cycleTimes,
     columnTime,
     openCards,
+    // From the Monday the weeks shown begin with, local time.
+    rework: reworkOf(board, cards, historyOf, new Date(`${weekly[0].week}T00:00:00`).toISOString()),
   };
 }
 
@@ -78,6 +84,9 @@ export function combined(list: BoardMetrics[]) {
     weekly,
     cycleTimes: list.flatMap((m) => m.cycleTimes),
     openCards: list.flatMap((m) => m.openCards),
+    reviewed: list.reduce((n, m) => n + m.rework.reviewed, 0),
+    returned: list.reduce((n, m) => n + m.rework.returned, 0),
+    claims: list.flatMap((m) => m.rework.claims),
   };
 }
 

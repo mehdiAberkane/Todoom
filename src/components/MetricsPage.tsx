@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { Board, BoardCategory, Card, HistoryEvent } from "../types";
 import { mergedHistory } from "../lib/activity";
 import { boardMetrics, columnAverages, combined, mean, median, oldest, type OpenCard } from "../lib/metrics";
+import { claimsByAuthor, percent, type Rework, type Share } from "../lib/rework";
 import { formatDuration } from "../lib/timeline";
 import { refOf } from "../lib/shortid";
 import { formatDue, toISODate } from "../lib/utils";
@@ -113,6 +114,8 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
           />
         </section>
 
+        <ReworkPanel sum={sum} byLabel={one ? one.rework.byLabel : []} />
+
         <TimePanel boards={shown} cards={cards} one={!!one} />
 
         {one && (
@@ -147,6 +150,8 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
                   <th>{t("metrics.overdue")}</th>
                   <th>{t("metrics.done8")}</th>
                   <th>{t("metrics.cycle")}</th>
+                  <th title={t("rework.hint")}>{t("rework.returned8")}</th>
+                  <th title={t("rework.claimHint")}>{t("rework.claim")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,6 +169,8 @@ export function MetricsPage({ boards, cards, history, scope, categories = [], on
                       <td className={m.overdue ? "warn" : ""}>{m.overdue}</td>
                       <td>{m.weekly.reduce((n, w) => n + w.count, 0)}</td>
                       <td>{a === null ? "—" : formatDuration(a)}</td>
+                      <td>{shareText(m.rework)}</td>
+                      <td>{medianText(m.rework.claims.map((c) => c.ms))}</td>
                     </tr>
                   );
                 })}
@@ -188,6 +195,63 @@ function Tile({ label, value, sub, warn, title }: { label: string; value: string
       <div className={`stat-value ${warn ? "warn" : ""}`}>{value}</div>
       {sub && <div className="stat-sub">{sub}</div>}
     </div>
+  );
+}
+
+const shareText = (s: Share) => (s.reviewed ? t("rework.share", { returned: s.returned, reviewed: s.reviewed, percent: percent(s)! }) : "—");
+const medianText = (times: number[]) => {
+  const mid = median(times);
+  return mid === null ? "—" : formatDuration(mid);
+};
+
+/** Work sent back from review, and how long cards stay claimed, over 8 weeks (TOD-335). */
+function ReworkPanel({ sum, byLabel }: { sum: ReturnType<typeof combined>; byLabel: Rework["byLabel"] }) {
+  return (
+    <section className="metrics-panel">
+      <h2>{t("rework.title")}</h2>
+      <p className="hint">{t("rework.hint")}</p>
+      <p>{sum.reviewed ? tn("rework.sum", sum.returned, { share: shareText(sum) }) : t("rework.none")}</p>
+      {byLabel.length > 0 && (
+        <ul className="time-gaps">
+          {byLabel.map(({ label, ...share }) => (
+            <li key={label.id}>
+              <span className="filter-chip" style={{ "--chip": label.color } as React.CSSProperties}>
+                {label.name}
+              </span>{" "}
+              {shareText(share)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3 title={t("rework.claimHint")}>{t("rework.claim")}</h3>
+      {sum.claims.length ? (
+        <table className="metrics-table">
+          <thead>
+            <tr>
+              <th>{t("rework.by")}</th>
+              <th>{t("rework.claims")}</th>
+              <th>{t("rework.median")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{t("rework.everyone")}</td>
+              <td>{sum.claims.length}</td>
+              <td>{medianText(sum.claims.map((c) => c.ms))}</td>
+            </tr>
+            {claimsByAuthor(sum.claims).map(({ by, times }) => (
+              <tr key={by}>
+                <td>{by}</td>
+                <td>{times.length}</td>
+                <td>{medianText(times)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">{t("rework.claimNone")}</p>
+      )}
+    </section>
   );
 }
 

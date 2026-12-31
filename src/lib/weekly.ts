@@ -4,6 +4,7 @@
 // tells what happened, where the board files only tell how things are now.
 import type { Board, Card, HistoryEvent } from "../types";
 import { columnRole, isClosed, roleByName, type ColumnRole } from "./links";
+import { isSentBack } from "./rework";
 import { refOf } from "./shortid";
 import { staysOf } from "./timeline";
 import { formatDue, toISODate } from "./utils";
@@ -46,6 +47,8 @@ export interface WeekOfBoard {
   finished: Card[];
   /** Moved into « A verifier » during the week, and still there. */
   toReview: Card[];
+  /** Sent back from review to be done again during the week (TOD-335). */
+  returned: Card[];
   created: Card[];
   /** Not finished, due before the week's end. */
   overdue: Card[];
@@ -65,7 +68,7 @@ export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: str
     return column ? columnRole(column) : null;
   };
   const into = (role: ColumnRole) => (name: string) => roleByName(board, name) === role;
-  const out: WeekOfBoard = { board, finished: [], toReview: [], created: [], overdue: [], lingering: [], merged: [] };
+  const out: WeekOfBoard = { board, finished: [], toReview: [], returned: [], created: [], overdue: [], lingering: [], merged: [] };
   for (const card of cards) {
     const history = historyOf(card.id);
     const moves = history.filter((e) => e.field === "column" || e.field === "board");
@@ -74,6 +77,7 @@ export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: str
     if (within(created)) out.created.push(card);
     if (movedInto(into("done"))) out.finished.push(card);
     if (!card.archivedAt && roleNow(card) === "review" && movedInto(into("review"))) out.toReview.push(card);
+    if (moves.some((e) => within(e.at) && isSentBack(e, board))) out.returned.push(card);
     if (history.some((e) => e.field === "mergeRequest" && within(e.at) && (e.to ?? "").startsWith("merged ") && !(e.from ?? "").startsWith("merged "))) out.merged.push(card);
     // Nothing left to do on a finished or abandoned card (TOD-205).
     if (isClosed(card, board)) continue;
@@ -89,7 +93,7 @@ export function weekOfBoard(board: Board, cards: Card[], historyOf: (cardId: str
   return out;
 }
 
-const KINDS = ["finished", "toReview", "created", "overdue", "lingering", "merged"] as const;
+const KINDS = ["finished", "toReview", "returned", "created", "overdue", "lingering", "merged"] as const;
 type Kind = (typeof KINDS)[number];
 const count = (w: WeekOfBoard, kind: Kind) => w[kind].length;
 
