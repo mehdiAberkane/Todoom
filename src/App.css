@@ -872,6 +872,7 @@ button.pr-others { cursor: pointer; }
   background: var(--panel); border-top: 1px solid var(--border);
   border-radius: 0 0 14px 14px;
 }
+.see-on-board { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .check-ok { color: var(--ok); }
 .check-failed { color: var(--accent-2); cursor: help; }
