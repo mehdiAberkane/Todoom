@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card } from "../types";
-import { laneOf, lanesOf } from "./lanes";
+import { laneOf, laneRows, lanesOf } from "./lanes";
 import { boardProblem } from "./validate";
 
 const board = {
@@ -32,5 +32,14 @@ describe("swimlanes", () => {
   it("checks a column's collapsed flag and limit when the board is read", () => {
     expect(boardProblem({ id: "b", columns: [{ id: "c", name: "Terminé", collapsed: true, limit: 3 }] })).toBeNull();
     expect(boardProblem({ id: "b", columns: [{ id: "c", name: "x", limit: "3" }] })).toEqual({ code: "bad_field", field: "columns" });
+  });
+});
+
+describe("the cards of each lane (TOD-331)", () => {
+  it("are kept in the columns' order, an empty lane left out", () => {
+    const at = { ...board, columns: [{ id: "x", name: "X" }, { id: "y", name: "Y" }] } as Board;
+    const byId = new Map([["1", card({ labels: ["ux"] })], ["2", card({})], ["3", card({ labels: ["ux"] })]]);
+    const rows = laneRows(at, "label", { x: ["2", "1", "gone"], y: ["3"] }, byId);
+    expect(rows.map((r) => [r.lane.id, r.cells])).toEqual([["ux", [["1"], ["3"]]], ["", [["2"], []]]]);
   });
 });
