@@ -200,7 +200,9 @@
           "closed": { "type": "boolean", "description": "The finished and abandoned cards too. Default false: the work left only." },
           "roles": { "type": "array", "items": { "type": "string" }, "description": "Only the columns that have one of these roles: todo, doing, review, done, abandoned." },
           "claim": { "type": "string", "description": "taken: only the cards somebody works on; free: only the others." },
-          "parent": { "type": "string", "description": "Only this parent card and those grouped under it." }
+          "parent": { "type": "string", "description": "Only this parent card and those grouped under it." },
+          "category": { "type": "string", "description": "With no boardId: only the boards of this category (its id)." },
+          "page": { "type": "boolean", "description": "Opens on its own page even when it is of one board: made from a search." }
         }
       }
     },

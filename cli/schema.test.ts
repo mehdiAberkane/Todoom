@@ -106,7 +106,7 @@ describe("schemas follow the code (TOD-94)", () => {
       cardTemplates: [{ name: "Revue", description: "", checklist: ["Lire"], labels: ["Bug"], priority: "P2" }],
       boardCategories: [{ id: "k1", name: "En cours" }],
       ciMachines: [{ id: "gitlab:s_1", name: "Mon Mac" }],
-      savedViews: [{ id: "v1", name: "P1", boardId: null, query: "", labels: [], priorities: ["P1"], due: "", closed: true, roles: ["todo"], claim: "free", parent: "c1" }],
+      savedViews: [{ id: "v1", name: "P1", boardId: null, query: "", labels: [], priorities: ["P1"], due: "", closed: true, roles: ["todo"], claim: "free", parent: "c1", category: "k1", page: true }],
       updatedAt: "2026-11-30T00:00:00Z",
     };
     expect(undescribed(settings, schema("settings"))).toEqual([]);

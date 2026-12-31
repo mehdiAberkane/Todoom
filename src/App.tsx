@@ -843,6 +843,12 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
       {showSearch && (
         <GlobalSearch
           boards={data.boards}
+          categories={categories}
+          onSaveView={(view) => {
+            changeViews([...views, view]);
+            setPage({ view: view.id });
+            setShowSearch(false);
+          }}
           cards={data.cards}
           comments={data.comments}
           onOpen={openElsewhere}
