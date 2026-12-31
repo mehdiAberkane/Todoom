@@ -101,6 +101,19 @@ describe("the command run by an agent has the MCP server's guards (TOD-231)", ()
     expect(refused.error).toMatch(/attend 24 h/);
   }, 60_000);
 
+  it("imports only a file of the allowed folders, any file by hand (TOD-312)", () => {
+    fresh();
+    const work = join(base, "work");
+    const outside = join(base, "outside");
+    mkdirSync(work, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    const file = join(outside, "issues.json");
+    writeFileSync(file, JSON.stringify([{ number: 1, title: "Carte", body: "", state: "OPEN", url: "https://github.com/a/b/issues/1", labels: [], comments: [] }]));
+    expect(run(["import", file, "--name", "Un"], {}, work).error).toMatch(/hors des dossiers autorisés/);
+    expect(run(["import", file, "--name", "Deux", "--attach-from", outside], {}, work).status).toBe(0);
+    expect(run(["import", file, "--name", "Trois", "--by-hand"], {}, work).status).toBe(0);
+  }, 60_000);
+
   it("attaches only a file of the allowed folders", () => {
     fresh();
     const work = join(base, "work");

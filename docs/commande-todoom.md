@@ -132,7 +132,7 @@ noms possibles quand un nom n'est pas reconnu.
 | `todoom detach <carte> <nom>` | retire une pièce jointe (nom, début unique du nom, ou identifiant) |
 | `todoom archive <carte>` / `todoom restore <carte>` | archive, ou remet en bas de sa colonne ; `restore` ramène aussi une carte rangée à part (archivée depuis plus de 14 jours) avec ses commentaires et son historique |
 | `todoom export <tableau> [--csv] [--details]` | le tableau en rapport, comme l'export de l'application, en texte sur la sortie standard : Markdown (un titre par colonne, une ligne par carte ; `--details` ajoute descriptions et checklists, puis la fiche projet) ou CSV pour un tableur (`;` entre les cellules). Les cartes archivées n'y sont pas. Ex. : `todoom export Todoom --csv > todoom.csv` |
-| `todoom import <fichier> [--name <nom>]` | nouveau tableau depuis un export Trello (JSON), des tickets GitLab (CSV « Export as CSV », ou JSON de l'API) ou des issues GitHub (JSON de l'API, ou de `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments` : le dépôt devient celui du tableau, chaque carte garde l'adresse de son issue), comme « Importer » de l'application : colonnes, étiquettes, cartes, checklists et commentaires. 20 Mo au plus ; refusé si une carte ne passe pas les vérifications (rien n'est écrit) ou si le nom est pris |
+| `todoom import <fichier> [--name <nom>] [--attach-from <dossier>]` | nouveau tableau depuis un export Trello (JSON), des tickets GitLab (CSV « Export as CSV », ou JSON de l'API) ou des issues GitHub (JSON de l'API, ou de `gh issue list --state all --json number,title,body,state,stateReason,labels,url,comments` : le dépôt devient celui du tableau, chaque carte garde l'adresse de son issue), comme « Importer » de l'application : colonnes, étiquettes, cartes, checklists et commentaires. 20 Mo au plus ; refusé si une carte ne passe pas les vérifications (rien n'est écrit) ou si le nom est pris |
 | `todoom local-trash` | la corbeille locale (TOD-260) : ce qui a été supprimé pour de bon (tableau purgé, carte, commentaire, pièce jointe), par l'application, la commande ou un agent, gardé 30 jours **sur cet ordinateur**, hors du dossier Drive, fichiers joints compris (`…\fr.devsecopsforce.todoom\trash`, à côté des instantanés ; `TODOOM_TRASH_DIR` pour un autre) |
 | `todoom local-trash restore <nom>` | remet ces fichiers dans le dossier Todoom, là où ils étaient ; refusé, sans rien écrire, si l'un d'eux y est de nouveau |
 | `todoom local-trash empty [<nom>]` | les efface définitivement (tout, sans nom) ; refusé à un agent |
@@ -190,7 +190,7 @@ dans `update_board` règle la couleur des cartes par priorité ; `update_board` 
 section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sheet_guide` donne le guide pour la remplir depuis le dépôt, et le prompt `fill_project_sheet` (`/mcp__todoom__fill_project_sheet <tableau>` dans Claude Code) demande de le faire. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,
 `create_cards`, `wait_for_change`, `check_folder`, `repair_folder`, `unstick_card`, `duplicate_card`, `delete_card` (carte archivée seulement), `edit_comment`, `delete_comment`, `list_attachments`, `attach_file` et
-`remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab), `list_snapshots`,
+`remove_attachment`. `export_board` (Markdown ou CSV), `import_board` (Trello, GitLab, GitHub), `list_snapshots`,
 `take_snapshot` et `restore_snapshot` font l'export, l'import et les instantanés de l'application ;
 `list_local_trash` et `restore_local_trash` lisent et restaurent la corbeille locale (avec `--board`, seulement ce qui
 vient de ce tableau) ; avec `--board`, l'import, les instantanés, `update_settings` et le changement des modèles de carte sont refusés (ils valent pour tout le dossier).
@@ -212,7 +212,9 @@ Le serveur garde en mémoire les fichiers qui n'ont pas changé, pour ne pas les
 que les fichiers des dossiers donnés au lancement avec `todoom mcp --attach-from <dossier>` (répétable) ;
 sans cette option, ceux du dossier où le serveur est lancé (pour Claude Code, celui du projet), sauf si ce
 dossier contient le dossier personnel. Jamais un fichier caché, une clé (`id_*`, `*.pem`, `*.key`…), un
-`.env`, ni rien sous `.ssh`, `.aws` ou `.gnupg`.
+`.env`, ni rien sous `.ssh`, `.aws` ou `.gnupg`. `import_board` ne lit que des fichiers qui suivent la
+même règle : un export resté dans Téléchargements ne devient pas un tableau partagé à l'insu de
+l'utilisateur.
 
 **Suppressions définitives** : par le serveur MCP, `purge_board` et `delete_card` n'acceptent qu'un tableau
 à la corbeille ou une carte archivée depuis 24 h au moins (`--allow-immediate-delete` au lancement pour s'en
@@ -220,7 +222,7 @@ passer), et `purge_board` fait d'abord un instantané.
 
 **La commande lancée par un agent** (TOD-231) a les mêmes garde-fous : sans terminal (un agent la lance par
 un outil), ou avec `TODOOM_AGENT` ou `--as`, `todoom delete` et `todoom board purge` attendent ces 24 h (la purge
-prend d'abord un instantané), et `todoom attach` ne prend qu'un fichier des dossiers `--attach-from` (sinon du
+prend d'abord un instantané), et `todoom attach` et `todoom import` ne prennent qu'un fichier des dossiers `--attach-from` (sinon du
 dossier courant), avec les mêmes refus. Tapée à la main dans un terminal, elle ne les demande pas ; `--by-hand`
 les lève aussi pour un script de l'utilisateur. Un agent ne passe jamais `--by-hand`.
 

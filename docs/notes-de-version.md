@@ -14,6 +14,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Agent Python : l'approbation d'une carte couvre aussi sa checklist et ses commentaires.** Il les donnait à Claude sans qu'ils soient approuvés : une consigne ajoutée après coup partait avec le ticket. Désormais, un commentaire ajouté, corrigé ou supprimé, ou un élément de checklist changé, demande une nouvelle approbation ; `todoom agent approve` les montre. Les comptes rendus de l'agent n'en demandent pas, et un commentaire qui imite sa signature est ignoré. Les cartes déjà approuvées qui ont une checklist ou des commentaires sont à approuver de nouveau.
 - **Une carte s'ouvre sans quitter la page.** Depuis « Mon travail », le calendrier, l'activité, les métriques, une catégorie ou une vue enregistrée, la carte s'affiche par-dessus : en la fermant, tu retrouves la page là où tu en étais. « Voir sur le tableau », en bas de la carte, mène à son tableau.
 - **`todoom agent approve` n'approuve que ce que tu as lu.** Si la carte ou le contexte du tableau change pendant que la question attend, rien n'est approuvé et la commande demande de relire. Les caractères invisibles, qui pouvaient masquer une partie du texte dans le terminal, sont affichés.
+- **Un agent n'importe plus n'importe quel fichier de l'ordinateur.** `import_board`, et `todoom import` lancé par un agent, ne lisent que les fichiers des dossiers autorisés, comme pour les pièces jointes. L'import de l'application et la commande tapée à la main ne changent pas.
 
 ## v0.41.0
 

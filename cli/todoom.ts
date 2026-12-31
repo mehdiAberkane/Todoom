@@ -188,7 +188,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               le tableau en rapport, comme l'export de l'app :
                                               Markdown (--details : descriptions et checklists)
                                               ou CSV ; texte sur la sortie standard
-  todoom import <fichier> [--name <nom>]      nouveau tableau depuis un export Trello (JSON), GitLab
+  todoom import <fichier> [--name <nom>] [--attach-from <dossier>]...
+                                              nouveau tableau depuis un export Trello (JSON), GitLab
                                               (CSV ou JSON) ou des issues GitHub (JSON de l'API ou de
                                               gh issue list --json), comme « Importer » de l'app
   todoom snapshots                            instantanés gardés par l'app sur cet ordinateur
@@ -204,8 +205,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
                                               restauration, import, force ni réglages partagés
   todoom mcp [--board <tableau>] [--attach-from <dossier>]...
                                               serveur MCP (stdio) pour Claude ; --board limite
-                                              ses outils à ce seul tableau ; il ne joint que des
-                                              fichiers des dossiers --attach-from (répétable),
+                                              ses outils à ce seul tableau ; il ne joint et
+                                              n'importe que des fichiers des dossiers --attach-from (répétable),
                                               sinon de celui où il est lancé ; il ne supprime pour
                                               de bon que 24 h après la corbeille ou l'archivage,
                                               sauf avec --allow-immediate-delete
@@ -223,8 +224,8 @@ TODOOM_AGENT), --help, --version.
 Lancée par un agent (sans terminal, ou avec TODOOM_AGENT ou --as), la commande a
 les garde-fous du serveur MCP : « delete » et « board purge » attendent 24 h
 après l'archivage ou la corbeille (la purge prend d'abord un instantané), et
-« attach » ne joint qu'un fichier des dossiers --attach-from (sinon le dossier
-courant). « create » et « create-many » y demandent une priorité par carte, et
+« attach » et « import » ne prennent qu'un fichier des dossiers --attach-from
+(sinon le dossier courant). « create » et « create-many » y demandent une priorité par carte, et
 suggèrent les étiquettes du tableau. --by-hand les lève : à taper soi-même, jamais par un agent.`;
 
 /** "-" means: read the text from stdin, for long descriptions and reports. */
@@ -853,8 +854,12 @@ export async function main(argv: string[]): Promise<number> {
     }
 
     case "import":
-      need(1, "import <fichier> [--name <nom>]");
-      out(store().importBoard(rest.join(" "), { name: o.name }));
+      need(1, "import <fichier> [--name <nom>] [--attach-from <dossier>]");
+      {
+        // An agent imports only from the allowed folders, as through the MCP server (TOD-312).
+        const file = rest.join(" ");
+        out(store().importBoard(byAgent ? attachable(file, attachRoots(o["attach-from"]), "import") : file, { name: o.name }));
+      }
       return 0;
 
     case "snapshots":

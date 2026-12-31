@@ -99,6 +99,16 @@ describe("the MCP server's limits (TOD-149, TOD-150)", () => {
     expect(JSON.parse((await call("list_attachments", { card })).text)).toHaveLength(1);
   });
 
+  it("import_board reads a file of --attach-from and refuses the others (TOD-312)", async () => {
+    const call = await connect({ attachFrom: [work] });
+    const put = (path: string, text: string) => (writeFileSync(path, text), path);
+    const issues = JSON.stringify([{ number: 1, title: "Privé", body: "", state: "OPEN", url: "https://github.com/a/b/issues/1", labels: [], comments: [] }]);
+    const refused = await call("import_board", { path: put(join(outside, "issues.json"), issues), name: "Volé" });
+    expect(refused).toMatchObject({ error: true, text: expect.stringMatching(/hors des dossiers autorisés/) });
+    expect((await call("list_boards", {})).text).not.toContain("Volé");
+    expect(await call("import_board", { path: put(join(work, "issues.json"), issues), name: "Importé" })).toMatchObject({ error: false });
+  });
+
   it("does not delete for good what was just trashed or archived (TOD-150)", async () => {
     const call = await connect({});
     const card = JSON.parse((await call("create_card", { board: "Todoom", title: "Carte", priority: "P2" })).text).ref;
