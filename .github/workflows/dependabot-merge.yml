@@ -2,9 +2,11 @@
 # patch versions. GitHub then merges each one once every required check is green, like
 # any other pull request; the protection of main is unchanged.
 #
-# Two kinds are left for the user to read first:
+# Three kinds are left for the user to read first:
 # - GitHub Actions: the release workflow holds the update signing key, and no check
 #   would see an action that steals it (docs/cle-de-signature.md);
+# - @tauri-apps/cli, which packages the app, and signs it from .github/signer (TOD-309):
+#   Dependabot only raises it for a security fix;
 # - major versions, and any update whose size Dependabot doesn't tell.
 #
 # Nothing of the pull request is checked out or run here. A merge made this way doesn't
@@ -39,9 +41,10 @@ jobs:
       - name: Turn auto-merge on
         # A new digest of the Docker image has no version change to tell.
         if: >-
-          (contains(fromJSON('["npm_and_yarn", "cargo", "docker"]'), steps.update.outputs.package-ecosystem) &&
+          !contains(steps.update.outputs.dependency-names, '@tauri-apps/cli') &&
+          ((contains(fromJSON('["npm_and_yarn", "cargo", "docker"]'), steps.update.outputs.package-ecosystem) &&
           contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.update.outputs.update-type)) ||
-          (steps.update.outputs.package-ecosystem == 'docker' && steps.update.outputs.update-type == '')
+          (steps.update.outputs.package-ecosystem == 'docker' && steps.update.outputs.update-type == ''))
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.html_url }}

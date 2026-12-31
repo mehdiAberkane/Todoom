@@ -17,9 +17,27 @@ poussée par un compte qui a le droit d'écrire. Les deux secrets de signature v
 dans l'**environnement** `release` (Settings → Environments → release) :
 
 - seuls les tags `v*` peuvent y entrer (« Deployment branches and tags » : tag `v*`) ;
-- le job `build` de `.github/workflows/release.yml` le déclare (`environment: release`) ;
+- seul le job `sign` de `.github/workflows/release.yml` le déclare (`environment: release`) ;
 - un workflow lancé depuis une branche est refusé à l'entrée de l'environnement, et ne
   voit pas ces secrets.
+
+## Qui tourne à côté de la clé
+
+La release a deux temps (TOD-309), sur des machines différentes :
+
+- les jobs `build` construisent et empaquettent l'application. Le code des dépendances y tourne
+  (vite, `build.rs`, macros) : ils n'ont ni la clé, ni le droit d'écrire quoi que ce soit ;
+- le job `sign` reçoit leurs fichiers sans les exécuter et les signe. Il n'installe qu'un
+  programme, le signataire (`@tauri-apps/cli`), épinglé avec ses empreintes dans
+  `.github/signer/`, à part des dépendances de l'application. Il vérifie ensuite chaque
+  signature comme le fera une application installée, avec la clé publique de la dernière
+  version publiée.
+
+Le signataire se monte à la main, et rarement : `npm install --package-lock-only --ignore-scripts
+--save-exact @tauri-apps/cli@<version>` dans `.github/signer`, après avoir lu ce qui change. Rien
+n'oblige à suivre la version de l'application.
+
+## Mettre les secrets en place
 
 Les mettre en place (ou les remplacer), depuis le dossier du dépôt :
 
@@ -57,13 +75,14 @@ les installations l'acceptent, et à partir de là elles font confiance à la no
 2. Mettre le contenu de `~/.tauri/todoom-2.key.pub` dans `plugins.updater.pubkey` de
    `src-tauri/tauri.conf.json`, commiter.
 3. Publier la version de transition **sans toucher aux secrets GitHub** :
-   `npm run release`. Elle est signée avec l'ancienne clé.
+   `npm run release`. Elle est signée avec l'ancienne clé, et le job `sign` la
+   vérifie avec l'ancienne clé publique.
 4. Installer cette version sur **chaque** PC et Mac (bouton de mise à jour), vérifier
    le numéro dans la barre de titre.
 5. Remplacer les deux secrets de l'environnement `release` par la nouvelle clé et son
    mot de passe (commandes `gh secret set … --env release` ci-dessus, ou Settings →
    Environments → release → crayon → Update secret).
-6. Publier une version de test : l'étape « Check update signing secrets » doit passer,
+6. Publier une version de test : le job `sign` doit passer,
    et la mise à jour doit s'installer.
 7. Remplacer `~/.tauri/todoom.key*` par les nouveaux fichiers, mettre à jour la copie
    de sauvegarde, puis effacer l'ancienne clé.

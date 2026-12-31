@@ -1,0 +1,8 @@
+{
+  "name": "todoom-update-signer",
+  "private": true,
+  "description": "The one program that receives the update signing key (release.yml, job sign). Pinned apart from the app's dependencies; raised by hand: docs/cle-de-signature.md.",
+  "dependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

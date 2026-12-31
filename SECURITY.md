@@ -26,6 +26,9 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
 
 - **Mises à jour** : chaque mise à jour est signée ; une installation n'accepte que
   les mises à jour signées par la clé du projet ([docs/cle-de-signature.md](docs/cle-de-signature.md)).
+  Aucun code des dépendances de l'application ne tourne sur la machine qui reçoit cette clé. La
+  signature dit d'où vient l'application, pas ce qu'elle contient : une dépendance piégée fusionnée
+  avant une release serait signée avec elle. Contre cela : 7 jours d'attente, audits, versions figées.
 - **`todoom serve`** : écoute sur 127.0.0.1 par défaut ; toute autre adresse demande un jeton,
   et du HTTPS par un proxy inverse. Les en-têtes `Host` et `Origin` sont vérifiés, et l'API
   refuse les requêtes sans son en-tête, contre les pages web tierces. Un seul utilisateur :
@@ -68,8 +71,8 @@ Seule la dernière version publiée reçoit des correctifs. Les installations se
   des nouvelles dépendances. Dependabot propose chaque semaine les mises à jour des
   actions, des paquets npm et des crates Rust. Les versions mineures et correctifs npm,
   Rust et Docker se fusionnent seuls quand la CI est verte
-  (`.github/workflows/dependabot-merge.yml`) ; les actions GitHub et les versions majeures
-  attendent une relecture.
+  (`.github/workflows/dependabot-merge.yml`) ; les actions GitHub, les versions majeures et
+  `@tauri-apps/cli`, qui empaquette et signe l'application, attendent une relecture.
 - **Agent** : l'agent fait exécuter du code choisi par le texte des tickets ; voir la
   section Sécurité de [agent/README.md](agent/README.md) avant de l'utiliser.
 - **Installeurs non signés** : la première installation déclenche une alerte de
