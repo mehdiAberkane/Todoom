@@ -78,9 +78,11 @@ export function searchCards(
   cards: Record<string, Card[]>,
   comments: Record<string, CardComment[]>,
   limit = 50,
+  /** Only the cards it keeps (searchFilter.ts); given, an empty query lists them all. */
+  keep?: (board: Board, card: Card) => boolean,
 ): SearchResult[] {
   const q = query.trim();
-  if (!q) return [];
+  if (!q && !keep) return [];
   // « AS-30 » finds TS-30 once the board's key went from AS to TS (TOD-277).
   const ref = parseRef(q);
   const wanted = ref && (currentRef(boards, q) ?? `${ref.key}-${ref.number}`);
@@ -89,6 +91,7 @@ export function searchCards(
 
   for (const board of boards) {
     for (const card of cards[board.id] ?? []) {
+      if (keep && !keep(board, card)) continue;
       const cardRef = refOf(board, card);
       if (wanted && cardRef === wanted) {
         results.push({ card, board, field: "ref", rank: -1 });
@@ -97,7 +100,7 @@ export function searchCards(
       const texts = plainTexts(card, cardRef, comments[card.id]);
       if (!words.every((w) => texts.some((text) => text.includes(w)))) continue;
       // The first field holding one of the words says where the card was found.
-      const field = FIELDS[texts.findIndex((text) => words.some((w) => text.includes(w)))];
+      const field = words.length ? FIELDS[texts.findIndex((text) => words.some((w) => text.includes(w)))] : "title";
       results.push({ card, board, field, rank: RANK[field] });
     }
   }

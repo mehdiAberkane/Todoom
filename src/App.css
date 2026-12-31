@@ -1010,6 +1010,8 @@ button.badge-link:focus-visible { outline: 2px solid var(--accent-2); outline-of
 .global-search-btn:hover { color: var(--text); border-color: var(--muted); }
 .search-modal { width: min(720px, 100%); align-self: start; margin-top: 8vh; }
 .search-input { width: 100%; font-size: 16px; padding: 10px 12px; }
+.search-filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; font-size: 12px; }
+.search-filters select { max-width: 170px; }
 .search-results { list-style: none; margin: 10px 0 0; padding: 0; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .search-result { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; }
 .search-result.selected { background: var(--card-hover); border-color: var(--border); }

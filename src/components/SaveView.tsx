@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { t } from "../lib/i18n";
 
-/** Names the filter now on (TOD-166), for this board or for every board. */
-export function SaveView({ onSave }: { onSave: (name: string, everyBoard: boolean) => void }) {
+/** Names the filter now on (TOD-166), for this board or for every board; a search has its boards already (`scoped`). */
+export function SaveView({ onSave, scoped = false }: { onSave: (name: string, everyBoard: boolean) => void; scoped?: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [everyBoard, setEveryBoard] = useState(false);
@@ -23,10 +23,12 @@ export function SaveView({ onSave }: { onSave: (name: string, everyBoard: boolea
         setName("");
       }}
     >
-      <input aria-label={t("views.name")} type="text" autoFocus maxLength={80} placeholder={t("views.name")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)} />
-      <label>
-        <input type="checkbox" checked={everyBoard} onChange={(e) => setEveryBoard(e.target.checked)} /> {t("views.everyBoard")}
-      </label>
+      <input aria-label={t("views.name")} type="text" autoFocus maxLength={80} placeholder={t("views.name")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(false))} />
+      {!scoped && (
+        <label>
+          <input type="checkbox" checked={everyBoard} onChange={(e) => setEveryBoard(e.target.checked)} /> {t("views.everyBoard")}
+        </label>
+      )}
       <button type="submit" className="btn-primary small" disabled={!name.trim()}>
         {t("views.confirm")}
       </button>

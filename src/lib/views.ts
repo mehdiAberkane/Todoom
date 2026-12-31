@@ -37,6 +37,8 @@ export function viewsFrom(raw: unknown): SavedView[] {
         ...(roles.length ? { roles } : {}),
         ...(v.claim === "taken" || v.claim === "free" ? { claim: v.claim } : {}),
         ...(isId(v.parent) ? { parent: v.parent } : {}),
+        ...(isId(v.category) ? { category: v.category } : {}),
+        ...(v.page === true ? { page: true } : {}),
       },
     ];
   });
@@ -75,7 +77,7 @@ export function viewOf(id: string, name: string, board: Board, filter: BoardFilt
 }
 
 /** The ids a board gives to the names of a view; null when the board lacks one it needs. */
-function idsOn(board: Board, view: SavedView): BoardFilter | null {
+export function idsOn(board: Board, view: SavedView): BoardFilter | null {
   const find = (list: { id: string; name: string }[], name: string) => list.find((x) => plain(x.name) === plain(name))?.id;
   const labels = view.labels.map((n) => find(board.labels, n));
   const priorities = view.priorities.map((n) => find(prioritiesOf(board), n)).filter((i): i is string => !!i);
@@ -87,8 +89,11 @@ function idsOn(board: Board, view: SavedView): BoardFilter | null {
 /** The filter bar of a board opened through a view. */
 export const filterFor = (board: Board, view: SavedView): BoardFilter => idsOn(board, view) ?? { ...NO_FILTER, query: view.query, due: view.due };
 
-/** A board's filter bar can't say it all: a view that asks for more has its own page, even on one board. */
-export const needsPage = (view: SavedView) => !!view.roles?.length || !!view.claim;
+/**
+ * A board's filter bar can't say it all: a view that asks for more has its own page, even
+ * on one board. So does one made from a search (TOD-334), whose words may be anywhere in a card.
+ */
+export const needsPage = (view: SavedView) => !!view.roles?.length || !!view.claim || !!view.page;
 
 /**
  * The cards of one board a view shows: the work left only, unless it asks for the finished
@@ -124,7 +129,7 @@ export function viewRows(view: SavedView, boards: Board[], cards: Record<string,
     return at < 0 ? Infinity : at;
   };
   return boards
-    .filter((b) => !b.archivedAt && (!view.boardId || b.id === view.boardId))
+    .filter((b) => !b.archivedAt && (view.boardId ? b.id === view.boardId : !view.category || b.category === view.category))
     .flatMap((board) => viewCards(board, cards[board.id] ?? [], view, comments).map((card) => ({ board, card, rank: rank({ board, card }) })))
     .sort((a, b) => (a.rank === b.rank ? 0 : a.rank - b.rank) || (a.card.due ?? "9999").localeCompare(b.card.due ?? "9999") || b.card.updatedAt.localeCompare(a.card.updatedAt))
     .map(({ board, card }) => ({ board, card }));

@@ -301,6 +301,10 @@ export interface SavedView {
   claim?: "taken" | "free";
   /** Only a parent card and those grouped under it. */
   parent?: string;
+  /** With no board: only those of this category (its id). */
+  category?: string;
+  /** Opens on its own page even when it is of one board: made from a search (TOD-334). */
+  page?: boolean;
 }
 
 /** A machine of the CI page, by what the forge knows it by (ciMachines.ts). */

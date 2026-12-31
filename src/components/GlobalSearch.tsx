@@ -1,25 +1,36 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import type { Board, Card, CardComment } from "../types";
+import type { Board, BoardCategory, Card, CardComment, SavedView } from "../types";
 import type { ColdData } from "../lib/coldStorage";
 import { searchCards } from "../lib/search";
+import { ANY, bothFilters, namesOn, narrows, readQuery, searchKeeps, viewOfSearch, type SearchFilter } from "../lib/searchFilter";
+import { localGet, localSet, uid } from "../lib/utils";
+import { SaveView } from "./SaveView";
 import { refOf } from "../lib/shortid";
 import { t } from "../lib/i18n";
 import { Modal } from "./ui";
 
+/** « Open only » is there again at the next search, on this computer. */
+const OPEN_KEY = "todoom-search-open";
+
 /** Search window over every board; Enter or a click opens the card in its board. */
 export function GlobalSearch({
   boards,
+  categories,
   cards,
   comments,
   onOpen,
+  onSaveView,
   loadCold,
   onRestoreCold,
   onClose,
 }: {
   boards: Board[];
+  categories: BoardCategory[];
   cards: Record<string, Card[]>;
   comments: Record<string, CardComment[]>;
   onOpen: (boardId: string, cardId: string) => void;
+  /** Keeps the search as a view, and shows it. */
+  onSaveView: (view: SavedView) => void;
   /** Reads the cards filed away (TOD-122), once, when the search opens. */
   loadCold: () => Promise<ColdData>;
   /** Puts a card filed away back on its board, then opens it. */
@@ -46,7 +57,18 @@ export function GlobalSearch({
     for (const c of cold.cards) byBoard[c.boardId] = [...(byBoard[c.boardId] ?? []), c];
     return { cards: byBoard, comments: { ...cold.comments, ...comments } };
   }, [cards, comments, cold]);
-  const results = useMemo(() => searchCards(query, boards, all.cards, all.comments), [query, boards, all]);
+  const [chosen, setChosen] = useState<SearchFilter>(() => ({ ...ANY, open: localGet(OPEN_KEY) === "1" }));
+  const choose = (change: Partial<SearchFilter>) => {
+    setChosen((f) => ({ ...f, ...change }));
+    setSelected(0);
+    if (change.open !== undefined) localSet(OPEN_KEY, change.open ? "1" : "0");
+  };
+  const typed = useMemo(() => readQuery(query, boards, categories), [query, boards, categories]);
+  const filter = useMemo(() => bothFilters(typed, chosen), [typed, chosen]);
+  const names = useMemo(() => namesOn(boards.filter((b) => !b.archivedAt)), [boards]);
+  // « Open only » alone lists nothing: it is a habit, not a search.
+  const asks = !!typed.words || narrows({ ...filter, open: false });
+  const results = useMemo(() => (asks ? searchCards(typed.words, boards, all.cards, all.comments, 50, narrows(filter) ? searchKeeps(filter) : undefined) : []), [asks, typed, filter, boards, all]);
 
   const open = (i: number) => {
     const r = results[i];
@@ -88,7 +110,50 @@ export function GlobalSearch({
           else if (e.key === "Enter") open(selected);
         }}
       />
-      {query.trim() && (
+      <div className="search-filters">
+        <label>
+          <input type="checkbox" checked={chosen.open} onChange={(e) => choose({ open: e.target.checked })} /> {t("search.openOnly")}
+        </label>
+        <select
+          aria-label={t("search.where")}
+          value={chosen.boardId ? `b:${chosen.boardId}` : chosen.category ? `c:${chosen.category}` : ""}
+          onChange={(e) => choose({ boardId: e.target.value.startsWith("b:") ? e.target.value.slice(2) : null, category: e.target.value.startsWith("c:") ? e.target.value.slice(2) : null })}
+        >
+          <option value="">{t("search.everywhere")}</option>
+          {categories.length > 0 && (
+            <optgroup label={t("search.categories")}>
+              {categories.map((c) => (
+                <option key={c.id} value={`c:${c.id}`}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label={t("sidebar.boards")}>
+            {boards
+              .filter((b) => !b.archivedAt)
+              .map((b) => (
+                <option key={b.id} value={`b:${b.id}`}>
+                  {b.name}
+                </option>
+              ))}
+          </optgroup>
+        </select>
+        <select aria-label={t("field.labels")} value={chosen.labels[0] ?? ""} onChange={(e) => choose({ labels: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t("search.anyLabel")}</option>
+          {names.labels.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <select aria-label={t("field.priority")} value={chosen.priorities[0] ?? ""} onChange={(e) => choose({ priorities: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t("search.anyPriority")}</option>
+          {names.priorities.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        {asks && <SaveView scoped onSave={(name) => onSaveView(viewOfSearch(uid(), name, typed.words, filter))} />}
+      </div>
+      {asks && (
         <ul className="search-results" id={listId} role="listbox" aria-label={t("search.results")}>
           {results.map((r, i) => {
             const column = r.board.columns.find((c) => c.id === r.card.columnId)?.name;
