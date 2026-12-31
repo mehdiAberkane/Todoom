@@ -30,6 +30,7 @@ import { oneAtATime } from "./oneAtATime";
 import { attachmentFilePath, attachmentMetaPath, attachmentsDir, MAX_ATTACHMENT_BYTES, storedName } from "./attachments";
 import { forgetDeleted, rememberDeleted, takeDeleted } from "./deletedCards";
 import { readAsBase64 } from "./fileData";
+import { withBoard, withComment, withMoved, withoutComment } from "./dataEdits";
 import { follow, returned, undoPlan, withEntry, type Deleted, type UndoEntry, type UndoGroup } from "./undo";
 import { archiveDir, followsCard, type ColdData } from "./coldStorage";
 import { DEFAULT_SETTINGS, forgetMissing, keepSame, kindOf, parse, sortBoards, type CardConflict, type Data, type FileIssue } from "./loadFolder";
@@ -552,17 +553,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       const number = left ? numberLeft(left, card, d.cards[from.id] ?? []) : null;
       if (left && number !== null) {
         const kept: Board = { ...left, archivedNumber: number, updatedAt: nextUpdatedAt(left.updatedAt) };
-        setData((s) => ({ ...s, boards: s.boards.map((b) => (b.id === kept.id ? kept : b)) }));
+        dataRef.current = withBoard(dataRef.current, kept);
+        setData((s) => withBoard(s, kept));
         writeJson(boardPath(kept.id), kept, left);
       }
-      setData((s) => ({
-        ...s,
-        cards: {
-          ...s.cards,
-          [from.id]: (s.cards[from.id] ?? []).filter((c) => c.id !== card.id),
-          [target.id]: [...(s.cards[target.id] ?? []).filter((c) => c.id !== card.id), moved],
-        },
-      }));
+      // At once in dataRef too: several cards moved in a row each get their own number and place.
+      dataRef.current = withMoved(dataRef.current, moved, from.id);
+      setData((s) => withMoved(s, moved, from.id));
       lastSaved.current.set(moved.id, moved);
       enqueue(relocatePath(from.id, card.id, target.id), {
         kind: "relocate",
@@ -639,6 +636,16 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       writeJson(boardPath(saved.id), saved, before);
     };
 
+    const putComment = (comment: CardComment, boardId: string) => {
+      setData((d) => withComment(d, comment));
+      writeJson(commentPath(comment, boardId), comment);
+    };
+    const dropComment = (comment: CardComment, boardId: string) => {
+      setData((d) => withoutComment(d, comment));
+      const card = (dataRef.current.cards[boardId] ?? []).find((c) => c.id === comment.cardId);
+      removePath(commentPath(comment, boardId), { group: trashName(), label: t("localTrash.label.comment", { card: card ? cardLabel(card) : comment.cardId }) });
+    };
+
     /** Writes a group's « before » back, and returns what that wrote, itself a group to revert. */
     const revert = (group: UndoGroup): { written: UndoGroup; stale: number } => {
       const boardOf = (id: string) => dataRef.current.boards.find((b) => b.id === id);
@@ -654,6 +661,8 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
       try {
         plan.boards.forEach(saveBoard);
         plan.save.forEach((card) => saveCard(card));
+        for (const { comment, boardId, added } of plan.said) (added ? dropComment : putComment)(comment, boardId);
+        if (plan.said.length) written.said = plan.said.map((s) => ({ ...s, added: !s.added }));
         plan.remove.forEach(deleteCard);
         for (const card of plan.recreate) recreateCard(card, group.deleted[card.id]);
         for (const { now: card, to } of plan.moveBack) {
@@ -918,11 +927,13 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         return moved;
       },
 
-      addComment(card: Card, text: string) {
+      /** `withAction`: undone with the change of the card made just before, in the same action (TOD-325). */
+      addComment(card: Card, text: string, withAction = false) {
         const comment: CardComment = { id: uid(), cardId: card.id, createdAt: now(), author: { host: hostRef.current }, text };
         if (refuse(commentProblem(comment))) return;
-        setData((d) => ({ ...d, comments: { ...d.comments, [card.id]: [...(d.comments[card.id] ?? []), comment] } }));
-        writeJson(commentPath(comment, card.boardId), comment);
+        putComment(comment, card.boardId);
+        const group = openGroup.current;
+        if (withAction && group) group.said = [...(group.said ?? []), { comment, boardId: card.boardId, added: true }];
       },
 
       /** Only a comment written by hand on this computer is the user's own to correct. */
@@ -938,14 +949,7 @@ export function useTodoom(backend: Backend, onLoaded?: OnLoaded) {
         writeJson(commentPath(next, boardId), next);
       },
 
-      deleteComment(comment: CardComment, boardId: string) {
-        setData((d) => ({
-          ...d,
-          comments: { ...d.comments, [comment.cardId]: (d.comments[comment.cardId] ?? []).filter((c) => c.id !== comment.id) },
-        }));
-        const card = (dataRef.current.cards[boardId] ?? []).find((c) => c.id === comment.cardId);
-        removePath(commentPath(comment, boardId), { group: trashName(), label: t("localTrash.label.comment", { card: card ? cardLabel(card) : comment.cardId }) });
-      },
+      deleteComment: dropComment,
 
       /** Links two cards, writing the link on both, each in its own direction. */
       linkCards(from: Card, type: LinkType, to: Card) {

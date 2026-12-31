@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Card } from "../types";
-import { blockOrders, dropTogether, movedTogether, toggled, withRange } from "./selection";
+import type { Board, Card } from "../types";
+import { blockOrders, dropTogether, movedOnTop, movedTogether, sameColumn, toggled, withRange } from "./selection";
 
 const order = ["a", "b", "c", "d", "e"];
 
@@ -46,5 +46,18 @@ describe("dragging several cards", () => {
   it("numbers the whole column again when there is no room left", () => {
     const tight: Record<string, number> = { c: 1, y: 1 + 1e-9 };
     expect(blockOrders(["c", "a", "y"], ["a"], (id) => tight[id])).toEqual([["c", 0], ["a", 1], ["y", 2]]);
+  });
+
+  it("puts a batch above what a column holds, in the batch's order (TOD-325)", () => {
+    const cards = [{ id: "d", order: 9 }, { id: "a", order: 4 }] as Card[];
+    expect(movedOnTop(cards, order, "todo", -2).map((c) => [c.id, c.columnId, c.order])).toEqual([["a", "todo", -4], ["d", "todo", -3]]);
+  });
+
+  it("lands on another board in the column of the same name, else of the same role, else the first", () => {
+    const target = { columns: [{ id: "1", name: "Idées" }, { id: "2", name: "Backlog" }, { id: "3", name: "To review" }] } as Board;
+    expect(sameColumn({ id: "x", name: "backlog" }, target)).toBe("2");
+    expect(sameColumn({ id: "x", name: "A vérifier" }, target)).toBe("3");
+    expect(sameColumn({ id: "x", name: "Terminé" }, target)).toBe("1");
+    expect(sameColumn(undefined, { columns: [] } as unknown as Board)).toBeUndefined();
   });
 });
