@@ -93,10 +93,11 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom show <carte>
   todoom create <tableau> <titre> [--column <nom>] [--description <texte>]
                 [--label <nom>]... [--create-labels] [--priority <nom>] [--due AAAA-MM-JJ]
-                [--template <nom>] [--parent <carte>]
+                [--template <nom>] [--parent <carte>] [--item <texte>]...
                                               --create-labels : crée les étiquettes qui manquent
                                               --template : part d'un modèle de carte
                                               --parent : fait partie de cette carte (lien part-of)
+                                              --item : un élément de sa checklist (répétable)
                                               --priority : obligatoire pour un agent (voir plus bas)
   todoom templates                            modèles de carte : les tiens, puis bug, feature et audit
   todoom templates save <nom> [--from <carte>] [--rename <nom>] [--description <texte>]
@@ -136,7 +137,8 @@ const HELP = `todoom ${VERSION} — les tableaux Todoom en ligne de commande (so
   todoom watch <tableau> [--timeout <s>]      attend qu'une carte du tableau bouge (300 s au plus
         [--since <date>]                      sans --timeout)
   todoom create-many <tableau> <f.json | ->   plusieurs cartes d'un coup (liste d'objets title,
-        [--create-labels]                     column, description, labels, priority, due, template)
+        [--create-labels] [--parent <carte>]  column, description, labels, priority, due, template,
+                                              parent, checklist) ; --parent : pour toutes
   todoom link-many <f.json | ->               plusieurs liens (liste d'objets card, type, other)
   todoom mine [--conversation <nom>]          cartes prises par cet ordinateur (ou cette conversation)
   todoom settings                             réglages de ce PC, et d'où ils viennent (ce PC, partagés, par défaut)
@@ -581,8 +583,8 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
 
     case "create-many":
-      need(2, "create-many <tableau> <fichier.json | -> [--create-labels]");
-      created(rest[0], store().createMany(rest[0], jsonList(rest[1]) as NewCard[], { createLabels: o["create-labels"], needPriority: byAgent }));
+      need(2, "create-many <tableau> <fichier.json | -> [--create-labels] [--parent <carte>]");
+      created(rest[0], store().createMany(rest[0], jsonList(rest[1]) as NewCard[], { createLabels: o["create-labels"], parent: o.parent, needPriority: byAgent }));
       return 0;
 
     case "link-many":
@@ -695,6 +697,7 @@ export async function main(argv: string[]): Promise<number> {
           due: o.due ?? null,
           template: o.template,
           parent: o.parent,
+          checklist: o.item,
           needPriority: byAgent,
         }),
       );

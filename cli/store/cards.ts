@@ -67,6 +67,8 @@ export interface NewCard {
   template?: string;
   /** A card this one is part of (TOD-266), on any board: linked as soon as it is created. */
   parent?: string;
+  /** Texts of the checklist, not ticked (TOD-326); given, they replace the template's. */
+  checklist?: string[];
 }
 
 /** How cards are created, alone or in a batch. */
@@ -116,16 +118,23 @@ export abstract class CardStore extends BoardStore {
   create(boardName: string, title: string, opts: Omit<NewCard, "title"> & CreateOptions = {}): CardView {
     const board = this.boardForNewCards(boardName);
     // The parent is found before anything is written: a wrong one creates nothing.
-    const parent = opts.parent ? this.card(opts.parent) : undefined;
-    if (parent?.card.archivedAt) throw new TodoomError(`La carte ${refOf(parent.board, parent.card) ?? parent.card.id} est archivée`);
+    const parent = opts.parent ? this.parentFor(opts.parent) : undefined;
     const created = opts.createLabels ? this.newLabels(board, opts.labels ?? []) : [];
     // Read once: on Google Drive each read of the folder costs.
     const card = this.newCard({ ...board, labels: [...board.labels, ...created] }, { ...opts, title }, this.cards(board));
     if (opts.needPriority) this.checkPriority(board, card);
-    const view = this.saveWithLabels(board, created, card);
-    if (!parent) return view;
-    this.link(card.id, "partOf", parent.card.id);
-    return this.view(this.card(card.id).card, this.card(card.id).board);
+    if (!parent) return this.saveWithLabels(board, created, card);
+    const grown = withLink(parent.card, "hasPart", card.id);
+    checkCard(grown);
+    const view = this.saveWithLabels(board, created, withLink(card, "partOf", parent.card.id));
+    this.save(parent.board, grown, parent.card);
+    return view;
+  }
+
+  private parentFor(name: string) {
+    const parent = this.card(name);
+    if (parent.card.archivedAt) throw new TodoomError(`La carte ${refOf(parent.board, parent.card) ?? parent.card.id} est archivée`);
+    return parent;
   }
 
   /** The cards of a board grouped under a parent card (TOD-266), the parent itself included when it is on it. */
@@ -134,17 +143,33 @@ export abstract class CardStore extends BoardStore {
     return (card) => inGroup(card, parent.id);
   }
 
-  /** Several cards at once, under one lock, all checked before any is written (TOD-164). */
-  createMany(boardName: string, wanted: NewCard[], opts: CreateOptions = {}): CardView[] {
+  /**
+   * Several cards at once, under one lock, all checked before any is written (TOD-164).
+   * `parent`: the card all of them are part of, unless one gives its own (TOD-326).
+   */
+  createMany(boardName: string, wanted: NewCard[], opts: CreateOptions & { parent?: string } = {}): CardView[] {
     batchSize(wanted);
     const board = this.boardForNewCards(boardName);
     const created = opts.createLabels ? this.newLabels(board, wanted.flatMap((w) => w.labels ?? [])) : [];
     const known = { ...board, labels: [...board.labels, ...created] };
     const onBoard = this.cards(board);
+    const named = new Map<string, ReturnType<CardStore["parentFor"]>>();
+    // Each parent as it will be, by its id: written once, with all its new parts.
+    const parents = new Map<string, { board: Board; card: Card; before: Card }>();
     const cards = wanted.map((w, i) =>
       inBatch(`Carte ${i + 1}`, () => {
         if (!w.title?.trim()) throw new TodoomError("Titre vide");
-        const card = this.newCard(known, w, onBoard);
+        let card = this.newCard(known, w, onBoard);
+        const parentName = w.parent ?? opts.parent;
+        if (parentName) {
+          const found = named.get(parentName) ?? this.parentFor(parentName);
+          named.set(parentName, found);
+          const parent = parents.get(found.card.id) ?? { ...found, before: found.card };
+          const grown = withLink(parent.card, "hasPart", card.id);
+          checkCard(grown);
+          parents.set(found.card.id, { ...parent, card: grown });
+          card = withLink(card, "partOf", found.card.id);
+        }
         if (opts.needPriority) this.checkPriority(board, card);
         checkCard(card);
         onBoard.push(card);
@@ -152,7 +177,9 @@ export abstract class CardStore extends BoardStore {
       }),
     );
     const { board: written, labelId } = this.writeLabels(board, created);
-    return cards.map((card) => this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(labelId))] }), written));
+    const views = cards.map((card) => this.view(this.save(written, { ...card, labels: [...new Set(card.labels.map(labelId))] }), written));
+    for (const { board: on, card, before } of parents.values()) this.save(on, card, before);
+    return views;
   }
 
   /** Refuses a new card without a priority, with the levels to choose from; one given by its template counts. */
@@ -205,7 +232,10 @@ export abstract class CardStore extends BoardStore {
       updatedAt: at,
     };
     const card = wanted.template ? applyTemplate(bare, this.cardTemplate(wanted.template), board) : bare;
-    return { ...card, description: wanted.description ?? card.description, priority: this.priorityId(board, wanted.priority) ?? card.priority };
+    if (wanted.checklist !== undefined && !(Array.isArray(wanted.checklist) && wanted.checklist.every((t) => typeof t === "string")))
+      throw new TodoomError("checklist : une liste de textes");
+    const checklist = wanted.checklist?.map((t) => t.trim()).filter(Boolean).map((text) => ({ id: uid(), text, done: false }));
+    return { ...card, ...(checklist ? { checklist } : {}), description: wanted.description ?? card.description, priority: this.priorityId(board, wanted.priority) ?? card.priority };
   }
 
   update(cardId: string, changes: CardChanges): CardView {

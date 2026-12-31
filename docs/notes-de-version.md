@@ -17,6 +17,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Un agent n'importe plus n'importe quel fichier de l'ordinateur.** `import_board`, et `todoom import` lancé par un agent, ne lisent que les fichiers des dossiers autorisés, comme pour les pièces jointes. L'import de l'application et la commande tapée à la main ne changent pas. Un script à toi, sans terminal, donne le dossier avec `--attach-from`, ou passe `--by-hand`.
 - **`todoom serve` n'écrit plus le nom du sujet ntfy dans son journal**, seulement ses deux premières lettres : sans jeton, ce nom est le seul secret du sujet. Si tu as déjà partagé un journal du serveur, change de sujet.
 - **Agent Python : ses réglages et son journal quittent le dépôt**, pour le dossier local de l'application (`fr.devsecopsforce.todoom/agent`). Dans un dépôt rangé sous le dossier d'un serveur web (XAMPP), n'importe quelle page locale pouvait les lire. L'agent les déplace lui-même à son prochain lancement.
+- **Un agent crée un lot de cartes déjà rangées.** `create_cards` accepte une carte parente pour tout le lot (ou par carte) et la checklist de chacune, en un seul appel ; `create_card` accepte aussi une checklist. Une parente introuvable, et aucune carte n'est créée.
 
 ## v0.41.0
 
