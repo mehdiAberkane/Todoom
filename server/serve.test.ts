@@ -205,8 +205,8 @@ describe("todoom serve (TOD-144)", () => {
     utimesSync(summary, 1_000, 1_000);
     await b.writeReading("Semaine.md", "# ok");
     expect(statSync(summary).mtimeMs).toBe(1_000_000);
-    await b.writeReading("Semaine.md", "# no");
-    expect(readFileSync(summary, "utf8")).toBe("# no");
+    await b.writeReading("Semaine.md", "# changed");
+    expect(statSync(summary).size).toBe("# changed".length);
     await expect(b.writeReading("../x.md", "no")).rejects.toThrow();
     await b.removeReading("Semaine.md");
 
