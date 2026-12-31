@@ -348,6 +348,41 @@ def read_card(path):
 
 read_card.bad_logged = set()
 
+# What the last turn read of each board's cards: file name -> (mtime, size, card). A turn comes
+# every 30 seconds, and a board has hundreds of cards that didn't move (TOD-321).
+_seen_cards = {}
+
+
+def cards_now():
+    """(path, card) of every card of the board, only the files changed since the last turn being read.
+
+    For the listing of a turn. What is about to be written is always read again (still_to_take).
+    """
+    folder = BOARD_DIR / "cards"
+    refuse_links(folder)
+    before, now = _seen_cards.get(BOARD_DIR, {}), {}
+    try:
+        entries = [e for e in os.scandir(folder) if e.name.endswith(".json")]
+    except FileNotFoundError:
+        entries = []
+    for entry in entries:
+        path = folder / entry.name
+        try:
+            st = entry.stat()
+        except OSError:
+            continue  # gone meanwhile
+        known = before.get(entry.name)
+        # A link put in place of a file goes through read_card, which refuses it.
+        if known and known[:2] == (st.st_mtime_ns, st.st_size) and not entry.is_symlink():
+            card = known[2]
+        else:
+            card = read_card(path)
+        if card is None:
+            continue  # not kept: Drive may have been holding the file, it is tried again next turn
+        now[entry.name] = (st.st_mtime_ns, st.st_size, card)
+    _seen_cards[BOARD_DIR] = now
+    return [(folder / name, card) for name, (_, _, card) in now.items()]
+
 
 def uid():
     n, s = int(time.time() * 1000), ""
@@ -369,9 +404,9 @@ def column_ids(board):
     return names
 
 
-def ensure_columns(board_path):
-    """Adds the Agent, A verifier and Echec columns if the board lacks them."""
-    board = read_json(board_path)
+def ensure_columns(board_path, board=None):
+    """Adds the Agent, A verifier and Echec columns if the board lacks them, to `board` too when it was just read."""
+    board = read_json(board_path) if board is None else board
     names = column_ids(board)
     missing = [n for n in (COL_LOCK, COL_DONE, COL_FAILED) if n not in names]
     if missing:
@@ -1766,8 +1801,9 @@ def write_status(state, card=None, force=False):
 
 def tick(dry_run=False, only=None):
     board_path = BOARD_DIR / "board.json"
+    board = read_json(board_path)
     # A board in Todoom's trash is off limits: no ticket is taken from it.
-    if read_json(board_path).get("archivedAt"):
+    if board.get("archivedAt"):
         if BOARD_DIR not in tick.trash_logged:
             log.warning("le tableau %s est dans la corbeille de Todoom : aucun ticket n'est pris", BOARD_DIR)
             tick.trash_logged.add(BOARD_DIR)
@@ -1775,11 +1811,7 @@ def tick(dry_run=False, only=None):
     tick.trash_logged.discard(BOARD_DIR)
     if not dry_run:
         write_status("idle")
-    if dry_run:
-        cols = column_ids(read_json(board_path))
-    else:
-        cols = ensure_columns(board_path)
-    board = read_json(board_path)
+    cols = column_ids(board) if dry_run else ensure_columns(board_path, board)
     if COL_TRIGGER not in cols:
         return  # no « En cours » column: nothing to take
     if not dry_run:
@@ -1789,10 +1821,7 @@ def tick(dry_run=False, only=None):
             tick.recovered.add(BOARD_DIR)
     pending = []
     column_cards = []
-    for path in (BOARD_DIR / "cards").glob("*.json"):
-        card = read_card(path)
-        if card is None:
-            continue
+    for path, card in cards_now():
         # Archived cards keep their column in Todoom but are off the board, as a routine's next card still waiting.
         if card.get("columnId") == cols[COL_TRIGGER] and not card.get("archivedAt") and not asleep(card):
             column_cards.append(card)
