@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { hostname, homedir } from "node:os";
 import { extname, join } from "node:path";
 import * as files from "./files";
+import { followFolder } from "./follow";
 
 export interface ServeOptions {
   /** The data folder. */
@@ -29,7 +30,7 @@ export interface ServeOptions {
   allowedHosts?: string[];
   /** The name this server signs with: never the desktop app's, they would write the same files. */
   name?: string;
-  /** How often the folder is looked at, for changes made elsewhere. */
+  /** How often the folder is listed for changes made elsewhere, as long as the system doesn't tell them. */
   pollMs?: number;
   /** How long a wrong password waits for its answer (TOD-242). */
   refusalMs?: number;
@@ -108,7 +109,11 @@ const MB = 1024 * 1024;
 const LIMITS: Record<string, number> = { writeAttachment: 15 * MB };
 const DEFAULT_LIMIT = 12 * MB;
 
-type Method = { run: (args: unknown[]) => unknown; changes?: boolean };
+/** `changes`: the files or folders the call wrote or removed, relative to the data folder; ALL when it may be any of them. */
+type Method = { run: (args: unknown[]) => unknown; changes?: (args: unknown[]) => string[] | typeof ALL };
+const ALL = "all";
+const thePath = ([path]: unknown[]) => [str(path)];
+const cardFiles = (board: unknown, card: unknown) => [`boards/${str(board)}/cards/${str(card)}.json`, ...["comments", "history", "attachments"].map((dir) => `boards/${str(board)}/${dir}/${str(card)}`)];
 
 const str = (v: unknown): string => {
   if (typeof v !== "string") throw new files.Refused("Argument invalide", "Invalid argument");
@@ -119,37 +124,36 @@ const optional = (v: unknown) => (v === null || v === undefined ? undefined : st
 function methods(o: ServeOptions, loader: ReturnType<typeof files.createLoader>): Record<string, Method> {
   const root = o.dataDir;
   const state = o.stateDir;
-  const changed = <T>(result: T) => (loader.forget(), result);
   return {
     getDataDir: { run: () => root },
     hostname: { run: () => o.name ?? defaultName() },
     loadAll: { run: ([since]) => loader.load(optional(since)) },
-    write: { run: ([path, content, expected]) => changed(files.writeData(root, str(path), str(content), optional(expected))), changes: true },
-    remove: { run: ([path, trash]) => changed(files.removeData(root, str(path), trash, state, o.name ?? defaultName())), changes: true },
+    write: { run: ([path, content, expected]) => files.writeData(root, str(path), str(content), optional(expected)), changes: thePath },
+    remove: { run: ([path, trash]) => files.removeData(root, str(path), trash, state, o.name ?? defaultName()), changes: thePath },
     listLocalTrash: { run: () => files.localTrash(root, state).list() },
-    restoreLocalTrash: { run: ([name]) => changed(files.restoreLocalTrash(root, state, str(name))), changes: true },
+    restoreLocalTrash: { run: ([name]) => files.restoreLocalTrash(root, state, str(name)), changes: () => ALL },
     emptyLocalTrash: { run: ([name]) => files.emptyLocalTrash(root, state, optional(name)) },
-    writeAttachment: { run: ([path, data]) => files.writeAttachment(root, str(path), str(data)), changes: true },
+    writeAttachment: { run: ([path, data]) => files.writeAttachment(root, str(path), str(data)), changes: thePath },
     readAttachment: { run: ([path]) => files.readAttachment(root, str(path)) },
     hasAttachment: { run: ([path]) => files.hasAttachment(root, str(path)) },
-    putAwayConflict: { run: ([path]) => files.putAwayConflict(root, str(path)), changes: true },
+    putAwayConflict: { run: ([path]) => files.putAwayConflict(root, str(path)), changes: thePath },
     listReading: { run: () => files.listReading(root) },
     writeReading: { run: ([name, content]) => files.writeReading(root, str(name), str(content)) },
     removeReading: { run: ([name]) => files.removeReading(root, str(name)) },
     listInbox: { run: () => files.listInbox(root) },
     readInbox: { run: ([name]) => files.readInbox(root, str(name)) },
-    removeInbox: { run: ([name]) => files.removeInbox(root, str(name)), changes: true },
+    removeInbox: { run: ([name]) => files.removeInbox(root, str(name)), changes: ([name]) => [`${files.INBOX_DIR}/${str(name)}`] },
     localSettings: { run: () => files.readLocalSettings(state) },
     saveLocalSettings: { run: ([content]) => files.saveLocalSettings(state, str(content)) },
     listSnapshots: { run: () => files.listSnapshots(state) },
     takeSnapshot: { run: ([name]) => files.takeSnapshot(root, state, loader, str(name), o.name ?? defaultName()) },
     checkSnapshot: { run: ([name]) => files.checkSnapshot(state, str(name)) },
     deleteSnapshot: { run: ([name]) => files.deleteSnapshot(state, str(name)) },
-    restoreSnapshot: { run: ([name]) => changed(files.restoreSnapshot(root, state, str(name))), changes: true },
+    restoreSnapshot: { run: ([name]) => files.restoreSnapshot(root, state, str(name)), changes: () => ALL },
     readArchive: { run: ([board]) => files.readArchive(root, optional(board)) },
     readConflicts: { run: () => files.readConflicts(root) },
-    archiveCardFiles: { run: ([board, card, back]) => changed(files.archiveCardFiles(root, str(board), str(card), back === true)), changes: true },
-    moveCardToBoard: { run: ([from, to, card, content, expected]) => changed(files.moveCardToBoard(root, str(from), str(to), str(card), str(content), str(expected))), changes: true },
+    archiveCardFiles: { run: ([board, card, back]) => files.archiveCardFiles(root, str(board), str(card), back === true), changes: ([board, card]) => cardFiles(board, card) },
+    moveCardToBoard: { run: ([from, to, card, content, expected]) => files.moveCardToBoard(root, str(from), str(to), str(card), str(content), str(expected)), changes: ([from, to, card]) => [...cardFiles(from, card), ...cardFiles(to, card)] },
   };
 }
 
@@ -159,41 +163,26 @@ export function createTodoomServer(o: ServeOptions): Server {
   const index = join(o.staticDir, "index.html");
   if (!existsSync(index)) throw new Error(`Interface introuvable : ${index}. Lance « npm run build » d'abord.`);
 
-  const api = methods(o, files.createLoader(o.dataDir));
+  const loader = files.createLoader(o.dataDir);
+  const api = methods(o, loader);
   const hosts = new Set([...LOOPBACK, ...(o.allowedHosts ?? []).map((h) => h.toLowerCase())]);
 
   // The open pages, told when the folder changes under them.
   const clients = new Map<ServerResponse, string>();
-  let seen = "";
-  let poll: NodeJS.Timeout | undefined;
   const tell = (except?: string) => {
     for (const [res, id] of clients) if (id !== except) res.write("data: changed\n\n");
   };
-  const look = () => {
-    try {
-      const now = files.folderState(o.dataDir);
-      if (now !== seen) {
-        seen = now;
-        tell();
-      }
-    } catch {
-      /* the folder is unreachable for now: next time */
-    }
-  };
+  const folder = followFolder(o.dataDir, tell, o.pollMs);
 
   function events(req: IncomingMessage, res: ServerResponse, id: string) {
     if (clients.size >= MAX_CLIENTS) return send(res, 503, { error: "Trop de pages ouvertes", errorEn: "Too many pages open" });
     res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.write(": open\n\n");
-    if (!clients.size) {
-      seen = files.folderState(o.dataDir);
-      // Looked at on a timer rather than watched: file events are not reliable on a mounted Drive folder.
-      poll = setInterval(look, o.pollMs ?? 3000);
-    }
+    folder.start();
     clients.set(res, id);
     req.on("close", () => {
       clients.delete(res);
-      if (!clients.size) clearInterval(poll);
+      if (!clients.size) folder.stop();
     });
   }
 
@@ -213,8 +202,10 @@ export function createTodoomServer(o: ServeOptions): Server {
       if (!Array.isArray(args)) throw new files.Refused("Argument invalide", "Invalid argument");
       const result = await method.run(args);
       if (method.changes) {
+        const touched = method.changes(args);
+        loader.forget(touched === ALL ? undefined : touched);
         // The page that wrote knows already; the others are told now, not at the next look.
-        if (clients.size) seen = files.folderState(o.dataDir);
+        if (touched !== ALL) folder.wrote(touched);
         tell(client);
       }
       send(res, 200, { result: result ?? null });
@@ -296,7 +287,7 @@ export function createTodoomServer(o: ServeOptions): Server {
   server.on("stopping", () => {
     for (const res of clients.keys()) res.end();
   });
-  server.on("close", () => clearInterval(poll));
+  server.on("close", () => folder.stop());
   return server;
 }
 
