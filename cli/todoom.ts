@@ -13,7 +13,7 @@ import { ciPage, newCiWatch } from "./ci";
 import { setLang } from "../src/lib/i18n";
 import { serveMcp } from "./mcp";
 import { OPTIONS, refuseUnknown, refuseUnused } from "./options";
-import { ntfyTarget, startNtfy } from "./ntfy";
+import { ntfyStarted, ntfyTarget, startNtfy } from "./ntfy";
 import { createTodoomServer, defaultStateDir, isLoopback, stopServer } from "../server/serve";
 import { fileURLToPath } from "node:url";
 import { SHEET_GUIDE } from "./sheetGuide";
@@ -328,7 +328,7 @@ export async function main(argv: string[]): Promise<number> {
       console.error(`Todoom : http://${host.includes(":") ? `[${host}]` : host}:${port} (dossier ${dataDir})`);
       if (!isLoopback(host)) console.error("Ouvert au réseau : sans proxy HTTPS devant, le jeton passe en clair.");
       const stopNtfy = ntfy ? startNtfy(dataDir, stateDir, ntfy) : () => {};
-      if (ntfy) console.error(`Rappels et échéances envoyés par ntfy (${ntfy.server}, sujet ${ntfy.topic}).`);
+      if (ntfy) console.error(ntfyStarted(ntfy));
       server.once("close", stopNtfy);
       // docker stop, systemd or Ctrl+C: stopped here rather than killed after ten seconds (TOD-242).
       const closed = new Promise((done) => server.once("close", done));

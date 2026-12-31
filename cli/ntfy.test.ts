@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ntfyTarget, ntfyTurn } from "./ntfy";
+import { ntfyStarted, ntfyTarget, ntfyTurn } from "./ntfy";
 
 const at = "2026-01-01T00:00:00.000Z";
 let dir: string;
@@ -23,6 +23,11 @@ describe("ntfy from todoom serve (TOD-264)", () => {
     expect(ntfyTarget("https://ntfy.sh/mon-sujet", " tk_x ")).toEqual({ server: "https://ntfy.sh", topic: "mon-sujet", token: "tk_x" });
     expect(ntfyTarget("http://localhost:8090/t")).toEqual({ server: "http://localhost:8090", topic: "t" });
     for (const wrong of ["ntfy.sh/x", "http://ntfy.sh/x", "https://ntfy.sh/", "https://ntfy.sh/a/b", "https://u:p@ntfy.sh/x", "https://ntfy.sh/x?auth=y"]) expect(() => ntfyTarget(wrong), wrong).toThrow(/TODOOM_NTFY/);
+  });
+
+  it("never writes the whole topic in the journal: its name is its password (TOD-314)", () => {
+    expect(ntfyStarted({ server: "https://ntfy.sh", topic: "mon-sujet-secret" })).toBe("Rappels et échéances envoyés par ntfy (https://ntfy.sh, sujet mo…).");
+    expect(ntfyStarted({ server: "https://ntfy.sh", topic: "abcd" })).not.toContain("ab");
   });
 
   it("sends a reminder that rang once, and again if ntfy failed", async () => {

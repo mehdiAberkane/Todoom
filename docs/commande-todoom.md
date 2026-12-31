@@ -175,8 +175,9 @@ quand aucun ordinateur n'est ouvert. L'application ntfy du téléphone, abonnée
 affiche. Ce réglage n'est que sur le serveur, jamais dans le dossier partagé : un écrivain du
 dossier ne peut pas envoyer les titres des cartes ailleurs. Les heures sont lues dans le fuseau du
 serveur (`TZ`, `Europe/Paris` par défaut dans `compose.yaml`). Au premier lancement, les rappels
-déjà passés ne sont pas renvoyés. Choisir un nom de sujet difficile à deviner : sur ntfy.sh,
-quiconque le connaît lit les messages.
+déjà passés ne sont pas renvoyés. Sans jeton, **le nom du sujet vaut un mot de passe** : sur
+ntfy.sh, quiconque le connaît lit les messages et peut en envoyer de faux. En choisir un long et au
+hasard, et ne pas le montrer ; le journal du serveur n'en écrit que les deux premières lettres.
 
 ## Serveur MCP pour Claude
 

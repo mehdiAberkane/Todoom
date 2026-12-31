@@ -15,6 +15,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - **Une carte s'ouvre sans quitter la page.** Depuis « Mon travail », le calendrier, l'activité, les métriques, une catégorie ou une vue enregistrée, la carte s'affiche par-dessus : en la fermant, tu retrouves la page là où tu en étais. « Voir sur le tableau », en bas de la carte, mène à son tableau.
 - **`todoom agent approve` n'approuve que ce que tu as lu.** Si la carte ou le contexte du tableau change pendant que la question attend, rien n'est approuvé et la commande demande de relire. Les caractères invisibles, qui pouvaient masquer une partie du texte dans le terminal, sont affichés.
 - **Un agent n'importe plus n'importe quel fichier de l'ordinateur.** `import_board`, et `todoom import` lancé par un agent, ne lisent que les fichiers des dossiers autorisés, comme pour les pièces jointes. L'import de l'application et la commande tapée à la main ne changent pas. Un script à toi, sans terminal, donne le dossier avec `--attach-from`, ou passe `--by-hand`.
+- **`todoom serve` n'écrit plus le nom du sujet ntfy dans son journal**, seulement ses deux premières lettres : sans jeton, ce nom est le seul secret du sujet. Si tu as déjà partagé un journal du serveur, change de sujet.
 
 ## v0.41.0
 

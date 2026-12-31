@@ -32,6 +32,12 @@ export function ntfyTarget(value: string | undefined, token?: string): NtfyTarge
   return { server: url.origin, topic, ...(token?.trim() ? { token: token.trim() } : {}) };
 }
 
+/**
+ * Said in the server's journal at its start (`docker logs`). Without a token the topic's name is
+ * the only secret, and a journal gets shared: only its first two letters (TOD-314).
+ */
+export const ntfyStarted = (target: NtfyTarget): string => `Rappels et échéances envoyés par ntfy (${target.server}, sujet ${target.topic.length > 4 ? target.topic.slice(0, 2) : ""}…).`;
+
 /** The message ntfy publishes (JSON publishing: accents and emoji as they are). */
 export function ntfyMessage(target: NtfyTarget, notice: Notice) {
   return {
