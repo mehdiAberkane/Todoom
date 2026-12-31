@@ -379,6 +379,8 @@ export type ReviewError =
   | { code: "missing" | "auth"; tool: "gh" | "glab" }
   | { code: "unapproved" | "refused"; host: string }
   | { code: "unapprovedrepo" | "refusedrepo"; repo: string }
+  /** Asked too much; `seconds`: how long the forge says to wait, when it does. */
+  | { code: "limited"; tool: "gh" | "glab"; seconds: number | null }
   | { code: "notfound" | "badrepo" | "desktop" }
   | { code: "failed"; message: string };
 
@@ -395,6 +397,8 @@ export function reviewError(raw: unknown): ReviewError {
   const [code, ...rest] = text.split(":");
   const detail = rest.join(":");
   if ((code === "missing" || code === "auth") && (detail === "gh" || detail === "glab")) return { code, tool: detail };
+  const wait = code === "limited" && /^(gh|glab):(\d*)$/.exec(detail);
+  if (wait) return { code: "limited", tool: wait[1] as "gh" | "glab", seconds: wait[2] ? Number(wait[2]) : null };
   if ((code === "unapproved" || code === "refused") && detail) return { code, host: detail };
   if ((code === "unapprovedrepo" || code === "refusedrepo") && detail) return { code, repo: detail };
   if (code === "notfound" || code === "badrepo" || code === "desktop") return { code };

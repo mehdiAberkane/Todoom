@@ -238,8 +238,27 @@ pub(crate) fn is_ci_id(id: &str) -> bool {
     (1..=20).contains(&id.len()) && id.chars().all(|c| c.is_ascii_digit())
 }
 
+/// Runs whose jobs GitLab gives in one question (TOD-307): it counts the questions, and
+/// refuses one too heavy. The same as JOBS_AT_ONCE in ciArgs.ts.
+const JOBS_AT_ONCE: usize = 5;
+
+/// The jobs of these runs, in one question. The runs are in its text: only digits get there.
+fn gitlab_jobs(ids: &[&str]) -> String {
+    let runs: Vec<String> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| format!("r{i}: pipeline(iid: \"{id}\") {{ ...Jobs }}"))
+        .collect();
+    format!(
+        "query($path: ID!) {{ project(fullPath: $path) {{ {} }} }} {}",
+        runs.join(" "),
+        CI_QUERIES["gitlabJobs"]
+    )
+}
+
 /// The command line for the CI of a repository: its latest runs ("runs"), the jobs of one
-/// ("jobs", with their steps on GitHub: GitLab gives none), or the successful runs of a
+/// ("jobs", with their steps on GitHub; on GitLab, without steps, of up to JOBS_AT_ONCE runs
+/// separated by commas), or the successful runs of a
 /// workflow ("past": a GitLab project has a single CI, no id there). Read by ci.ts. The same cases
 /// check it here and in ciArgs.ts.
 pub(crate) fn ci_args(
@@ -249,7 +268,17 @@ pub(crate) fn ci_args(
     what: &str,
     id: Option<&str>,
 ) -> Option<(&'static str, Vec<String>)> {
-    if !is_forge_host(host) || !is_forge_path(forge, path) || !id.is_none_or(is_ci_id) {
+    let ids: Vec<&str> = id.map(|id| id.split(',').collect()).unwrap_or_default();
+    let most = if forge == "gitlab" && what == "jobs" {
+        JOBS_AT_ONCE
+    } else {
+        1
+    };
+    if !is_forge_host(host)
+        || !is_forge_path(forge, path)
+        || ids.len() > most
+        || !ids.iter().all(|id| is_ci_id(id))
+    {
         return None;
     }
     let (tool, args) = match forge {
@@ -279,29 +308,32 @@ pub(crate) fn ci_args(
             ("gh", vec![format!("repos/{path}/actions/{page}")])
         }
         "gitlab" => {
-            let (name, run) = match (what, id) {
-                ("runs", _) => ("gitlabRuns", None),
-                ("past", _) => ("gitlabPast", None),
-                ("branches", _) => ("gitlabBranches", None),
-                ("jobs", Some(run)) => ("gitlabJobs", Some(run)),
+            let query = match what {
+                "runs" => CI_QUERIES["gitlabRuns"].clone(),
+                "past" => CI_QUERIES["gitlabPast"].clone(),
+                "branches" => CI_QUERIES["gitlabBranches"].clone(),
+                "jobs" if !ids.is_empty() => gitlab_jobs(&ids),
                 _ => return None,
             };
-            let mut args = vec![
+            let args = vec![
                 "graphql".into(),
                 "-f".into(),
-                format!("query={}", CI_QUERIES[name]),
+                format!("query={query}"),
                 "-f".into(),
                 format!("path={path}"),
             ];
-            if let Some(run) = run {
-                args.extend(["-f".into(), format!("run={run}")]);
-            }
             ("glab", args)
         }
         _ => return None,
     };
-    let start = ["api", "--hostname", host].map(String::from);
-    Some((tool, start.into_iter().chain(args).collect()))
+    let mut start = vec!["api".to_string()];
+    // GitLab's headers say what the account may still ask (ciQuota.ts).
+    if tool == "glab" {
+        start.push("--include".into());
+    }
+    start.extend(["--hostname".into(), host.into()]);
+    start.extend(args);
+    Some((tool, start))
 }
 
 /// Where gh or glab is: on the PATH, else where their installers put them
@@ -355,7 +387,7 @@ fn read_capped(mut pipe: impl std::io::Read, max: u64) -> (String, bool) {
 }
 
 /// Runs the tool and returns its output, or an error code the interface explains:
-/// "missing:<tool>", "auth:<tool>", "notfound", or "failed:<message>".
+/// "missing:<tool>", "auth:<tool>", "notfound", "limited:<tool>:<seconds>", or "failed:<message>".
 pub(crate) fn run_review_tool(tool: &str, host: &str, args: &[String]) -> Result<String, String> {
     let program = find_tool(tool).ok_or_else(|| format!("missing:{tool}"))?;
     let mut cmd = std::process::Command::new(program);
@@ -403,7 +435,33 @@ pub(crate) fn run_review_tool(tool: &str, host: &str, args: &[String]) -> Result
         }
         return Ok(stdout);
     }
-    Err(review_error(tool, &stderr))
+    Err(limit_error(tool, &stderr, &stdout).unwrap_or_else(|| review_error(tool, &stderr)))
+}
+
+/// The code when the forge was asked too much (TOD-307): "limited:<tool>:<seconds>", with the
+/// seconds it says to wait when its headers are there (glab writes them, see ci_args).
+pub(crate) fn limit_error(tool: &str, stderr: &str, stdout: &str) -> Option<String> {
+    let lower = stderr.to_lowercase();
+    if !["http 429", "rate limit", "too many requests"]
+        .iter()
+        .any(|w| lower.contains(w))
+    {
+        return None;
+    }
+    let headers = if stdout.starts_with("HTTP/") {
+        stdout
+    } else {
+        ""
+    };
+    let wait = headers
+        .lines()
+        .take_while(|l| !l.trim().is_empty())
+        .filter_map(|l| l.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+        .map(|(_, value)| value.trim())
+        .filter(|v| (1..=6).contains(&v.len()) && v.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or("");
+    Some(format!("limited:{tool}:{wait}"))
 }
 
 /// The error code for what the tool wrote on failure.
@@ -607,8 +665,8 @@ mod tests {
             let want = case["args"].as_array().map(|args| {
                 args.iter()
                     .map(text)
-                    .map(|a| match a.strip_prefix("query=@") {
-                        Some(name) => format!("query={}", CI_QUERIES[name]),
+                    .map(|a| match a.split_once('@') {
+                        Some((before, name)) => format!("{before}{}", CI_QUERIES[name]),
                         None => a,
                     })
                     .collect::<Vec<_>>()
@@ -730,6 +788,25 @@ mod tests {
             "notfound"
         );
         assert_eq!(review_error("gh", "\nboom\nmore"), "failed:boom");
+    }
+
+    #[test]
+    fn asked_too_much_says_how_long_to_wait() {
+        let refused = "HTTP/1.1 429 Too Many Requests\nRatelimit-Remaining: 0\r\nRetry-After: 42\r\n\r\nRetry-After: 7\n";
+        let error = |stderr, stdout| limit_error("glab", stderr, stdout);
+        assert_eq!(
+            error("glab: HTTP 429\n", refused).unwrap(),
+            "limited:glab:42"
+        );
+        assert_eq!(
+            error("glab: HTTP 429\n", "Retry later\n").unwrap(),
+            "limited:glab:"
+        );
+        assert_eq!(
+            limit_error("gh", "gh: API rate limit exceeded (HTTP 403)", "").unwrap(),
+            "limited:gh:"
+        );
+        assert_eq!(error("glab: HTTP 500", refused), None);
     }
 
     #[test]

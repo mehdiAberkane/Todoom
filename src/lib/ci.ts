@@ -223,37 +223,43 @@ function ranBy(startedAt: string | null, machineOf: () => CiMachine | null, asks
 /** « Run actions/checkout », without the 40 characters of the commit it is pinned to. */
 const stepName = (name: unknown) => str(name).replace(/@[0-9a-f]{40}$/, "");
 
-/** The jobs of a run, in the order they are read: by stage on GitLab, as declared on GitHub. */
-export function parseJobs(forge: Forge, output: string, host: string): CiJobs {
-  if (forge === "github") {
-    const data = JSON.parse(output);
-    if (!Array.isArray(data?.jobs)) throw new Error("unexpected output");
-    const jobs = data.jobs.map((j: Raw): CiJob => {
-      const status = githubStatus(j?.status, j?.conclusion);
-      // GitHub gives a start even to a job no machine ever took.
-      const noMachine = status === "canceled" && j?.runner_id === 0 && !list(j?.steps).length;
-      const started = times(status, noMachine ? null : j?.started_at, j?.completed_at);
-      return {
-        id: String(j?.id ?? ""),
-        name: str(j?.name),
-        stage: null,
-        status,
-        queuedAt: date(j?.created_at),
-        ...started,
-        url: web(j?.html_url),
-        optional: false,
-        steps: list(j?.steps).map((s: Raw): CiStep => {
-          const step = githubStatus(s?.status, s?.conclusion);
-          return { name: stepName(s?.name), status: step, ...times(step, s?.started_at, s?.completed_at) };
-        }),
-        ...(noMachine ? { noMachine } : {}),
-        ...ranBy(started.startedAt, () => githubMachine(j), askedOf(j)),
-      };
-    });
-    return { jobs, total: Math.max(jobs.length, Number(data.total_count) || 0) };
-  }
-  const pipeline = gitlabProject(output).pipeline;
-  if (!pipeline) throw new Error("notfound");
+/** The jobs of a GitHub run, as declared. */
+export function githubJobs(output: string): CiJobs {
+  const data = JSON.parse(output);
+  if (!Array.isArray(data?.jobs)) throw new Error("unexpected output");
+  const jobs = data.jobs.map((j: Raw): CiJob => {
+    const status = githubStatus(j?.status, j?.conclusion);
+    // GitHub gives a start even to a job no machine ever took.
+    const noMachine = status === "canceled" && j?.runner_id === 0 && !list(j?.steps).length;
+    const started = times(status, noMachine ? null : j?.started_at, j?.completed_at);
+    return {
+      id: String(j?.id ?? ""),
+      name: str(j?.name),
+      stage: null,
+      status,
+      queuedAt: date(j?.created_at),
+      ...started,
+      url: web(j?.html_url),
+      optional: false,
+      steps: list(j?.steps).map((s: Raw): CiStep => {
+        const step = githubStatus(s?.status, s?.conclusion);
+        return { name: stepName(s?.name), status: step, ...times(step, s?.started_at, s?.completed_at) };
+      }),
+      ...(noMachine ? { noMachine } : {}),
+      ...ranBy(started.startedAt, () => githubMachine(j), askedOf(j)),
+    };
+  });
+  return { jobs, total: Math.max(jobs.length, Number(data.total_count) || 0) };
+}
+
+/** The jobs of the GitLab runs asked together, by run; one that no longer exists is left out. */
+export function gitlabJobs(output: string, host: string): Record<string, CiJobs> {
+  const pipelines = Object.values(gitlabProject(output)).filter((p: Raw) => /^\d{1,20}$/.test(str(p?.iid)));
+  return Object.fromEntries(pipelines.map((p: Raw) => [p.iid, pipelineJobs(p, host)]));
+}
+
+/** By stage. */
+function pipelineJobs(pipeline: Raw, host: string): CiJobs {
   const stages = list(pipeline.stages?.nodes).map((s: Raw) => str(s?.name));
   const jobs = list(pipeline.jobs?.nodes).map((j: Raw): CiJob => {
     const status = gitlabStatus(j?.status);

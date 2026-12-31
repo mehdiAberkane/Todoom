@@ -9,6 +9,8 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Une mise à jour installe toujours la toute dernière version.** Au moment où tu cliques, Todoom regarde s'il en est sorti une plus récente que celle annoncée, et installe directement celle-là, même s'il y en a plusieurs d'écart. Il revérifie aussi quand tu reviens sur l'application après une demi-heure, pour annoncer la bonne version. Sans réponse de GitHub, il installe la version qu'il connaît déjà.
 - **Les nouveautés de toutes les versions sautées.** Si tu as plusieurs versions de retard, Todoom montre avant d'installer ce qui change dans chacune, la plus récente d'abord, et plus seulement dans la dernière (10 versions au plus). Cela marche à partir de la mise à jour qui suivra celle-ci.
+- **Page CI/CD : GitLab ne refuse plus de répondre (« HTTP 429 »).** GitLab limite le nombre de demandes par minute de ton compte, et la page en envoyait trop quand plusieurs CI tournaient. Elle les regroupe maintenant, ralentit d'elle-même quand la limite approche, et, si GitLab refuse quand même, elle le dit en clair, garde à l'écran ce qu'elle avait lu et réessaie dès que GitLab le permet, au lieu d'attendre 10 minutes.
+- **Page CI/CD : les 5 dernières CI terminées au lieu de 15**, avec « Voir plus » pour les autres. Les échecs à corriger restent tous affichés. Le détail d'une CI réussie, et la machine qui l'a fait tourner, n'est lu que quand tu la déplies ou que tu filtres par machine.
 
 ## v0.41.0
 

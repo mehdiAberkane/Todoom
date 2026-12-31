@@ -65,6 +65,13 @@ export function toolError(tool: Tool, stderr: string): string {
   return `failed:${line.slice(0, 200)}`;
 }
 
+/** The code when the forge was asked too much, with the seconds it says to wait (its headers, on GitLab); else null (limit_error in Rust). */
+export function limitError(tool: Tool, stderr: string, stdout: string): string | null {
+  if (!/http 429|rate limit|too many requests/i.test(stderr)) return null;
+  const headers = stdout.startsWith("HTTP/") ? stdout.split(/\r?\n\r?\n/)[0] : "";
+  return `limited:${tool}:${/^retry-after:[ \t]*(\d{1,6})[ \t]*\r?$/im.exec(headers)?.[1] ?? ""}`;
+}
+
 const TIMEOUT_MS = 25_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
 
@@ -94,7 +101,7 @@ function run(tool: Tool, host: string, args: string[]): Promise<string> {
     child.on("error", (e) => reject(new Error(`failed:${e.message}`)));
     child.on("close", (code, signal) => {
       if (signal) reject(new Error(`failed:${tool} timeout`));
-      else if (code !== 0) reject(new Error(toolError(tool, err)));
+      else if (code !== 0) reject(new Error(limitError(tool, err, Buffer.concat(out).toString("utf8")) ?? toolError(tool, err)));
       else if (size > MAX_OUTPUT) reject(new Error(`failed:${tool} output too long`));
       else resolve(Buffer.concat(out).toString("utf8"));
     });
