@@ -100,6 +100,8 @@ describe("schemas follow the code (TOD-94)", () => {
       compact: false,
       snapshotKeep: 14,
       captureBoard: "b1",
+      claimHours: 48,
+      claimTodoHours: 2,
       readingCopy: true,
       weeklySummary: true,
       inbox: true,

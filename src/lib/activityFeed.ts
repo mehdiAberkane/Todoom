@@ -2,7 +2,8 @@
 // first, to see what the agents and the other computers did. Read from what is
 // already recorded (history files, comments), nothing new written. Here: picking,
 // sorting and grouping, pure; ActivityPage shows them.
-import type { Author, Board, Card, CardComment, HistoryEvent } from "../types";
+import type { AppSettings, Author, Board, Card, CardComment, HistoryEvent } from "../types";
+import { takeColumn } from "./links";
 import { toISODate } from "./utils";
 
 /** What a change is, for the filter. */
@@ -124,10 +125,21 @@ export function sessions(items: ActivityItem[]): Session[] {
 
 /** Taken without anything happening on it for this long: maybe a lock left by a closed conversation. */
 export const STALE_CLAIM_HOURS = 24;
+/** Shorter for a card still in the column to take from (TOD-332): work that started would have moved it, and the next agents skip it. */
+export const STALE_TODO_HOURS = 4;
+/** The bounds of both settings. */
+export const STALE_MIN = 1;
+export const STALE_MAX = 720;
+
+/** The hours after which a claim looks forgotten, from the settings; what is out of bounds is the default. */
+export function staleLimits(settings: Pick<AppSettings, "claimHours" | "claimTodoHours">): { hours: number; todoHours: number } {
+  const of = (v: number | undefined, fallback: number) => (v !== undefined && v >= STALE_MIN && v <= STALE_MAX ? v : fallback);
+  return { hours: of(settings.claimHours, STALE_CLAIM_HOURS), todoHours: of(settings.claimTodoHours, STALE_TODO_HOURS) };
+}
 
 /**
  * Cards someone holds with nothing written on them (history, comment) since the
- * claim or for STALE_CLAIM_HOURS, oldest first. Over the whole history, not the
+ * claim for the hours given, oldest first. Over the whole history, not the
  * period shown.
  */
 export function staleClaims(
@@ -136,15 +148,17 @@ export function staleClaims(
   history: Record<string, Record<string, HistoryEvent[]>>,
   comments: Record<string, CardComment[]>,
   now = Date.now(),
+  limits = staleLimits({}),
 ): { board: Board; card: Card; since: string }[] {
   const out: { board: Board; card: Card; since: string }[] = [];
   for (const board of boards) {
     if (board.archivedAt) continue;
+    const toTake = takeColumn(board.columns)?.id;
     for (const card of cards[board.id] ?? []) {
       if (!card.claimedBy || card.archivedAt) continue;
       const dates = [card.claimedBy.at, ...Object.values(history[card.id] ?? {}).flat().map((e) => e.at), ...(comments[card.id] ?? []).map((c) => c.createdAt)];
       const last = dates.filter(Boolean).sort().pop()!;
-      if (now - Date.parse(last) >= STALE_CLAIM_HOURS * 3_600_000) out.push({ board, card, since: last });
+      if (now - Date.parse(last) >= (card.columnId === toTake ? limits.todoHours : limits.hours) * 3_600_000) out.push({ board, card, since: last });
     }
   }
   return out.sort((a, b) => a.since.localeCompare(b.since));

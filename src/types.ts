@@ -276,6 +276,10 @@ export interface AppSettings {
   boardCategories?: BoardCategory[];
   /** Names the user gave to the machines that run the CI (TOD-294), in place of the detected ones. */
   ciMachines?: MachineName[];
+  /** Hours without anything written after which a claim looks forgotten (TOD-332); absent: 24. */
+  claimHours?: number;
+  /** The same for a card still in the column to take from; absent: 4. */
+  claimTodoHours?: number;
   /** Saved views (TOD-166), shared by every computer since TOD-329. */
   savedViews?: SavedView[];
   updatedAt: string;

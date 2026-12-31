@@ -7,6 +7,7 @@ import { DEFAULT_MY_WORK } from "../../src/lib/myWorkView";
 import { DEFAULT_NOTIFY_COLUMNS } from "../../src/lib/notify";
 import { DEFAULT_PALETTE, PALETTES } from "../../src/lib/appearance";
 import { DEFAULT_KEEP, MAX_KEEP, MIN_KEEP } from "../../src/lib/snapshots";
+import { STALE_CLAIM_HOURS, STALE_MAX, STALE_MIN, STALE_TODO_HOURS } from "../../src/lib/activityFeed";
 import { captureBoard } from "../../src/lib/capture";
 import { applyPatch, isSharedOnly, mergeSettings, parseLocal, settingOrigin, splitSave, type LocalSettings, type SettingOrigin } from "../../src/lib/localSettings";
 import { addCategory, MAX_CATEGORIES, nameProblem, removeCategory, renameCategory } from "../../src/lib/categories";
@@ -104,6 +105,8 @@ const SETTINGS: SettingDef[] = [
       return b.id;
     },
   },
+  { key: "claimHours", fallback: STALE_CLAIM_HOURS, parse: asNumber("claimHours", STALE_MIN, STALE_MAX, true) },
+  { key: "claimTodoHours", fallback: STALE_TODO_HOURS, parse: asNumber("claimTodoHours", STALE_MIN, STALE_MAX, true) },
   boolSetting("readingCopy"),
   boolSetting("weeklySummary"),
   boolSetting("inbox"),

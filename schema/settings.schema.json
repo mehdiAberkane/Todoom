@@ -124,6 +124,18 @@
       "maximum": 365,
       "description": "Daily snapshots of the data folder each computer keeps (on its own disk, outside the folder). Default 14. A lower number in an older file counts as 7."
     },
+    "claimHours": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 720,
+      "description": "Hours without anything written on a claimed card after which its claim looks forgotten. Default 24."
+    },
+    "claimTodoHours": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 720,
+      "description": "The same for a claimed card still in the column cards are taken from. Default 4."
+    },
     "captureBoard": {
       "type": "string",
       "description": "Id of the board the quick capture adds ideas to. Default: a board named « Global », else the first board."

@@ -184,6 +184,8 @@ const SETTINGS: Check[] = [
   ["compact", optional(isBoolean)],
   ["snapshotKeep", optional(isNumber)],
   ["captureBoard", optional(isString)],
+  ["claimHours", optional(isNumber)],
+  ["claimTodoHours", optional(isNumber)],
   ["readingCopy", optional(isBoolean)],
   ["weeklySummary", optional(isBoolean)],
   ["inbox", optional(isBoolean)],

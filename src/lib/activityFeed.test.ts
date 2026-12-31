@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card, CardComment, HistoryEvent } from "../types";
-import { activityItems, filterActivity, kindOf, periodRange, sessions, staleClaims, toolOf, writerKey, writerLabel, writersOf } from "./activityFeed";
+import { activityItems, filterActivity, kindOf, periodRange, sessions, staleClaims, staleLimits, toolOf, writerKey, writerLabel, writersOf } from "./activityFeed";
 
 const board = (id: string, patch: Partial<Board> = {}) => ({ id, name: id.toUpperCase(), key: id.toUpperCase(), columns: [], labels: [], ...patch }) as unknown as Board;
 const card = (id: string, boardId: string, patch: Partial<Card> = {}) => ({ id, boardId, number: 1, title: id, claimedBy: null, archivedAt: null, ...patch }) as unknown as Card;
@@ -79,12 +79,23 @@ describe("cards taken with nothing happening", () => {
       a: [
         card("quiet", "a", { claimedBy: held("2026-11-25T08:00:00.000Z") }),
         card("busy", "a", { claimedBy: held("2026-11-25T08:00:00.000Z") }),
-        card("fresh", "a", { claimedBy: held("2026-11-27T08:00:00.000Z") }),
+        card("fresh", "a", { claimedBy: held("2026-11-27T09:00:00.000Z") }),
         card("free", "a"),
       ],
     };
     const h = { busy: { "PC-Main-mcp": [ev("2026-11-27T10:00:00.000Z", "column")] } };
     const c = { quiet: [comment("k", "quiet", "2026-11-26T06:00:00.000Z")] };
     expect(staleClaims([board("a")], list, h, c, now).map((s) => [s.card.id, s.since])).toEqual([["quiet", "2026-11-26T06:00:00.000Z"]]);
+  });
+
+  it("wait less on a card still to take, and as long as the settings say (TOD-332)", () => {
+    const now = Date.parse("2026-11-27T12:00:00.000Z");
+    const taken = { claimedBy: { host: "PC", at: "2026-11-27T06:00:00.000Z" } };
+    const on = { ...board("a"), columns: [{ id: "todo", name: "À faire" }, { id: "doing", name: "En cours" }] };
+    const list = { a: [card("waits", "a", { ...taken, columnId: "todo" }), card("works", "a", { ...taken, columnId: "doing" })] };
+    const ids = (limits?: ReturnType<typeof staleLimits>) => staleClaims([on], list, {}, {}, now, limits).map((s) => s.card.id);
+    expect(ids()).toEqual(["waits"]);
+    expect(ids(staleLimits({ claimHours: 6, claimTodoHours: 8 }))).toEqual(["works"]);
+    expect(staleLimits({ claimHours: 0, claimTodoHours: 9999 })).toEqual({ hours: 24, todoHours: 4 });
   });
 });
