@@ -1,3 +1,4 @@
+# Where these files were before TOD-313; the agent moves them to the app's folder.
 # Local settings: board id and paths of this machine
 config.json
 

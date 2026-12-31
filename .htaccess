@@ -1,0 +1,3 @@
+# Nothing here is meant for a web server. A clone kept under Apache's folder (XAMPP) would
+# otherwise serve its files, the git history included (TOD-313).
+Require all denied

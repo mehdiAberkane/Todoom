@@ -39,27 +39,37 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).with_name("config.json")
-# Fingerprints of the board contexts approved on this computer (TOD-232), out of Drive.
-APPROVED_PATH = Path(__file__).with_name("approved-contexts.json")
-
 # Cards approved on this computer (TOD-261): the agent takes no other. False (« card_approval »
 # in config.json, local too) turns the check off.
 CARD_APPROVAL = True
 APP_ID = "fr.devsecopsforce.todoom"
 
 
-def approvals_path():
-    """agent-approvals.json, next to the app's settings of this computer, out of Drive (as the todoom command finds it)."""
-    if os.environ.get("TODOOM_APPROVALS_FILE"):
-        return Path(os.environ["TODOOM_APPROVALS_FILE"])
+def app_dir():
+    """The app's folder of this computer, out of Drive (as the todoom command finds it)."""
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return base / APP_ID / "agent-approvals.json"
+    return base / APP_ID
+
+
+def approvals_path():
+    """agent-approvals.json, next to the app's settings of this computer."""
+    if os.environ.get("TODOOM_APPROVALS_FILE"):
+        return Path(os.environ["TODOOM_APPROVALS_FILE"])
+    return app_dir() / "agent-approvals.json"
+
+
+# The agent's own files, in the app's folder and no longer next to this script (TOD-313): a
+# clone kept under a web server's folder served its settings and its journal.
+AGENT_DIR = Path(os.environ.get("TODOOM_AGENT_DIR") or app_dir() / "agent")
+CONFIG_PATH = AGENT_DIR / "config.json"
+LOG_PATH = AGENT_DIR / "agent.log"
+# Fingerprints of the board contexts approved on this computer (TOD-232).
+APPROVED_PATH = AGENT_DIR / "approved-contexts.json"
 
 
 # Settings of the board being handled, set by use() from config.json.
@@ -100,7 +110,7 @@ SANDBOX = []
 SANDBOX_STOP = []
 SANDBOX_NAME = None
 # What git's setup was at the end of the last sandboxed ticket, per repository, out of Drive (TOD-235).
-SETUP_SEEN_PATH = Path(__file__).with_name("git-setup-seen.json")
+SETUP_SEEN_PATH = AGENT_DIR / "git-setup-seen.json"
 # Claude runs without the user's own settings (their allow rules would widen what a ticket
 # may do) and without any MCP server, unless « claude_user_settings » is true in config.json.
 USER_SETTINGS = False
@@ -1891,7 +1901,7 @@ def load_config():
     try:
         cfg = load_json(CONFIG_PATH)
     except FileNotFoundError:
-        sys.exit(f"{CONFIG_PATH} introuvable : copiez config.example.json et remplissez-le.")
+        sys.exit(f"{CONFIG_PATH} introuvable : copiez-y agent/config.example.json et remplissez-le.")
     POLL_SECONDS = cfg.get("poll_seconds", POLL_SECONDS)
     TICKET_TIMEOUT = cfg.get("ticket_timeout_minutes", TICKET_TIMEOUT // 60) * 60
     CARD_APPROVAL = cfg.get("card_approval", True)
@@ -1949,12 +1959,38 @@ def card_target(ref):
     sys.exit(f"Aucun tableau surveillé n'a la clé {wanted}.")
 
 
+def move_old_files(old=None):
+    """Brings here the files an earlier version kept next to this script (TOD-313).
+
+    Stops when one can't be moved: without git-setup-seen.json, what a ticket left
+    behind in .git would go unseen.
+    """
+    old = Path(old or Path(__file__).parent)
+    left = []
+    AGENT_DIR.mkdir(parents=True, exist_ok=True)
+    for path in (CONFIG_PATH, APPROVED_PATH, SETUP_SEEN_PATH, LOG_PATH):
+        before = old / path.name
+        if before == path or not before.is_file():
+            continue
+        if path.exists():
+            left.append(before)
+            continue
+        try:
+            shutil.move(before, path)
+        except OSError as e:
+            sys.exit(f"{before} n'a pas pu être déplacé vers {path} ({e}). L'agent tourne-t-il déjà ? Déplace-le à la main, puis relance.")
+    return left
+
+
 def main():
+    left = move_old_files()
     load_config()
-    handlers = [logging.FileHandler(Path(__file__).with_name("agent.log"), encoding="utf-8")]
+    handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
     if sys.stdout:  # None under pythonw
         handlers.append(logging.StreamHandler(sys.stdout))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
+    for path in left:
+        log.warning("%s n'est plus lu : l'agent utilise celui de %s. Supprime l'ancien.", path, AGENT_DIR)
     if "--approve-context" in sys.argv:
         # Typed by the user in a terminal: never by an agent, never without someone to answer.
         after = sys.argv[sys.argv.index("--approve-context") + 1:]
