@@ -447,6 +447,8 @@ describe("a new board", () => {
     expect(() => store.createBoard("X", { repo: "file:///etc" })).toThrow(/dépôt/);
     expect(() => store.updateBoard("Todoom", { plugin: "https://evil.com/plugins/x/" })).toThrow(/Plugin non reconnu/);
     expect(store.updateBoard("Todoom", { plugin: "https://fr.wordpress.org/plugins/password-policy/" })).toMatchObject({ plugin: "password-policy" });
+    expect(() => store.updateBoard("Todoom", { svn: "svn://h/x" })).toThrow(/SVN non reconnu/);
+    expect(store.updateBoard("Todoom", { svn: "https://h/x" })).toMatchObject({ svn: "https://h/x" });
     expect(store.updateBoard("Todoom", { plugin: null })).toMatchObject({ plugin: null });
     expect(store.boards().map((b) => b.name)).toEqual(["Todoom"]);
   });

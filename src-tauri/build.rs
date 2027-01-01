@@ -36,6 +36,7 @@ const COMMANDS: &[&str] = &[
     "list_reviews",
     "read_ci",
     "read_plugin",
+    "read_svn",
     "log_review_pass",
     "forge_hosts",
     "set_forge_host",

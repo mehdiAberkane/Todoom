@@ -1,0 +1,12 @@
+{
+  "head": {
+    "method": "OPTIONS",
+    "url": "https://{host}/{path}",
+    "body": "<?xml version=\"1.0\"?><D:options xmlns:D=\"DAV:\"><D:activity-collection-set/></D:options>"
+  },
+  "log": {
+    "method": "REPORT",
+    "url": "https://{host}/{path}",
+    "body": "<S:log-report xmlns:S=\"svn:\"><S:start-revision>{revision}</S:start-revision><S:end-revision>1</S:end-revision><S:limit>20</S:limit><S:revprop>svn:author</S:revprop><S:revprop>svn:date</S:revprop><S:revprop>svn:log</S:revprop><S:path></S:path></S:log-report>"
+  }
+}

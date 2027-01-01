@@ -595,6 +595,10 @@ button.pr-others { cursor: pointer; }
 .reviews-section .reviews-empty { margin: 2px 0; }
 .plugin-section { margin-top: 10px; font-size: 13px; }
 .plugin-section p { margin: 2px 0; }
+.svn-commits { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.svn-commits li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.svn-commits .muted { font-size: 12px; }
+.svn-message { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .plugin-warning { color: var(--danger-text); }
 .plugin-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 4px 0; }
 .plugin-facts dt { color: var(--muted); }

@@ -48,6 +48,8 @@ export interface Board {
   repo?: string;
   /** Its plugin on WordPress.org, by its short name (TOD-336): what is online is shown with the pull/merge requests. */
   plugin?: string;
+  /** Its SVN repository, or a folder of it, by its https address (TOD-340): its latest commits are shown there too. */
+  svn?: string;
   /**
    * When a card's pull/merge request is merged (TOD-69): nothing, offer to move the
    * card, or move it; to columnId, else the column named « A verifier ». Absent: offer.

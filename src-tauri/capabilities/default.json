@@ -48,6 +48,7 @@
     "allow-list-reviews",
     "allow-read-ci",
     "allow-read-plugin",
+    "allow-read-svn",
     "allow-log-review-pass",
     "allow-forge-hosts",
     "allow-set-forge-host",
