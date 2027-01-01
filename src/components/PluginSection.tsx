@@ -6,7 +6,9 @@ import { openExternal } from "../lib/open";
 import { PLUGIN_FRESH_MS, readPlugin, usePlugins } from "../lib/pluginWatch";
 import { reviewErrorText } from "../lib/reviewErrorText";
 import { formatDateTime, formatDue } from "../lib/utils";
-import { pluginKey, pluginUrl, type PluginInfo } from "../lib/wpPlugin";
+import { publishText } from "../lib/publishText";
+import type { GitTag } from "../lib/reviews";
+import { pluginKey, pluginUrl, publishProblems, type PluginInfo } from "../lib/wpPlugin";
 import { Consent } from "./Consent";
 
 const count = (n: number) => n.toLocaleString(locale());
@@ -14,7 +16,7 @@ const count = (n: number) => n.toLocaleString(locale());
 const formatDay = (iso: string) => formatDue(iso.slice(0, 10));
 
 /** The board's WordPress.org plugin, in the PR/MR panel (TOD-336): what is online, and how it is used. */
-export function PluginSection({ slug, board, onEditRepo }: { slug: string; board: Board; onEditRepo: () => void }) {
+export function PluginSection({ slug, board, tag, onEditRepo }: { slug: string; board: Board; tag?: GitTag; onEditRepo: () => void }) {
   const read = usePlugins()[slug];
   useEffect(() => void readPlugin(slug, PLUGIN_FRESH_MS), [slug]);
   const answer = (allowed: boolean) => backend.setForgeRepos([pluginKey(slug)], allowed).then(() => readPlugin(slug, 0)).catch(() => {});
@@ -42,6 +44,12 @@ export function PluginSection({ slug, board, onEditRepo }: { slug: string; board
       )}
       {error && !asked && <p className="reviews-error">{error.code === "notfound" ? t("plugin.notFound", { slug }) : reviewErrorText(error)}</p>}
       {error && !asked && read.info && <p className="hint">{t("plugin.old", { date: formatDateTime(new Date(read.at).toISOString()) })}</p>}
+      {read?.info &&
+        publishProblems(read.info, tag).map((p) => (
+          <p className="plugin-warning" key={p.kind}>
+            ⚠ {publishText(p)}
+          </p>
+        ))}
       {read?.info && <PluginFacts info={read.info} />}
       {read?.info?.repo && !board.repo && (
         <p className="hint">

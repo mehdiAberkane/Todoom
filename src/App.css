@@ -595,6 +595,7 @@ button.pr-others { cursor: pointer; }
 .reviews-section .reviews-empty { margin: 2px 0; }
 .plugin-section { margin-top: 10px; font-size: 13px; }
 .plugin-section p { margin: 2px 0; }
+.plugin-warning { color: var(--danger-text); }
 .plugin-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 4px 0; }
 .plugin-facts dt { color: var(--muted); }
 .plugin-facts dd { margin: 0; text-align: right; }

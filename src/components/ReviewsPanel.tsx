@@ -121,7 +121,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
           {sets && read && <CheckedAgo at={read.at} />}
         </>
       )}
-      {plugin && <PluginSection key={plugin} slug={plugin} board={board} onEditRepo={onEditRepo} />}
+      {plugin && <PluginSection key={plugin} slug={plugin} board={board} tag={sets?.latestTag} onEditRepo={onEditRepo} />}
     </aside>
   );
 }

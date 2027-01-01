@@ -149,6 +149,34 @@ export interface ReviewSets {
   release: Release | null;
   /** Null when nothing ran on the default branch's latest commit, or it wasn't read. */
   main: BranchCi | null;
+  /** The latest tag, whether or not it set anything off (TOD-337); left out without any. */
+  latestTag?: GitTag;
+}
+
+/** A version's tag in Git, and when it was made ("" when the forge doesn't say). */
+export interface GitTag {
+  name: string;
+  at: string;
+}
+
+/** GitHub: the latest tag, dated by the one who made it, else by its commit. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+function githubTag(found: any): { latestTag?: GitTag } {
+  const tag = found?.tags?.nodes?.[0];
+  const name = str(tag?.name);
+  return name ? { latestTag: { name, at: str(tag.target?.tagger?.date) || str(tag.target?.committedDate) || str(tag.target?.target?.committedDate) } } : {};
+}
+
+/** GitLab gives no tag list here: that of the latest release, else the latest one that ran a pipeline. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool's JSON, read field by field
+function gitlabTag(found: any): { latestTag?: GitTag } {
+  const [release, pipeline] = [found?.releases?.nodes?.[0], found?.tags?.nodes?.[0]];
+  const known = [
+    { name: str(release?.tagName), at: str(release?.releasedAt) },
+    { name: str(pipeline?.ref), at: str(pipeline?.createdAt) },
+  ].filter((tag) => tag.name);
+  const latestTag = known.sort((a, b) => b.at.localeCompare(a.at))[0];
+  return latestTag ? { latestTag } : {};
 }
 
 /** The open and merged lists of a GraphQL answer ({ data: { <root>: { open, merged, tags, releases } } }). */
@@ -306,13 +334,13 @@ function gitlabReview(m: any): Review {
 /** gh api graphql: repository.open / merged / tags / releases (see reviewQueries.json). */
 export function githubReviews(output: string): ReviewSets {
   const sets = graphqlSets(output, "repository");
-  return { open: sets.open.map(githubReview), merged: sets.merged.map(githubReview), closed: sets.closed.map(githubReview), release: githubRelease(sets.found), main: githubBranchCi(sets.found) };
+  return { open: sets.open.map(githubReview), merged: sets.merged.map(githubReview), closed: sets.closed.map(githubReview), release: githubRelease(sets.found), main: githubBranchCi(sets.found), ...githubTag(sets.found) };
 }
 
 /** glab api graphql: project.open / merged / tags / releases (see reviewQueries.json). */
 export function gitlabReviews(output: string, host = "gitlab.com"): ReviewSets {
   const sets = graphqlSets(output, "project");
-  return { open: sets.open.map(gitlabReview), merged: sets.merged.map(gitlabReview), closed: sets.closed.map(gitlabReview), release: gitlabRelease(sets.found, host), main: gitlabBranchCi(sets.found, host) };
+  return { open: sets.open.map(gitlabReview), merged: sets.merged.map(gitlabReview), closed: sets.closed.map(gitlabReview), release: gitlabRelease(sets.found, host), main: gitlabBranchCi(sets.found, host), ...gitlabTag(sets.found) };
 }
 
 /**
@@ -321,7 +349,7 @@ export function gitlabReviews(output: string, host = "gitlab.com"): ReviewSets {
  */
 export function parseReviews(forge: Forge, output: string, now = Date.now(), host?: string): ReviewSets {
   const sets = forge === "github" ? githubReviews(output) : gitlabReviews(output, host);
-  return { open: sets.open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), merged: recentlyMerged(sets.merged, now), closed: sets.closed, release: sets.release, main: sets.main };
+  return { open: sets.open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), merged: recentlyMerged(sets.merged, now), closed: sets.closed, release: sets.release, main: sets.main, ...(sets.latestTag ? { latestTag: sets.latestTag } : {}) };
 }
 
 /**

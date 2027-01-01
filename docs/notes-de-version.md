@@ -9,6 +9,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 
 - **Un nouveau tableau copié d'un autre ne reprend plus son contexte.** Il garde ses colonnes, ses étiquettes et ses priorités, mais commence avec un texte à compléter : le dépôt et les règles de l'autre projet n'y sont plus.
 - - **Suivre un plugin publié sur WordPress.org** : donne son adresse dans la page « 📖 Contexte » du tableau. Le panneau « ⑂ PR/MR » montre sa version en ligne et ce qu'elle change, ses installations, ses téléchargements, sa note et ses questions de support ; « Mon travail » rappelle sa version, et une nouvelle version te prévient. Aucun compte n'est demandé, et l'agent le lit avec l'outil MCP `plugin_status`.
+- - **Plugin WordPress.org : une release oubliée se voit** : un ⚠ apparaît quand le dernier tag Git n'est pas en ligne, quand « Stable tag » n'a pas son dossier dans `tags/`, ou quand il désigne encore l'ancienne version. Il attend une heure, ignore les préversions et disparaît seul.
 
 ## v0.42.0
 

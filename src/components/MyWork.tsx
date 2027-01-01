@@ -11,8 +11,10 @@ import { ReviewQueue } from "./ReviewQueue";
 import { DEFAULT_MY_WORK, projectSummaries, workColumns } from "../lib/myWorkView";
 import { formatDuration } from "../lib/timeline";
 import { usePlugins } from "../lib/pluginWatch";
-import type { Release, Review } from "../lib/reviews";
-import { parsePlugin } from "../lib/wpPlugin";
+import { parseRepo, repoKey, type Release, type Review } from "../lib/reviews";
+import { publishText } from "../lib/publishText";
+import { lastReviewRead } from "../lib/reviewCache";
+import { parsePlugin, publishProblems } from "../lib/wpPlugin";
 
 export { DEFAULT_MY_WORK };
 
@@ -255,8 +257,12 @@ function PluginPill({ board }: { board: Board }) {
   const slug = parsePlugin(board.plugin);
   const info = slug ? plugins[slug]?.info : null;
   if (!info) return null;
+  const repo = parseRepo(board.repo);
+  // Said by the watch's last look, which draws this page again.
+  const problems = publishProblems(info, repo && lastReviewRead(repoKey(repo))?.sets?.latestTag).map(publishText);
   return (
-    <span className="project-prs" title={t("plugin.title")}>
+    <span className="project-prs" title={problems.join("\n") || t("plugin.title")}>
+      {problems.length > 0 && <span className="plugin-warning">⚠</span>}
       WordPress.org {info.version}
       <span className="muted">· {t("plugin.sites", { n: info.installs.toLocaleString(locale()) })}</span>
     </span>
