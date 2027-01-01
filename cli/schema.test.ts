@@ -93,7 +93,7 @@ describe("schemas follow the code (TOD-94)", () => {
       language: "fr",
       myWorkColumns: ["En cours"],
       notifications: { enabled: true, columns: ["A verifier"], due: true },
-      reviewNotifications: { enabled: true, opened: true, ciFailed: true, merged: true, releaseStarted: true, releaseFinished: true },
+      reviewNotifications: { enabled: true, opened: true, ciFailed: true, merged: true, releaseStarted: true, releaseFinished: true, pluginTopics: true },
       boardTemplate: "dev",
       theme: "dark",
       palette: "foret",

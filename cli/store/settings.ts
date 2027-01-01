@@ -53,7 +53,7 @@ const asList = (key: string) => (v: unknown) => {
   if (!list.every((x) => typeof x === "string")) throw new TodoomError(`${key} : une liste de noms`);
   return [...new Set((list as string[]).map((x) => x.trim()).filter(Boolean))];
 };
-const boolSetting = (key: string): SettingDef => ({ key, fallback: true, parse: asBool(key) });
+const boolSetting = (key: string, fallback = true): SettingDef => ({ key, fallback, parse: asBool(key) });
 
 /** The settings of the app's Settings page: in settings.json, shared by every computer, or in a computer's own file (TOD-121). */
 const SETTINGS: SettingDef[] = [
@@ -81,6 +81,7 @@ const SETTINGS: SettingDef[] = [
   boolSetting("reviewNotifications.merged"),
   boolSetting("reviewNotifications.releaseStarted"),
   boolSetting("reviewNotifications.releaseFinished"),
+  boolSetting("reviewNotifications.pluginTopics", false),
   {
     key: "boardTemplate",
     // simple, dev, or a board to copy (its columns, labels and priorities), stored as copy:<id>.

@@ -22,10 +22,12 @@ import { formatDateTime, localGet, localSet } from "../lib/utils";
  * computer); refreshed every minute while the panel is open and visible, unless the
  * watch has just asked (reviewCache.ts).
  */
-export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: {
+export function ReviewsPanel({ board, cards, onOpenCard, onNewCard, onEditRepo, onClose }: {
   board: Board;
   cards: Card[];
   onOpenCard: (id: string) => void;
+  /** Makes a card of a question or a review, and opens it. */
+  onNewCard: (title: string, description: string) => void;
   /** Opens the board's context page, where the repository is set. */
   onEditRepo: () => void;
   onClose: () => void;
@@ -124,7 +126,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
           {sets && read && <CheckedAgo at={read.at} />}
         </>
       )}
-      {plugin && <PluginSection key={plugin} slug={plugin} board={board} tag={sets?.latestTag} onEditRepo={onEditRepo} />}
+      {plugin && <PluginSection key={plugin} slug={plugin} board={board} tag={sets?.latestTag} cards={cards} onOpenCard={onOpenCard} onNewCard={onNewCard} onEditRepo={onEditRepo} />}
       {svn && <SvnSection key={`${svn.host}/${svn.path}`} repo={svn} board={board} cards={cards} onOpenCard={onOpenCard} />}
     </aside>
   );

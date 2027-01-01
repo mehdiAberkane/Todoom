@@ -250,7 +250,7 @@ export interface AppSettings {
   /** Columns shown in « My work », by name; absent means the usual ones (En cours, A verifier…). */
   myWorkColumns?: string[];
   /** PR/MR popups (new one, CI failed, merged), for the boards with a repository; absent means all on. */
-  reviewNotifications?: { enabled?: boolean; opened?: boolean; ciFailed?: boolean; merged?: boolean; releaseStarted?: boolean; releaseFinished?: boolean };
+  reviewNotifications?: { enabled?: boolean; opened?: boolean; ciFailed?: boolean; merged?: boolean; releaseStarted?: boolean; releaseFinished?: boolean; pluginTopics?: boolean };
   /**
    * Absent means on, for « A verifier » and « Echec », and for due dates. `enabled` is the switch
    * for every notification, those of `reviewNotifications` too (TOD-299); `cards`, for the cards' only.

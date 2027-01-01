@@ -1,14 +1,15 @@
 import { useEffect } from "react";
-import type { Board } from "../types";
+import type { Board, Card } from "../types";
 import { backend } from "../lib/backend";
 import { locale, t, tn } from "../lib/i18n";
 import { openExternal } from "../lib/open";
 import { PLUGIN_FRESH_MS, readPlugin, usePlugins } from "../lib/pluginWatch";
 import { reviewErrorText } from "../lib/reviewErrorText";
+import { refOf } from "../lib/shortid";
 import { formatDateTime, formatDue } from "../lib/utils";
 import { publishText } from "../lib/publishText";
 import type { GitTag } from "../lib/reviews";
-import { pluginKey, pluginUrl, publishProblems, type PluginInfo } from "../lib/wpPlugin";
+import { pluginKey, pluginUrl, publishProblems, type PluginInfo, type PluginTopic } from "../lib/wpPlugin";
 import { Consent } from "./Consent";
 
 const count = (n: number) => n.toLocaleString(locale());
@@ -16,7 +17,7 @@ const count = (n: number) => n.toLocaleString(locale());
 const formatDay = (iso: string) => formatDue(iso.slice(0, 10));
 
 /** The board's WordPress.org plugin, in the PR/MR panel (TOD-336): what is online, and how it is used. */
-export function PluginSection({ slug, board, tag, onEditRepo }: { slug: string; board: Board; tag?: GitTag; onEditRepo: () => void }) {
+export function PluginSection({ slug, board, tag, cards, onOpenCard, onNewCard, onEditRepo }: { slug: string; board: Board; tag?: GitTag; onEditRepo: () => void } & TopicCards) {
   const read = usePlugins()[slug];
   useEffect(() => void readPlugin(slug, PLUGIN_FRESH_MS), [slug]);
   const answer = (allowed: boolean) => backend.setForgeRepos([pluginKey(slug)], allowed).then(() => readPlugin(slug, 0)).catch(() => {});
@@ -51,6 +52,7 @@ export function PluginSection({ slug, board, tag, onEditRepo }: { slug: string; 
           </p>
         ))}
       {read?.info && <PluginFacts info={read.info} />}
+      {read?.info && (["questions", "reviews"] as const).map((kind) => <Topics key={kind} kind={kind} topics={read.info?.[kind] ?? []} cards={cards} onOpenCard={onOpenCard} onNewCard={onNewCard} board={board} />)}
       {read?.info?.repo && !board.repo && (
         <p className="hint">
           {t("plugin.repo", { repo: read.info.repo })}{" "}
@@ -111,5 +113,46 @@ function PluginFacts({ info }: { info: PluginInfo }) {
         </details>
       )}
     </>
+  );
+}
+
+/** What a topic may become: a card of the board. */
+export interface TopicCards {
+  cards: Card[];
+  onOpenCard: (id: string) => void;
+  onNewCard: (title: string, description: string) => void;
+}
+
+/** The latest questions, or reviews (TOD-339): strangers' words, shown as plain text. */
+function Topics({ kind, topics, board, cards, onOpenCard, onNewCard }: { kind: "questions" | "reviews"; topics: PluginTopic[]; board: Board } & TopicCards) {
+  if (!topics.length) return null;
+  return (
+    <details>
+      <summary>{tn(`plugin.${kind}`, topics.length)}</summary>
+      <ul className="svn-commits">
+        {topics.map((topic) => {
+          // Made from it before, here or on another computer.
+          const card = cards.find((c) => !c.archivedAt && c.description.includes(topic.url));
+          return (
+            <li key={topic.url}>
+              <button className="link-btn plugin-topic" onClick={() => openExternal(topic.url)} title={t("plugin.openTopic")}>
+                {topic.title}
+              </button>
+              <span className="muted">{[topic.stars !== null && `${topic.stars}/5`, topic.author, topic.date && formatDay(topic.date)].filter(Boolean).join(" · ")}</span>
+              {topic.text && <span className="svn-message">{topic.text}</span>}
+              {card ? (
+                <button className="link-btn" onClick={() => onOpenCard(card.id)}>
+                  → {refOf(board, card) ?? card.title}
+                </button>
+              ) : (
+                <button className="btn-ghost small" onClick={() => onNewCard(topic.title, `${t(`plugin.cardFrom.${kind}`)}\n${topic.url}`)}>
+                  {t("plugin.toCard")}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

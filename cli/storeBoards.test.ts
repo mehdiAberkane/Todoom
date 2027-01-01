@@ -412,6 +412,7 @@ describe("the shared settings from the command (TOD-100)", () => {
       myWorkColumns: ["En cours", "A verifier", "In progress", "To review"],
       "notifications.due": true,
       "reviewNotifications.ciFailed": true,
+      "reviewNotifications.pluginTopics": false,
       boardTemplate: "dev",
       snapshotKeep: 14,
       captureBoard: "Todoom",

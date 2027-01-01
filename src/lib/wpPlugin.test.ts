@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import ASKS from "./pluginAsks.json";
-import { boardPlugins, forgetPlugins, newVersions, pluginNotices, readPlugin, watchedPlugins } from "./pluginWatch";
+import { boardPlugins, forgetPlugins, newTopics, newVersions, pluginNotices, readPlugin, topicNotices, watchedPlugins, type SeenTopics } from "./pluginWatch";
 import { DEFAULT_SETTINGS } from "./loadFolder";
-import { askPlugin, changesOf, compareVersions, isPluginSlug, parseDownloads, parsePlugin, parsePluginInfo, parseTags, plainText, publishProblems, versionOfTag } from "./wpPlugin";
+import { askPlugin, changesOf, compareVersions, isPluginSlug, parseDownloads, parsePlugin, parsePluginInfo, parseTags, parseTopics, plainText, publishProblems, versionOfTag } from "./wpPlugin";
 import { parseReviews } from "./reviews";
 import type { Board } from "../types";
 
@@ -38,7 +38,7 @@ describe("the plugin a board names (TOD-336)", () => {
   });
 
   it("is asked about on WordPress.org's own sites only", () => {
-    for (const ask of Object.values(ASKS)) expect(new URL(ask.url).host).toMatch(/^(api|plugins\.svn)\.wordpress\.org$/);
+    for (const ask of Object.values(ASKS)) expect(new URL(ask.url).host).toMatch(/^((api|plugins\.svn)\.)?wordpress\.org$/);
   });
 });
 
@@ -66,6 +66,8 @@ describe("what WordPress.org says (TOD-336)", () => {
       ],
       repo: "https://github.com/me/password-policy",
       svn: null,
+      questions: null,
+      reviews: null,
     });
   });
 
@@ -131,6 +133,47 @@ describe("a version half published (TOD-337)", () => {
     expect(parseReviews("github", tag({ tagger: { date: fresh }, target: { committedDate: old } })).latestTag?.at).toBe(fresh);
     expect(parseReviews("gitlab", JSON.stringify(sets({ releases: { nodes: [{ tagName: "v2", releasedAt: old }] }, tags: { nodes: [] } }))).latestTag).toEqual({ name: "v2", at: old });
     expect(parseReviews("github", JSON.stringify(sets({})))).not.toHaveProperty("latestTag");
+  });
+});
+
+describe("the plugin's forum (TOD-339)", () => {
+  const feed = (...items: [slug: string, title: string, date: string, text?: string][]) =>
+    `<rss><channel><title>x</title><link>https://wordpress.org/support/</link>${items
+      .map(([slug, title, date, text = ""]) => `<item><title>${title}</title><link>${slug.startsWith("http") ? slug : `https://wordpress.org/support/topic/${slug}/`}</link><pubDate>${date}</pubDate><dc:creator>an &amp; on</dc:creator><description><![CDATA[${text}]]></description></item>`)
+      .join("")}</channel></rss>`;
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day)).toUTCString();
+  const read = (support: string | null, reviews: string | null = null) => parsePluginInfo("p", { info: JSON.stringify({ version: "1", versions: {} }), support, reviews });
+
+  it("gives plain text and links to wordpress.org only", () => {
+    expect(parseTopics(feed(["nice", "[My Plugin] Nice &#8211; really (4 stars)", at(3), '<p>\n Replies: 2 </p><p>Rating: 4 stars</p><p>Good <img src=x onerror="alert(1)">one</p>']))).toEqual([
+      { title: "Nice – really", url: "https://wordpress.org/support/topic/nice/", author: "an & on", date: "2026-12-03T00:00:00.000Z", stars: 4, text: "Good one" },
+    ]);
+    for (const url of ["https://evil.com/support/topic/x/", "javascript:alert(1)", "https://wordpress.org.evil.com/support/topic/x/", "https://wordpress.org/support/topic/x/?a=https://evil.com", "http://wordpress.org/support/topic/x/"]) expect(parseTopics(feed([url, "x", at(1)])), url).toEqual([]);
+    expect(parseTopics("<html>")).toEqual([]);
+    expect(parseTopics(feed(...Array.from({ length: 30 }, (_, i): [string, string, string] => [`t${i}`, "x", at(1)])))).toHaveLength(10);
+  });
+
+  it("says a new topic once, never the first look, nor an old one brought back", () => {
+    const now = new Date(Date.UTC(2026, 11, 20));
+    const look = (seen: SeenTopics, support: string | null, reviews: string | null = null) => newTopics(seen, [read(support, reviews)], now);
+    const first = look({}, feed(["a", "A", at(10)]));
+    expect(first.fresh).toEqual([]);
+    const next = look(first.seen, feed(["b", "B", at(21)], ["a", "A", at(10)], ["old", "Old", at(1)]), feed(["r", "R (5 stars)", at(21)]));
+    expect(next.fresh.map((f) => [f.kind, f.topic.title])).toEqual([["questions", "B"]]);
+    expect(look(next.seen, feed(["b", "B", at(21)])).fresh).toEqual([]);
+    // Not read this time: nothing is forgotten.
+    expect(look(next.seen, null).seen).toEqual(next.seen);
+    expect(look(next.seen, null, feed(["s", "S (1 star)", at(22)])).fresh[0].topic.stars).toBe(1);
+  });
+
+  it("notifies only when asked for, a few at a time", () => {
+    const first = newTopics({}, [read(feed())], new Date(Date.UTC(2026, 11, 1)));
+    const { fresh } = newTopics(first.seen, [read(feed(...[1, 2, 3, 4, 5].map((n): [string, string, string] => [`t${n}`, `T${n}`, at(n + 1)])))]);
+    expect(fresh).toHaveLength(5);
+    expect(topicNotices(fresh, DEFAULT_SETTINGS, "s")).toEqual([]);
+    const on = { ...DEFAULT_SETTINGS, reviewNotifications: { pluginTopics: true } };
+    expect(topicNotices(fresh, on, "s").map((n) => [n.kind, n.title, n.count])).toEqual([["pluginQuestion", "T5", undefined], ["pluginQuestion", "T4", undefined], ["more", "", 3]]);
+    expect(topicNotices(fresh, { ...on, notifications: { enabled: false } }, "s")).toEqual([]);
   });
 });
 

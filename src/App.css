@@ -508,7 +508,7 @@ textarea { resize: vertical; }
 .pr-notice::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tint); }
 .pr-notice:hover { background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 36%, var(--panel)), var(--card) 70%); }
 /* The theme's state colours, as in the PR/MR panel (TOD-119); blue for a new one. */
-.pr-opened { --tint: var(--info); }
+.pr-opened, .pr-pluginQuestion, .pr-pluginReview { --tint: var(--info); }
 .pr-ciFailed { --tint: var(--blocked-text); }
 .pr-merged { --tint: var(--merged); }
 .pr-releaseStarted { --tint: var(--accent-2); }

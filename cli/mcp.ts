@@ -797,6 +797,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         "reviewNotifications.merged": z.boolean().nullable().optional(),
         "reviewNotifications.releaseStarted": z.boolean().nullable().optional(),
         "reviewNotifications.releaseFinished": z.boolean().nullable().optional(),
+        "reviewNotifications.pluginTopics": z.boolean().nullable().optional().describe("New questions and reviews of the boards' WordPress.org plugins; off by default"),
         boardTemplate: z.string().nullable().optional().describe("simple, dev, or the name of a board to copy"),
         snapshotKeep: z.number().int().min(MIN_KEEP).max(MAX_KEEP).nullable().optional().describe("Daily snapshots kept on each computer (7 at least)"),
         captureBoard: z.string().nullable().optional().describe("Board (name) quick capture and the phone's ideas go to"),

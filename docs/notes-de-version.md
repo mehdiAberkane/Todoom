@@ -11,6 +11,7 @@ d'installer la mise à jour. Une version sans section garde la phrase habituelle
 - - **Suivre un plugin publié sur WordPress.org** : donne son adresse dans la page « 📖 Contexte » du tableau. Le panneau « ⑂ PR/MR » montre sa version en ligne et ce qu'elle change, ses installations, ses téléchargements, sa note et ses questions de support ; « Mon travail » rappelle sa version, et une nouvelle version te prévient. Aucun compte n'est demandé, et l'agent le lit avec l'outil MCP `plugin_status`.
 - - **Plugin WordPress.org : une release oubliée se voit** : un ⚠ apparaît quand le dernier tag Git n'est pas en ligne, quand « Stable tag » n'a pas son dossier dans `tags/`, ou quand il désigne encore l'ancienne version. Il attend une heure, ignore les préversions et disparaît seul.
 - - **Les derniers commits d'un dépôt SVN** s'affichent dans le panneau « ⑂ PR/MR » : celui du plugin WordPress.org du tableau, ou un autre dépôt public dont tu donnes l'adresse dans « 📖 Contexte ». Un commit qui cite une carte (`TOD-12`) mène à elle. Rien à installer, ni sur Windows ni sur Mac.
+- - **Les questions et les avis de ton plugin WordPress.org** sont dans le panneau « ⑂ PR/MR », avec un bouton « Créer une carte » qui reprend le titre et le lien. Une notification par nouveau sujet s'allume dans les paramètres ; elle est éteinte par défaut.
 
 ## v0.42.0
 

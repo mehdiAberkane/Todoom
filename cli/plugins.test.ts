@@ -17,7 +17,7 @@ describe("plugin_status (TOD-336)", () => {
     const said = await pluginStatus({ boards }, read, allowed);
     expect(said.plugins).toMatchObject([{ boards: ["A", "B"], plugin: "one", version: "1.2", url: "https://wordpress.org/plugins/one/" }]);
     expect(said.notRead.map((n) => n.plugin)).toEqual(["two", "gone"]);
-    expect(asked.sort()).toEqual(["gone info", "one downloads", "one info", "one readme", "one readmeDate", "one tags"]);
+    expect(asked.sort()).toEqual(["gone info", "one downloads", "one info", "one readme", "one readmeDate", "one reviews", "one support", "one tags"]);
     await expect(pluginStatus({ boards, board: boards[4] }, read, allowed)).rejects.toThrow("pas de plugin");
   });
 

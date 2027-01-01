@@ -7,6 +7,14 @@
     "method": "GET",
     "url": "https://api.wordpress.org/stats/plugin/1.0/downloads.php?slug={slug}&limit=8"
   },
+  "support": {
+    "method": "GET",
+    "url": "https://wordpress.org/support/plugin/{slug}/feed/"
+  },
+  "reviews": {
+    "method": "GET",
+    "url": "https://wordpress.org/support/plugin/{slug}/reviews/feed/"
+  },
   "readme": {
     "method": "GET",
     "url": "https://plugins.svn.wordpress.org/{slug}/trunk/readme.txt"

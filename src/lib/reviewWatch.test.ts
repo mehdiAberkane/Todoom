@@ -128,7 +128,7 @@ describe("what is shown", () => {
 
   it("follows the settings, all on by default", () => {
     const s = reviewNotifySettings({} as AppSettings);
-    expect(s).toEqual({ enabled: true, opened: true, ciFailed: true, merged: true, releaseStarted: true, releaseFinished: true });
+    expect(s).toEqual({ enabled: true, opened: true, ciFailed: true, merged: true, releaseStarted: true, releaseFinished: true, pluginTopics: false });
     const events = [{ kind: "opened" as const, review: pr(1) }, { kind: "merged" as const, review: pr(2) }];
     expect(allowed(events, { ...s, merged: false }).map((e) => e.kind)).toEqual(["opened"]);
     // A release's start and end have a setting each; the end covers published and failed.

@@ -347,7 +347,7 @@ export function SettingsPage({
           {mark("reviewNotifications")}
         </label>
         <div className={`notify-options ${reviewsOn ? "" : "off"}`}>
-          {(["opened", "ciFailed", "merged", "releaseStarted", "releaseFinished"] as const).map((kind) => (
+          {(["opened", "ciFailed", "merged", "releaseStarted", "releaseFinished", "pluginTopics"] as const).map((kind) => (
             <label key={kind} className="settings-check">
               <input type="checkbox" checked={prNotify[kind]} disabled={!reviewsOn} onChange={(e) => savePrNotify({ [kind]: e.target.checked })} />
               {t(`settings.prNotify.${kind}`)}
