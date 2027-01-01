@@ -3,11 +3,12 @@
 import type { Board } from "../src/types";
 import { eachAtOnce } from "../src/lib/atOnce";
 import ASKS from "../src/lib/pluginAsks.json";
-import { MAX_WATCHED } from "../src/lib/reviewWatch";
-import { reviewError } from "../src/lib/reviews";
+import { publishText } from "../src/lib/publishText";
+import { MAX_WATCHED, watchedRepos } from "../src/lib/reviewWatch";
+import { parseRepo, parseReviews, repoKey, reviewError, type GitTag } from "../src/lib/reviews";
 import { reviewErrorText } from "../src/lib/reviewErrorText";
-import { askPlugin, isPluginSlug, parsePlugin, pluginKey, pluginUrl, type PluginAsk, type PluginInfo } from "../src/lib/wpPlugin";
-import { forgeAccess } from "./forge";
+import { askPlugin, isPluginSlug, parsePlugin, pluginKey, pluginUrl, publishProblems, type PluginAsk, type PluginInfo } from "../src/lib/wpPlugin";
+import { forgeAccess, readReviews, type ForgeAccess } from "./forge";
 import { TodoomError } from "./store";
 import { VERSION } from "./version";
 
@@ -57,7 +58,8 @@ export function pluginAsk(slug: string, what: PluginAsk): SiteAsk {
 export async function pluginStatus(
   { boards, board }: { boards: Board[]; board?: Board },
   read = (slug: string, what: PluginAsk) => askSite(pluginAsk(slug, what)),
-  allowed: Record<string, boolean> = forgeAccess().repos,
+  access: ForgeAccess = forgeAccess(),
+  readRepo = readReviews,
 ) {
   const named = new Map<string, Board[]>();
   for (const b of board ? [board] : boards) {
@@ -67,7 +69,7 @@ export async function pluginStatus(
   if (board && !named.size) throw new TodoomError(`« ${board.name} » n'a pas de plugin WordPress.org (update_board, plugin)`);
   const infos = new Map<string, PluginInfo>();
   const unread = new Map<string, string>();
-  const may = [...named.keys()].filter((slug) => allowed[pluginKey(slug)] === true).slice(0, MAX_WATCHED);
+  const may = [...named.keys()].filter((slug) => access.repos[pluginKey(slug)] === true).slice(0, MAX_WATCHED);
   await eachAtOnce(may, 2, async (slug) => {
     try {
       infos.set(slug, await askPlugin(slug, read));
@@ -75,10 +77,26 @@ export async function pluginStatus(
       unread.set(slug, reviewErrorText(reviewError(e)));
     }
   });
+  // The latest Git tag of a board's repository, when it may be read here too: a version tagged and never published.
+  const tags = new Map<string, GitTag>();
+  const repos = watchedRepos([...infos.keys()].flatMap((slug) => named.get(slug)!), access.hosts, access.repos);
+  await eachAtOnce(repos, 2, async ({ key, repo }) => {
+    const tag = await readRepo(repo.forge, repo.host, repo.path)
+      .then((said) => parseReviews(repo.forge, said, Date.now(), repo.host).latestTag)
+      .catch(() => undefined);
+    if (tag) tags.set(key, tag);
+  });
+  const warnings = (slug: string, info: PluginInfo) => {
+    const own = named.get(slug)!.flatMap((b) => {
+      const repo = parseRepo(b.repo);
+      return (repo && tags.get(repoKey(repo))) ?? [];
+    });
+    return [...new Set((own.length ? own : [null]).flatMap((tag) => publishProblems(info, tag).map(publishText)))];
+  };
   const names = (slug: string) => named.get(slug)!.map((b) => b.name);
   return {
     checkedAt: new Date().toISOString(),
-    plugins: [...infos.values()].map(({ slug, ...info }) => ({ boards: names(slug), plugin: slug, url: pluginUrl(slug), ...info, versions: info.versions.slice(0, 20) })),
+    plugins: [...infos.values()].map(({ slug, ...info }) => ({ boards: names(slug), plugin: slug, url: pluginUrl(slug), warnings: warnings(slug, { slug, ...info }), ...info, versions: info.versions.slice(0, 20) })),
     // Only the user allows one, in the application.
     notRead: [...named.keys()].filter((slug) => !infos.has(slug)).map((slug) => ({ boards: names(slug), plugin: slug, why: unread.get(slug) ?? "Pas autorisé sur cet ordinateur : l'utilisateur l'autorise dans le panneau « PR/MR » du tableau." })),
   };

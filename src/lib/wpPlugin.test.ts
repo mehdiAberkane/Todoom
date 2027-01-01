@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import ASKS from "./pluginAsks.json";
 import { boardPlugins, forgetPlugins, newVersions, pluginNotices, readPlugin, watchedPlugins } from "./pluginWatch";
 import { DEFAULT_SETTINGS } from "./loadFolder";
-import { askPlugin, changesOf, compareVersions, isPluginSlug, parseDownloads, parsePlugin, parsePluginInfo, parseTags, plainText } from "./wpPlugin";
+import { askPlugin, changesOf, compareVersions, isPluginSlug, parseDownloads, parsePlugin, parsePluginInfo, parseTags, plainText, publishProblems, versionOfTag } from "./wpPlugin";
+import { parseReviews } from "./reviews";
 import type { Board } from "../types";
 
 const INFO = JSON.stringify({
@@ -64,6 +65,7 @@ describe("what WordPress.org says (TOD-336)", () => {
         { day: "2026-12-31", count: 12 },
       ],
       repo: "https://github.com/me/password-policy",
+      svn: null,
     });
   });
 
@@ -89,6 +91,46 @@ describe("what WordPress.org says (TOD-336)", () => {
   it("sorts versions as numbers, a pre-release before its version", () => {
     expect(["1.9", "1.10", "1.10-beta", "1.2.0"].sort(compareVersions)).toEqual(["1.2.0", "1.9", "1.10-beta", "1.10"]);
     expect(compareVersions("v1.2", "1.2.0")).toBe(0);
+  });
+});
+
+describe("a version half published (TOD-337)", () => {
+  const now = Date.parse("2027-01-01T12:00:00Z");
+  const old = "2027-01-01T10:00:00Z";
+  const fresh = "2027-01-01T11:30:00Z";
+  const tagsXml = (tags: Record<string, string>) => Object.entries(tags).map(([v, at]) => `<D:response><D:href>/p/tags/${v}/</D:href><x:creationdate>${at}</x:creationdate></D:response>`).join("");
+  const read = (version: string, stable: string, tags: Record<string, string>, at = old) =>
+    parsePluginInfo("p", { info: JSON.stringify({ version, versions: {} }), readme: `=== P ===\nStable tag: ${stable}\n`, readmeDate: `<D:creationdate>${at}</D:creationdate>`, tags: tagsXml({ "1.3.2": "2026-01-01T00:00:00Z", ...tags }) });
+  const kinds = (info: ReturnType<typeof read>, tag?: string, at = old) => publishProblems(info, tag ? { name: tag, at } : null, now).map((p) => p.kind);
+
+  it("says a Git tag that isn't online, an hour later, until it is", () => {
+    expect(kinds(read("1.3.2", "1.3.2", {}), "v1.4.0")).toEqual(["notOnline"]);
+    expect(kinds(read("1.3.2", "1.3.2", {}), "v1.4.0", fresh)).toEqual([]);
+    expect(kinds(read("1.3.2", "1.3.2", {}), "v1.4.0", "")).toEqual([]);
+    expect(kinds(read("1.4.0", "1.4.0", { "1.4.0": old }), "v1.4.0")).toEqual([]);
+    for (const tag of ["1.3.2", "v1.3.1", "1.4.0-beta.2", "1.4.0-rc1", "theme-2.0.0"]) expect(kinds(read("1.3.2", "1.3.2", {}), tag), tag).toEqual([]);
+    expect(["v1.4", "release-1.4", "p/1.4", "release 1.4"].map((tag) => versionOfTag(tag, "p"))).toEqual(["1.4", "1.4", "1.4", "1.4"]);
+  });
+
+  it("says a Stable tag without its folder, but not trunk", () => {
+    expect(kinds(read("1.3.2", "1.4.0", {}))).toEqual(["noTag"]);
+    expect(kinds(read("1.3.2", "1.4.0", {}, fresh))).toEqual([]);
+    expect(kinds(read("1.3.2", "trunk", { "1.4.0": old }))).toEqual([]);
+  });
+
+  it("says a later version the Stable tag doesn't name yet", () => {
+    expect(kinds(read("1.3.2", "1.3.2", { "1.4.0": old }))).toEqual(["oldStable"]);
+    expect(kinds(read("1.3.2", "1.3.2", { "1.4.0": fresh }))).toEqual([]);
+    expect(kinds(read("1.3.2", "1.3.2", { "1.4.0-rc1": old }))).toEqual([]);
+  });
+
+  it("knows the latest tag without any CI on it", () => {
+    const sets = (more: object) => ({ data: { repository: { open: { nodes: [] }, merged: { nodes: [] }, ...more }, project: { open: { nodes: [] }, merged: { nodes: [] }, ...more } } });
+    const tag = (target: object) => JSON.stringify(sets({ tags: { nodes: [{ name: "1.4", target }] } }));
+    expect(parseReviews("github", tag({ committedDate: old }))).toMatchObject({ release: null, latestTag: { name: "1.4", at: old } });
+    expect(parseReviews("github", tag({ tagger: { date: fresh }, target: { committedDate: old } })).latestTag?.at).toBe(fresh);
+    expect(parseReviews("gitlab", JSON.stringify(sets({ releases: { nodes: [{ tagName: "v2", releasedAt: old }] }, tags: { nodes: [] } }))).latestTag).toEqual({ name: "v2", at: old });
+    expect(parseReviews("github", JSON.stringify(sets({})))).not.toHaveProperty("latestTag");
   });
 });
 

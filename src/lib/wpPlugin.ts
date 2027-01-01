@@ -3,7 +3,7 @@
 // both at the addresses of pluginAsks.json. Everything read is written by others: kept as
 // plain text.
 
-import { parseRepo } from "./reviews";
+import { parseRepo, type GitTag } from "./reviews";
 
 /** The WordPress.org name of a plugin: lower case letters, digits and dashes (is_plugin_slug in Rust). */
 export const isPluginSlug = (slug: string) => /^[a-z0-9][a-z0-9-]{0,99}$/.test(slug);
@@ -50,6 +50,19 @@ export interface PluginInfo {
   downloads: { day: string; count: number }[];
   /** The GitHub or GitLab repository its page gives, if any. */
   repo: string | null;
+  /** What its SVN repository holds, to tell a version left half published (TOD-337); null when it wasn't read. */
+  svn: SvnState | null;
+}
+
+export interface SvnState {
+  /** « Stable tag » of trunk/readme.txt: the version WordPress.org is told to serve. */
+  stable: string;
+  /** When that file was last written; null when it isn't known. */
+  stableAt: string | null;
+  /** That version has its folder in tags/ (or is trunk itself). */
+  hasTag: boolean;
+  /** The highest version in tags/, pre-releases left out. */
+  newest: PluginVersion | null;
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»" };
@@ -141,8 +154,8 @@ export function parseDownloads(json: string, today: string): { day: string; coun
     .sort((a, b) => a.day.localeCompare(b.day));
 }
 
-/** What the site says of a plugin. Only `info` is needed: the two others add to it when they were read. */
-export function parsePluginInfo(slug: string, answers: { info: string; downloads?: string | null; tags?: string | null }, now = new Date()): PluginInfo {
+/** What the site says of a plugin. Only `info` is needed: the others add to it when they were read. */
+export function parsePluginInfo(slug: string, answers: { info: string } & { [what in Exclude<PluginAsk, "info">]?: string | null }, now = new Date()): PluginInfo {
   const raw = JSON.parse(answers.info) as Record<string, unknown> | null;
   if (!raw || typeof raw !== "object" || typeof raw.version !== "string") throw new Error("failed:?");
   const version = line(raw.version, 50);
@@ -176,14 +189,60 @@ export function parsePluginInfo(slug: string, answers: { info: string; downloads
     versions,
     downloads,
     repo: [raw.repository_url, home].find((u): u is string => typeof u === "string" && /^https:\/\/(github\.com|gitlab\.[^/]+)\//i.test(u) && !!parseRepo(u)) ?? null,
+    svn: answers.readme && answers.tags ? svnState(answers.readme, answers.readmeDate ?? "", tags) : null,
   };
 }
 
-export type PluginAsk = "info" | "downloads" | "tags";
+/** The version a tag names: « 1.4.0 », « v1.4 », « release-1.4.0 », « <slug>-1.4.0 »; null for a pre-release or anything else. */
+export function versionOfTag(tag: string, slug = ""): string | null {
+  const bare = tag.trim().toLowerCase();
+  const own = ["release", "version", slug].find((p) => p && bare.startsWith(p) && /^[-_/@ ]/.test(bare.slice(p.length)));
+  return /^v?(\d+(?:\.\d+)*)$/.exec(own ? bare.slice(own.length + 1) : bare)?.[1] ?? null;
+}
 
-/** Everything about a plugin: a refusal or a failure of `info` is thrown, the two others are done without. */
+function svnState(readme: string, readmeDate: string, tags: Map<string, string>): SvnState | null {
+  const stable = /^[ \t*]*Stable tag[ \t*]*:[ \t*]*([^\s*]{1,50})/im.exec(readme.slice(0, 20_000))?.[1];
+  if (!stable) return null;
+  const date = /<(?:\w+:)?creationdate[^>]*>([^<]*)</.exec(readmeDate)?.[1] ?? "";
+  const newest = [...tags].filter(([name]) => versionOfTag(name)).sort(([a], [b]) => compareVersions(b, a))[0];
+  return {
+    stable,
+    stableAt: Number.isNaN(Date.parse(date)) ? null : new Date(date).toISOString(),
+    hasTag: stable.toLowerCase() === "trunk" || tags.has(stable),
+    newest: newest ? { version: newest[0], date: newest[1] } : null,
+  };
+}
+
+/** Publishing takes several steps, and the site a while to follow: nothing is said before. */
+export const PUBLISH_DELAY_MS = 60 * 60_000;
+
+export type PublishProblem =
+  /** The latest Git tag isn't what the site serves. */
+  | { kind: "notOnline"; tag: string; online: string }
+  /** The version to serve has no folder in tags/. */
+  | { kind: "noTag"; stable: string }
+  /** A later version is in tags/, and « Stable tag » still names the one before. */
+  | { kind: "oldStable"; newest: string; stable: string };
+
+/** What was forgotten while publishing a version: gone by itself once it is online. */
+export function publishProblems(info: PluginInfo, tag?: GitTag | null, now = Date.now()): PublishProblem[] {
+  // Without a date, the step isn't known to be over.
+  const settled = (at: string | null | undefined) => !!at && now - Date.parse(at) >= PUBLISH_DELAY_MS;
+  const out: PublishProblem[] = [];
+  const { svn } = info;
+  if (svn && !svn.hasTag && settled(svn.stableAt)) out.push({ kind: "noTag", stable: svn.stable });
+  const served = svn && versionOfTag(svn.stable);
+  if (svn?.newest && served && compareVersions(svn.newest.version, served) > 0 && settled(svn.newest.date)) out.push({ kind: "oldStable", newest: svn.newest.version, stable: svn.stable });
+  const version = tag ? versionOfTag(tag.name, info.slug) : null;
+  if (version && compareVersions(version, info.version) > 0 && settled(tag?.at)) out.push({ kind: "notOnline", tag: tag!.name, online: info.version });
+  return out;
+}
+
+export type PluginAsk = "info" | "downloads" | "tags" | "readme" | "readmeDate";
+
+/** Everything about a plugin: a refusal or a failure of `info` is thrown, the others are done without. */
 export async function askPlugin(slug: string, ask: (slug: string, what: PluginAsk) => Promise<string>): Promise<PluginInfo> {
   const info = await ask(slug, "info");
-  const [downloads, tags] = await Promise.all((["downloads", "tags"] as const).map((what) => ask(slug, what).catch(() => null)));
-  return parsePluginInfo(slug, { info, downloads, tags });
+  const [downloads, tags, readme, readmeDate] = await Promise.all((["downloads", "tags", "readme", "readmeDate"] as const).map((what) => ask(slug, what).catch(() => null)));
+  return parsePluginInfo(slug, { info, downloads, tags, readme, readmeDate });
 }

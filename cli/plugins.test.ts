@@ -13,12 +13,23 @@ describe("plugin_status (TOD-336)", () => {
       return what === "info" ? '{"version":"1.2","versions":{}}' : "{}";
     };
     const boards = [board("A", "one"), board("B", "https://wordpress.org/plugins/one/"), board("C", "two"), board("D", "gone"), board("E")];
-    const allowed = { "wordpress:wordpress.org/one": true, "wordpress:wordpress.org/gone": true, "wordpress:wordpress.org/two": false };
+    const allowed = { hosts: {}, repos: { "wordpress:wordpress.org/one": true, "wordpress:wordpress.org/gone": true, "wordpress:wordpress.org/two": false } };
     const said = await pluginStatus({ boards }, read, allowed);
     expect(said.plugins).toMatchObject([{ boards: ["A", "B"], plugin: "one", version: "1.2", url: "https://wordpress.org/plugins/one/" }]);
     expect(said.notRead.map((n) => n.plugin)).toEqual(["two", "gone"]);
-    expect(asked.sort()).toEqual(["gone info", "one downloads", "one info", "one tags"]);
+    expect(asked.sort()).toEqual(["gone info", "one downloads", "one info", "one readme", "one readmeDate", "one tags"]);
     await expect(pluginStatus({ boards, board: boards[4] }, read, allowed)).rejects.toThrow("pas de plugin");
+  });
+
+  it("warns of a Git tag not online, from the board's repository when it is allowed (TOD-337)", async () => {
+    const read = async (_slug: string, what: string) => (what === "info" ? '{"version":"1.2","versions":{}}' : "");
+    const mine = { ...board("A", "one"), repo: "https://github.com/me/one" };
+    const answer = JSON.stringify({ data: { repository: { open: { nodes: [] }, merged: { nodes: [] }, tags: { nodes: [{ name: "v1.3", target: { committedDate: "2026-01-01T00:00:00Z" } }] } } } });
+    const repos: Record<string, boolean> = { "wordpress:wordpress.org/one": true };
+    const ask = async () => answer;
+    expect((await pluginStatus({ boards: [mine] }, read, { hosts: {}, repos }, ask)).plugins[0].warnings).toEqual([]);
+    repos["github:github.com/me/one"] = true;
+    expect((await pluginStatus({ boards: [mine] }, read, { hosts: {}, repos }, ask)).plugins[0].warnings).toEqual([expect.stringContaining("v1.3")]);
   });
 
   it("follows no redirect, and gives the application's codes", async () => {

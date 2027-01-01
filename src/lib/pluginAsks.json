@@ -7,6 +7,16 @@
     "method": "GET",
     "url": "https://api.wordpress.org/stats/plugin/1.0/downloads.php?slug={slug}&limit=8"
   },
+  "readme": {
+    "method": "GET",
+    "url": "https://plugins.svn.wordpress.org/{slug}/trunk/readme.txt"
+  },
+  "readmeDate": {
+    "method": "PROPFIND",
+    "url": "https://plugins.svn.wordpress.org/{slug}/trunk/readme.txt",
+    "depth": "0",
+    "body": "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><creationdate/></prop></propfind>"
+  },
   "tags": {
     "method": "PROPFIND",
     "url": "https://plugins.svn.wordpress.org/{slug}/tags/",
