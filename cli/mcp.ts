@@ -20,6 +20,7 @@ import { fillSheetPrompt, SHEET_GUIDE } from "./sheetGuide";
 import { attachable, attachRoots } from "./attachSource";
 import { AGENT_DELETE_DELAY_MS } from "./agentRun";
 import { creationTools } from "./mcp/create";
+import { siteTools } from "./mcp/sites";
 import { NAMES, readOnly, replaces, run, writes, type Result } from "./mcp/shared";
 import { VERSION } from "./version";
 
@@ -160,7 +161,7 @@ const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
   release_card: ["force"],
   update_settings: ["shared", "readingCopy", "weeklySummary", "inbox", "snapshotKeep"],
   // A trapped card must not make the injection lasting, read by every next agent (TOD-232).
-  update_board: ["description", "repo", "branchFormat"],
+  update_board: ["description", "repo", "plugin", "branchFormat"],
 };
 
 /** Says why a withheld tool is refused, instead of the library's « not found ». */
@@ -318,6 +319,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         name: z.string().min(1).optional(),
         key: z.string().optional().describe("Up to 6 letters or digits, a letter first; changes every card's short id"),
         repo: z.string().nullable().optional().describe("https://github.com/owner/repo or https://gitlab.com/group/project; null removes it"),
+        plugin: z.string().nullable().optional().describe("Its plugin on WordPress.org: the page's address or its short name; shows what is online in the app (plugin_status). null removes it"),
         branchFormat: z.string().nullable().optional().describe("e.g. {type}/{ref}-{slug}; null back to the default"),
         onMerge: z.enum(["none", "propose", "move"]).optional(),
         mergeColumn: z.string().optional().describe("Column merged cards go to; \"\" for the board's « A verifier »"),
@@ -651,6 +653,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
   );
 
   creationTools(server, store);
+  siteTools(server, store);
 
   server.registerTool(
     "update_card",

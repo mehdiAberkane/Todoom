@@ -40,6 +40,7 @@ import { useReadingCopy, useWeeklyCopy } from "./lib/readingWriter";
 import { useInbox } from "./lib/inboxWatcher";
 import { notificationsOn } from "./lib/notify";
 import { clearPopup, usePopup } from "./lib/popup";
+import { usePluginWatch } from "./lib/pluginWatch";
 import { usePrWatch, type MergeHandlers } from "./lib/prWatcher";
 import { askedCard, cardAt } from "./lib/cardAddress";
 import { staleClaims, staleLimits } from "./lib/activityFeed";
@@ -366,6 +367,7 @@ function Workspace({ dataDir, waitingRef, onSettings }: { dataDir: string; waiti
     },
   };
   const { openReviews, releases } = usePrWatch(!incomplete && !error, activeBoards, data.cards, appSettings, mergeHandlers);
+  usePluginWatch(!incomplete && !error, activeBoards, appSettings);
   const prCi = useMemo(() => ciByUrl(openReviews), [openReviews]);
   // Today's snapshot of the data folder, once the folder is read in full; checked again every hour.
   const snapshotKeep = appSettings.snapshotKeep;

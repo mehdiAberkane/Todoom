@@ -35,6 +35,9 @@ base64 = "0.23"
 # The snapshots, packed (snapshots.rs); already there through Tauri's own packages.
 flate2 = "1"
 tauri-plugin-global-shortcut = "2"
+# Public sites read by the app itself (sites.rs): the client and the TLS the updater already brings.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The main window comes back where it was closed (size, place, screen, maximized),
 # kept in this computer's app config folder, never in the Drive folder.
 tauri-plugin-window-state = "2"

@@ -7,6 +7,9 @@ import { refOf } from "../lib/shortid";
 import { openExternal } from "../lib/open";
 import { cardOfReview, openSections, parseRepo, reviewLineState, repoKey, repoUrl, shownRelease, type BranchCi, type Release, type Repo, type Review, type ReviewError } from "../lib/reviews";
 import { canRefreshAll, FRESH_MS, lastReviewRead, onReviewRead, readReviews, refreshAllReviews, type ReviewRead } from "../lib/reviewCache";
+import { parsePlugin } from "../lib/wpPlugin";
+import { Consent } from "./Consent";
+import { PluginSection } from "./PluginSection";
 import { reviewErrorText } from "../lib/reviewErrorText";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
@@ -26,6 +29,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
   onClose: () => void;
 }) {
   const repo = parseRepo(board.repo);
+  const plugin = parsePlugin(board.plugin);
   const key = repo ? repoKey(repo) : "";
   // The last answer, the watch's as well as this panel's (TOD-251).
   const [read, setRead] = useState<ReviewRead | null>(() => lastReviewRead(key));
@@ -82,7 +86,8 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
       </div>
 
       {!repo ? (
-        <div className="reviews-empty">
+        // Followed by its plugin alone: no repository to ask for.
+        plugin && !board.repo ? null : <div className="reviews-empty">
           <p>{board.repo ? t("reviews.badRepo", { repo: board.repo }) : t("reviews.noRepo")}</p>
           <button className="btn-ghost small" onClick={onEditRepo}>
             {t("reviews.setRepo")}
@@ -116,6 +121,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
           {sets && read && <CheckedAgo at={read.at} />}
         </>
       )}
+      {plugin && <PluginSection key={plugin} slug={plugin} board={board} onEditRepo={onEditRepo} />}
     </aside>
   );
 }
@@ -137,28 +143,6 @@ function CheckedAgo({ at }: { at: number }) {
         </button>
       )}
     </p>
-  );
-}
-
-/** A question before contacting something a board names, or the refusal given, which may be changed. */
-export function Consent({ title, why, onAllow, onRefuse }: { title: string; why: string; onAllow: () => void; onRefuse?: () => void }) {
-  return (
-    <div className="reviews-host">
-      <p>
-        <strong>{title}</strong>
-      </p>
-      <p className="hint">{why}</p>
-      <div className="reviews-host-actions">
-        <button className="btn-primary small" onClick={onAllow}>
-          {t("reviews.host.allow")}
-        </button>
-        {onRefuse && (
-          <button className="btn-ghost small" onClick={onRefuse}>
-            {t("reviews.host.refuse")}
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
 

@@ -593,6 +593,15 @@ button.pr-others { cursor: pointer; }
 .reviews-section { display: flex; flex-direction: column; gap: 4px; }
 .reviews-section .release-line { margin: 0; }
 .reviews-section .reviews-empty { margin: 2px 0; }
+.plugin-section { margin-top: 10px; font-size: 13px; }
+.plugin-section p { margin: 2px 0; }
+.plugin-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 4px 0; }
+.plugin-facts dt { color: var(--muted); }
+.plugin-facts dd { margin: 0; text-align: right; }
+.plugin-section summary { cursor: pointer; }
+.plugin-changes { white-space: pre-line; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
+.plugin-versions { list-style: none; margin: 4px 0; padding: 0; max-height: 200px; overflow-y: auto; }
+.plugin-versions li { display: flex; justify-content: space-between; gap: 8px; }
 .reviews-fold { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; padding: 0; }
 .reviews-fold:hover { color: var(--text); }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }

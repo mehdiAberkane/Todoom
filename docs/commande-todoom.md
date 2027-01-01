@@ -188,11 +188,11 @@ jeton), toucher la notification ouvre la carte. Chaque carte a cette adresse : `
 ## Serveur MCP pour Claude
 
 `todoom mcp` expose les mêmes opérations comme outils : `list_boards`, `get_board`, `create_board`, `update_board`, `list_cards`,
-`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs` (avec `machine`, seulement les CI qui ont tourné sur cette machine), `open_reviews` (PR/MR ouvertes des dépôts autorisés, sans commande équivalente),
+`get_card`, `create_card`, `update_card`, `move_card` (aussi `before` / `after`), `update_checklist`, `search_cards`, `my_cards`, `get_settings`, `update_settings`, `activity`, `dependency_graph`, `due_cards`, `board_metrics`, `ci_runs` (avec `machine`, seulement les CI qui ont tourné sur cette machine), `open_reviews` (PR/MR ouvertes des dépôts autorisés, sans commande équivalente), `plugin_status` (les plugins WordPress.org des tableaux, autorisés dans l’application : version en ligne, installations, téléchargements, avis),
 `next_card`, `claim_card`, `release_card`, `hand_back` (rendre un ticket en un appel), `link_cards`, `unlink_cards`, `add_comment`, `archive_card`, `restore_card`,
 `list_columns`, `create_column`, `update_column` (aussi `collapsed` pour replier ou ouvrir), `delete_column` (ses cartes sont archivées), `list_labels`, `create_label`, `update_label` (nom, couleur, position) et `delete_label` (`kind: "priority"` pour un niveau
 de priorité). `createLabels: true` dans `create_card` et `update_card` crée les étiquettes qui manquent ; `colorByPriority`
-dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `branchFormat`,
+dans `update_board` règle la couleur des cartes par priorité ; `update_board` prend aussi `name`, `key`, `repo`, `plugin`, `branchFormat`,
 `onMerge` et `mergeColumn`, `dependencyDoneAt`, `before` / `after`, `category`. `get_board_info` et `update_board_info` (une
 section à la fois) lisent et écrivent la fiche projet du tableau ; `project_sheet_guide` donne le guide pour la remplir depuis le dépôt, et le prompt `fill_project_sheet` (`/mcp__todoom__fill_project_sheet <tableau>` dans Claude Code) demande de le faire. `trash_board`, `restore_board` et `purge_board`
 (un tableau de la corbeille seulement) gèrent la corbeille. Pour une carte : `color` dans `update_card`,

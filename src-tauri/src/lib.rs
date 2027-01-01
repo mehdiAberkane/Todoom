@@ -32,6 +32,7 @@ mod local_trash;
 mod paths;
 mod reading;
 mod reviews;
+mod sites;
 mod snapshots;
 mod update_note;
 mod windows;
@@ -50,6 +51,7 @@ use local_trash::*;
 use paths::*;
 use reading::*;
 use reviews::*;
+use sites::*;
 use snapshots::*;
 use update_note::*;
 use windows::*;
@@ -317,6 +319,7 @@ pub fn run() {
             remove_inbox,
             list_reviews,
             read_ci,
+            read_plugin,
             log_review_pass,
             forge_hosts,
             set_forge_host,

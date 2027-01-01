@@ -14,8 +14,9 @@ import { limitedText } from "../lib/reviewErrorText";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
 import { CiMachineFilter } from "./CiMachineFilter";
+import { Consent } from "./Consent";
 import { RepoAccess } from "./RepoAccess";
-import { Consent, ReviewErrorText } from "./ReviewsPanel";
+import { ReviewErrorText } from "./ReviewsPanel";
 import { Spinner } from "./ui";
 
 /**
