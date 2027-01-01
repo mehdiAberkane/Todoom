@@ -83,7 +83,7 @@ const SETTINGS: SettingDef[] = [
   boolSetting("reviewNotifications.releaseFinished"),
   {
     key: "boardTemplate",
-    // simple, dev, or a board to copy (its columns, labels and context), stored as copy:<id>.
+    // simple, dev, or a board to copy (its columns, labels and priorities), stored as copy:<id>.
     show: (v, boards) => {
       const t = defaultTemplate(v as string | undefined, boards);
       return t.startsWith("copy:") ? `copy:${boards.find((b) => b.id === t.slice(5))?.name}` : t;

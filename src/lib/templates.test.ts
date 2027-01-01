@@ -40,7 +40,7 @@ describe("board templates", () => {
     // Audit, the same pink as on every existing board (TOD-120).
     expect(dev.labels.find((l) => l.name === "Audit")?.color).toBe("#ff5fa2");
     expect(boardSetup("simple", []).labels.find((l) => l.name === "Audit")?.color).toBe("#ff5fa2");
-    expect(dev.description).toContain("« A verifier »");
+    expect(dev.description).toContain("## Colonnes\n- « À faire » : prêt à être pris.\n- « En cours » : quelqu'un, ou un agent, travaille dessus (voir « Pris par »).\n- « A verifier » : fait, à relire et tester ; le compte rendu est en commentaire.\n- « Terminé » : vérifié.\n- « Backlog » : idées pas encore prévues.\n\n## Git");
   });
 
   it("copies a board's set-up, with new ids, and nothing else", () => {
@@ -53,8 +53,23 @@ describe("board templates", () => {
     expect(made.labels[0]).toMatchObject({ name: "Fonctionnalité", color: "#00f" });
     expect(made.labels[0].id).not.toBe("l1");
     expect(made.priorities?.map((p) => p.name)).toEqual(["Haute"]);
-    expect(made.description).toBe(source.description);
+    // Not its context (TOD-341): a text to fill in, with the copied board's columns.
+    expect(made.description).not.toContain("solaris");
+    expect(made.description).toContain("## Colonnes\n- « À faire » : prêt à être pris.\n- « Terminé » : vérifié.\n\n## Git");
+    expect(fromSetup(boardSetup("copy:src", [{ ...source, description: undefined }])).description).toBe(made.description);
     expect("key" in made).toBe(false);
+  });
+
+  it("says what each column of the copied board is for, by its role or its name", () => {
+    const columns = [{ id: "a", name: "Prêt", role: "todo" }, { id: "b", name: "Relecture", role: "review" }, { id: "c", name: "Backlog" }, { id: "d", name: "Abandonné" }, { id: "e", name: "Parking" }];
+    const text = boardSetup("copy:src", [{ ...source, columns }]).description!;
+    expect(text.split("\n").filter((l) => l.startsWith("- «")).map((l) => l.slice(2))).toEqual([
+      "« Prêt » : prêt à être pris.",
+      "« Relecture » : fait, à relire et tester ; le compte rendu est en commentaire.",
+      "« Backlog » : idées pas encore prévues.",
+      "« Abandonné » : ne sera pas fait ; la raison est en commentaire.",
+      "« Parking » : …",
+    ]);
   });
 
   it("starts new boards from the development set-up unless the settings choose another", () => {

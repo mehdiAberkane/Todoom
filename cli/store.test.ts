@@ -415,6 +415,10 @@ describe("a new board", () => {
 
   it("copies the set-up of a board, or takes the simple one", () => {
     expect(store.createBoard("Copie", { template: "todoom" }).columns).toEqual(["À faire", "En cours", "A verifier"]);
+    // Its own context to fill in, unless one is given (TOD-341).
+    store.setBoardDescription("todoom", "C:/projets/todoom");
+    expect(store.createBoard("Copie 2", { template: "todoom" }).description).toMatch(/^## Dépôt\nChemin ou adresse/);
+    expect(store.createBoard("Copie 3", { template: "todoom", description: "À moi" }).description).toBe("À moi");
     expect(store.createBoard("Courses", { template: "simple" }).columns).toEqual(["À faire", "En cours", "Terminé"]);
     // Done is folded in a simple board, as in the app; a copy keeps the folding of its model.
     expect(store.columns("Courses").columns.map((c) => [c.name, c.collapsed])).toEqual([
