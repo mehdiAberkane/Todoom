@@ -127,6 +127,7 @@ const BOARD: Check[] = [
   ["branchFormat", optional(isString)],
   ["repo", optional(isString)],
   ["plugin", optional(isString)],
+  ["svn", optional(isString)],
   ["dependencyDoneAt", optional((v) => v === "review")],
   ["archivedNumber", optional((v) => typeof v === "number" && Number.isInteger(v) && v >= 0)],
   ["onMerge", optional(shaped([["action", (v) => v === "none" || v === "propose" || v === "move"], ["columnId", optional(isString)]]))],
@@ -158,6 +159,7 @@ const BOARD_LIMITS: Limit[] = [
   ["branchFormat", LIMITS.branch, len],
   ["repo", LIMITS.url, len],
   ["plugin", LIMITS.url, len],
+  ["svn", LIMITS.url, len],
   ["workingOn", LIMITS.name, len],
 ];
 

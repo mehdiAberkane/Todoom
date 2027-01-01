@@ -4,6 +4,7 @@ import { backend } from "../lib/backend";
 import { t } from "../lib/i18n";
 import { boardPlugins } from "../lib/pluginWatch";
 import { boardRepos, MAX_WATCHED } from "../lib/reviewWatch";
+import { boardSvn, svnKey } from "../lib/svn";
 import { pluginKey } from "../lib/wpPlugin";
 
 /**
@@ -19,6 +20,8 @@ export function RepoAccess({ boards, onChange }: { boards: Board[]; onChange?: (
   const repos = [
     ...boardRepos(boards).map((r) => ({ key: r.key, name: `${r.repo.host}/${r.repo.path}` })),
     ...boardPlugins(boards).map((slug) => ({ key: pluginKey(slug), name: `wordpress.org/plugins/${slug}` })),
+    // A plugin's own is allowed with the plugin.
+    ...[...new Map(boards.flatMap((b) => (b.archivedAt || !b.svn ? [] : (boardSvn(b) ?? []))).map((r) => [svnKey(r), `${r.host}/${r.path}`]))].filter(([key]) => key.startsWith("svn:")).map(([key, name]) => ({ key, name })),
   ];
   if (!choices || !repos.length) return null;
   const answer = (keys: string[], allowed: boolean) => backend.setForgeRepos(keys, allowed).then(read, read).then(onChange);

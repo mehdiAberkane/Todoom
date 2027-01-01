@@ -29,6 +29,8 @@ pub(crate) fn is_forge_path(forge: &str, path: &str) -> bool {
     let count_ok = match forge {
         "github" => parts.len() == 2,
         "gitlab" => (2..=20).contains(&parts.len()),
+        // Any folder of an SVN repository (sites.rs).
+        "svn" => parts.len() <= 20,
         _ => false,
     };
     count_ok

@@ -7,6 +7,7 @@ import { t } from "./i18n";
 import { checkSnapshot, restorePlan, snapshotOf, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
+import { svnKey } from "./svn";
 import { pluginKey, type PluginAsk } from "./wpPlugin";
 import { createHttpBackend, downloadExport } from "./httpBackend";
 
@@ -86,6 +87,8 @@ export interface Backend {
   readCi(forge: string, host: string, path: string, what: CiAsk, id?: string): Promise<string>;
   /** What WordPress.org says of a plugin (pluginAsks.json), once allowed on this computer; read by wpPlugin.ts. */
   readPlugin(slug: string, what: PluginAsk): Promise<string>;
+  /** The latest commits of an SVN repository, once allowed on this computer; read by svn.ts. */
+  readSvn(host: string, path: string): Promise<string>;
   /** Writes how long a look at the repositories took in the app's log (TOD-251). */
   logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
@@ -160,6 +163,7 @@ const tauriBackend: Backend = {
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
   readCi: (forge, host, path, what, id) => invoke<string>("read_ci", { forge, host, path, what, id: id ?? null }),
   readPlugin: (slug, what) => invoke<string>("read_plugin", { slug, what }),
+  readSvn: (host, path) => invoke<string>("read_svn", { host, path }),
   logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
@@ -441,6 +445,15 @@ const browserBackend: Backend = {
     const choice = readForgeRepos()?.[pluginKey(slug)];
     if (choice !== true) throw new Error(`${choice === false ? "refusedrepo" : "unapprovedrepo"}:wordpress.org/${slug}`);
     const output = (JSON.parse(localStorage.getItem("todoom-plugins") ?? "{}") as Record<string, string>)[`${slug}#${what}`];
+    if (output === undefined) throw new Error("desktop");
+    if (output.startsWith("error:")) throw new Error(output.slice(6));
+    return output;
+  },
+  // The same for an SVN repository, by "host/path".
+  readSvn: async (host, path) => {
+    const choice = readForgeRepos()?.[svnKey({ host, path })];
+    if (choice !== true) throw new Error(`${choice === false ? "refusedrepo" : "unapprovedrepo"}:${host}/${path}`);
+    const output = (JSON.parse(localStorage.getItem("todoom-svn") ?? "{}") as Record<string, string>)[`${host}/${path}`];
     if (output === undefined) throw new Error("desktop");
     if (output.startsWith("error:")) throw new Error(output.slice(6));
     return output;

@@ -23,7 +23,10 @@ interface SiteAsk {
 }
 
 /** Asks a site: no redirect followed, at most MAX_ANSWER; the errors are the application's codes. */
-export async function askSite(ask: SiteAsk, get: typeof fetch = fetch): Promise<string> {
+export const askSite = async (ask: SiteAsk, get: typeof fetch = fetch): Promise<string> => (await sendSite(ask, get)).text;
+
+/** The answer, and the latest revision when an SVN repository gave it. */
+export async function sendSite(ask: SiteAsk, get: typeof fetch = fetch): Promise<{ text: string; youngest: string | null }> {
   let answer: Response;
   try {
     answer = await get(ask.url, {
@@ -45,7 +48,8 @@ export async function askSite(ask: SiteAsk, get: typeof fetch = fetch): Promise<
     if (size > MAX_ANSWER) throw new Error("failed:answer too long");
     kept.push(chunk);
   }
-  return Buffer.concat(kept).toString("utf8");
+  const youngest = answer.headers.get("SVN-Youngest-Rev") ?? "";
+  return { text: Buffer.concat(kept).toString("utf8"), youngest: /^\d{1,15}$/.test(youngest) ? youngest : null };
 }
 
 export function pluginAsk(slug: string, what: PluginAsk): SiteAsk {

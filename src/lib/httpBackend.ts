@@ -92,6 +92,9 @@ export function createHttpBackend(deps: HttpDeps = browserDeps()): Backend {
     readPlugin: async () => {
       throw new Error("desktop");
     },
+    readSvn: async () => {
+      throw new Error("desktop");
+    },
     readCi: async () => {
       throw new Error("desktop");
     },

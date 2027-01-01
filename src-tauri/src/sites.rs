@@ -78,6 +78,11 @@ fn status_error(status: u16) -> Option<String> {
 
 /// Asks a site and gives its answer as text, at most MAX_SITE_ANSWER.
 pub(crate) async fn ask_site(ask: SiteAsk) -> Result<String, String> {
+    Ok(send_site(ask).await?.0)
+}
+
+/// The answer, and the latest revision when an SVN repository gave it.
+async fn send_site(ask: SiteAsk) -> Result<(String, Option<String>), String> {
     let failed = |e: reqwest::Error| {
         if e.is_timeout() {
             "failed:timeout".to_string()
@@ -98,6 +103,12 @@ pub(crate) async fn ask_site(ask: SiteAsk) -> Result<String, String> {
     if let Some(error) = status_error(answer.status().as_u16()) {
         return Err(error);
     }
+    let youngest = answer
+        .headers()
+        .get("SVN-Youngest-Rev")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| (1..=15).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::to_string);
     let mut kept = Vec::new();
     while let Some(chunk) = answer.chunk().await.map_err(failed)? {
         if kept.len() + chunk.len() > MAX_SITE_ANSWER {
@@ -105,7 +116,7 @@ pub(crate) async fn ask_site(ask: SiteAsk) -> Result<String, String> {
         }
         kept.extend_from_slice(&chunk);
     }
-    Ok(String::from_utf8_lossy(&kept).into_owned())
+    Ok((String::from_utf8_lossy(&kept).into_owned(), youngest))
 }
 
 /// The repositories and plugins allowed on this computer.
@@ -124,6 +135,51 @@ pub(crate) async fn read_plugin(
 ) -> Result<String, String> {
     let ask = plugin_ask(&slug, &what, &allowed_here(&app))?;
     ask_site(ask).await
+}
+
+static SVN_ASKS: std::sync::LazyLock<HashMap<String, SiteAsk>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../src/lib/svnAsks.json")).expect("svnAsks.json")
+});
+
+/// A question to an SVN repository (TOD-340), once it is allowed on this computer: a
+/// plugin's with the plugin, as svnKey in svn.ts.
+fn svn_ask(
+    host: &str,
+    path: &str,
+    what: &str,
+    choices: &HashMap<String, bool>,
+) -> Result<SiteAsk, String> {
+    let ask = SVN_ASKS.get(what).ok_or("badrepo")?;
+    repo_key("svn", host, path).ok_or("badrepo")?;
+    if host == "plugins.svn.wordpress.org" {
+        let slug = path.split('/').next().unwrap_or_default();
+        repo_allowed("wordpress", "wordpress.org", slug, choices)?;
+    } else {
+        repo_allowed("svn", host, path, choices)?;
+    }
+    Ok(SiteAsk {
+        url: ask.url.replace("{host}", host).replace("{path}", path),
+        ..ask.clone()
+    })
+}
+
+/// The latest commits of an SVN repository, as it says them (read by svn.ts): over https,
+/// as the svn client asks, so none has to be installed.
+#[tauri::command]
+pub(crate) async fn read_svn(app: AppHandle, host: String, path: String) -> Result<String, String> {
+    svn_log(&host, &path, &allowed_here(&app)).await
+}
+
+async fn svn_log(
+    host: &str,
+    path: &str,
+    choices: &HashMap<String, bool>,
+) -> Result<String, String> {
+    let (_, youngest) = send_site(svn_ask(host, path, "head", choices)?).await?;
+    let youngest = youngest.ok_or("failed:not svn")?;
+    let mut log = svn_ask(host, path, "log", choices)?;
+    log.body = log.body.map(|b| b.replace("{revision}", &youngest));
+    ask_site(log).await
 }
 
 #[cfg(test)]
@@ -208,5 +264,59 @@ mod tests {
             tauri::async_runtime::block_on(ask_site(ask)).unwrap_err(),
             "notfound"
         );
+    }
+
+    #[test]
+    fn an_svn_repository_is_read_once_allowed() {
+        let (host, path) = ("svn.example.org", "repos/Site/trunk");
+        assert_eq!(
+            svn_ask(host, path, "log", &HashMap::new()).unwrap_err(),
+            "unapprovedrepo:svn.example.org/repos/site/trunk"
+        );
+        let yes = allowed("svn:svn.example.org/repos/site/trunk");
+        let ask = svn_ask(host, path, "log", &yes).unwrap();
+        assert_eq!(ask.url, "https://svn.example.org/repos/Site/trunk");
+        assert!(ask.body.unwrap().contains("{revision}"));
+        // A plugin's goes with the plugin, whatever the folder.
+        let plugin = allowed("wordpress:wordpress.org/akismet");
+        let wordpress = "plugins.svn.wordpress.org";
+        assert!(svn_ask(wordpress, "akismet/trunk", "head", &plugin).is_ok());
+        assert!(svn_ask(wordpress, "other", "head", &plugin).is_err());
+        for (host, path) in [
+            ("a/b", "x"),
+            ("user:pass@host", "x"),
+            ("host", "../x"),
+            ("host", "x?y"),
+            ("host", ""),
+            ("host", "a//b"),
+        ] {
+            assert_eq!(
+                svn_ask(host, path, "head", &yes).unwrap_err(),
+                "badrepo",
+                "{host} {path}"
+            );
+        }
+    }
+
+    /// Asks real repositories: cargo test -- --ignored asks_svn
+    #[test]
+    #[ignore = "needs the network"]
+    fn asks_svn() {
+        for (host, path, key) in [
+            (
+                "plugins.svn.wordpress.org",
+                "password-policy",
+                "wordpress:wordpress.org/password-policy",
+            ),
+            (
+                "svn.apache.org",
+                "repos/asf/subversion/trunk",
+                "svn:svn.apache.org/repos/asf/subversion/trunk",
+            ),
+        ] {
+            let text = tauri::async_runtime::block_on(svn_log(host, path, &allowed(key))).unwrap();
+            println!("{host}: {} commits", text.matches("<S:log-item>").count());
+            assert!(text.contains("log-item"));
+        }
     }
 }

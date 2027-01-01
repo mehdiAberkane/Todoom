@@ -10,6 +10,8 @@ import { canRefreshAll, FRESH_MS, lastReviewRead, onReviewRead, readReviews, ref
 import { parsePlugin } from "../lib/wpPlugin";
 import { Consent } from "./Consent";
 import { PluginSection } from "./PluginSection";
+import { SvnSection } from "./SvnSection";
+import { boardSvn } from "../lib/svn";
 import { reviewErrorText } from "../lib/reviewErrorText";
 import { formatDuration } from "../lib/timeline";
 import { formatDateTime, localGet, localSet } from "../lib/utils";
@@ -30,6 +32,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
 }) {
   const repo = parseRepo(board.repo);
   const plugin = parsePlugin(board.plugin);
+  const svn = boardSvn(board);
   const key = repo ? repoKey(repo) : "";
   // The last answer, the watch's as well as this panel's (TOD-251).
   const [read, setRead] = useState<ReviewRead | null>(() => lastReviewRead(key));
@@ -86,8 +89,8 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
       </div>
 
       {!repo ? (
-        // Followed by its plugin alone: no repository to ask for.
-        plugin && !board.repo ? null : <div className="reviews-empty">
+        // Followed by its plugin or its SVN repository alone: no other to ask for.
+        (plugin || svn) && !board.repo ? null : <div className="reviews-empty">
           <p>{board.repo ? t("reviews.badRepo", { repo: board.repo }) : t("reviews.noRepo")}</p>
           <button className="btn-ghost small" onClick={onEditRepo}>
             {t("reviews.setRepo")}
@@ -122,6 +125,7 @@ export function ReviewsPanel({ board, cards, onOpenCard, onEditRepo, onClose }: 
         </>
       )}
       {plugin && <PluginSection key={plugin} slug={plugin} board={board} tag={sets?.latestTag} onEditRepo={onEditRepo} />}
+      {svn && <SvnSection key={`${svn.host}/${svn.path}`} repo={svn} board={board} cards={cards} onOpenCard={onOpenCard} />}
     </aside>
   );
 }

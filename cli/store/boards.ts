@@ -12,6 +12,7 @@ import { DEFAULT_BRANCH_FORMAT } from "../../src/lib/dev";
 import { emptyInfo, INFO_SECTIONS, infoPath, isInfoSection, writeSection, type BoardInfo } from "../../src/lib/boardInfo";
 import { boardSetup, defaultTemplate, fromSetup } from "../../src/lib/templates";
 import { setLang } from "../../src/lib/i18n";
+import { parseSvn } from "../../src/lib/svn";
 import { parsePlugin } from "../../src/lib/wpPlugin";
 import { parseRepo } from "../../src/lib/reviews";
 import { COLUMN_SORTS, columnSort, orderColumn, type ColumnSort } from "../../src/lib/sorting";
@@ -99,6 +100,8 @@ export interface BoardChanges {
   repo?: string | null;
   /** Its plugin on WordPress.org (TOD-336): an address or a short name. */
   plugin?: string | null;
+  /** Its SVN repository (TOD-340), by its https address. */
+  svn?: string | null;
   branchFormat?: string | null;
   /** none, propose or move. */
   onMerge?: string;
@@ -125,6 +128,7 @@ export abstract class BoardStore extends BackupStore {
       description: b.description ?? "",
       repo: b.repo ?? null,
       plugin: b.plugin ?? null,
+      svn: b.svn ?? null,
       branchFormat: b.branchFormat ?? DEFAULT_BRANCH_FORMAT,
       onMerge: { action: b.onMerge?.action ?? "propose", column: b.columns.find((c) => c.id === b.onMerge?.columnId)?.name ?? null },
       dependencyDoneAt: b.dependencyDoneAt ?? "done",
@@ -311,6 +315,12 @@ export abstract class BoardStore extends BackupStore {
       if (!typed) drop.push("plugin");
       else if (!plugin) throw new TodoomError(`Plugin non reconnu : ${typed} (https://wordpress.org/plugins/nom-du-plugin/ ou son nom court)`);
       else patch.plugin = plugin;
+    }
+    if (changes.svn !== undefined) {
+      const svn = changes.svn?.trim() ?? "";
+      if (!svn) drop.push("svn");
+      else if (!parseSvn(svn)) throw new TodoomError(`Dépôt SVN non reconnu : ${svn} (une adresse https, sans mot de passe)`);
+      else patch.svn = svn;
     }
     if (changes.branchFormat !== undefined) {
       // The default is not written, as in the app: the board keeps following it.

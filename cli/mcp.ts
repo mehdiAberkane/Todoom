@@ -161,7 +161,7 @@ const DESTRUCTIVE_PARAMS: Record<string, string[]> = {
   release_card: ["force"],
   update_settings: ["shared", "readingCopy", "weeklySummary", "inbox", "snapshotKeep"],
   // A trapped card must not make the injection lasting, read by every next agent (TOD-232).
-  update_board: ["description", "repo", "plugin", "branchFormat"],
+  update_board: ["description", "repo", "plugin", "svn", "branchFormat"],
 };
 
 /** Says why a withheld tool is refused, instead of the library's « not found ». */
@@ -320,6 +320,7 @@ export function createServer(dir: string, opts: McpOptions = {}): McpServer {
         key: z.string().optional().describe("Up to 6 letters or digits, a letter first; changes every card's short id"),
         repo: z.string().nullable().optional().describe("https://github.com/owner/repo or https://gitlab.com/group/project; null removes it"),
         plugin: z.string().nullable().optional().describe("Its plugin on WordPress.org: the page's address or its short name; shows what is online in the app (plugin_status). null removes it"),
+        svn: z.string().nullable().optional().describe("Its SVN repository, or a folder of it, by its https address: its latest commits are shown in the app (svn_log). null removes it"),
         branchFormat: z.string().nullable().optional().describe("e.g. {type}/{ref}-{slug}; null back to the default"),
         onMerge: z.enum(["none", "propose", "move"]).optional(),
         mergeColumn: z.string().optional().describe("Column merged cards go to; \"\" for the board's « A verifier »"),
