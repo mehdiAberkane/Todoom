@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
 import { boardReading, readingChanges, readingFiles, readingName, todayReading } from "./reading";
@@ -23,6 +23,10 @@ const board = (extra: Partial<Board> = {}) =>
   }) as unknown as Board;
 const card = (id: string, extra: Partial<Card> = {}) =>
   ({ id, boardId: "b1", columnId: "todo", order: 0, title: id, description: "", labels: [], priority: null, due: null, checklist: [], links: [], branch: null, mergeRequest: null, claimedBy: null, archivedAt: null, createdAt: "2026-11-20T10:00:00.000Z", updatedAt: "2026-11-21T10:00:00.000Z", ...extra }) as Card;
+
+// The dates of these cards are written without their year as long as it is the current one.
+beforeAll(() => void vi.useFakeTimers({ now: new Date(2026, 10, 22, 9), toFake: ["Date"] }));
+afterAll(() => void vi.useRealTimers());
 
 describe("reading files", () => {
   it("name files as every system accepts, whatever the board is called", () => {

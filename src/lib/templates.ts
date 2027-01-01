@@ -4,11 +4,12 @@ import type { Board, Card, Column, CustomTemplate, Label, Priority } from "../ty
 import { DONE_ARCHIVE_DAYS } from "./autoArchive";
 import { t } from "./i18n";
 import { uid } from "./ids";
+import { columnRole, takeColumn } from "./links";
 import { prioritiesOf, priorityOf } from "./priority";
 import { LABEL_COLORS } from "./utils";
 import { LIMITS } from "./validate";
 
-/** "simple", "dev", or "copy:<board id>" to start from an existing board's set-up. */
+/** "simple", "dev", or "copy:<board id>" to start from an existing board's columns, labels and priorities. */
 export type BoardTemplate = string;
 
 export interface BoardSetup {
@@ -18,29 +19,44 @@ export interface BoardSetup {
   description?: string;
 }
 
+const BACKLOG_NAMES = ["backlog", "backlogs", "idees", "ideas"];
+
+/** What a column is for, as far as its role or its name tells; the user says it for the others. */
+function columnMeaning(column: Pick<Column, "name" | "role">): "todo" | "doing" | "review" | "done" | "abandoned" | "backlog" | "other" {
+  const role = columnRole(column);
+  if (role !== "todo" || takeColumn([column])) return role;
+  return column.name === t("tpl.todo") ? "todo" : BACKLOG_NAMES.includes(plain(column.name)) ? "backlog" : "other";
+}
+
+/** A context page to fill in, whose columns are the board's. */
+const blankContext = (columns: Pick<Column, "name" | "role">[]) =>
+  t("tpl.devContext", { columns: columns.map((c) => t(`tpl.column.${columnMeaning(c)}`, { name: c.name })).join("\n") });
+
 /** The set-up of a new board, in the language in use. Ids are given when the board is made. */
 export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup {
   if (template.startsWith("copy:")) {
     const source = boards.find((b) => b.id === template.slice(5));
     if (source) {
-      // Columns (with their collapsed flag and limit), labels, priorities and context; not the cards.
+      // Columns (with their collapsed flag and limit), labels and priorities; not the cards, nor the
+      // context: an agent would follow the other project's rules, in its repository (TOD-341).
       return {
         columns: source.columns.map(({ id: _id, ...c }) => c),
         labels: source.labels.map(({ id: _id, ...l }) => l),
         ...(source.priorities ? { priorities: source.priorities.map(({ id: _id, ...p }) => p) } : {}),
-        ...(source.description ? { description: source.description } : {}),
+        description: blankContext(source.columns),
       };
     }
   }
   if (template === "dev") {
+    const columns = [
+      { name: t("tpl.todo") },
+      { name: t("tpl.doing") },
+      { name: t("tpl.review") },
+      { name: t("tpl.done"), collapsed: true, archiveAfter: DONE_ARCHIVE_DAYS },
+      { name: t("tpl.backlog"), collapsed: true },
+    ];
     return {
-      columns: [
-        { name: t("tpl.todo") },
-        { name: t("tpl.doing") },
-        { name: t("tpl.review") },
-        { name: t("tpl.done"), collapsed: true, archiveAfter: DONE_ARCHIVE_DAYS },
-        { name: t("tpl.backlog"), collapsed: true },
-      ],
+      columns,
       labels: [
         { name: t("tpl.bug"), color: LABEL_COLORS[0] },
         { name: t("tpl.feature"), color: LABEL_COLORS[5] },
@@ -50,7 +66,7 @@ export function boardSetup(template: BoardTemplate, boards: Board[]): BoardSetup
         // The same pink on every board (TOD-120).
         { name: t("tpl.audit"), color: LABEL_COLORS[7] },
       ],
-      description: t("tpl.devContext"),
+      description: blankContext(columns),
     };
   }
   return {

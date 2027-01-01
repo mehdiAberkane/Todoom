@@ -5,6 +5,10 @@ version » se remplit au fil des tickets ; `npm run release` lui donne le numér
 de la version, et la release GitHub la publie. L'application la montre avant
 d'installer la mise à jour. Une version sans section garde la phrase habituelle.
 
+## Prochaine version
+
+- **Un nouveau tableau copié d'un autre ne reprend plus son contexte.** Il garde ses colonnes, ses étiquettes et ses priorités, mais commence avec un texte à compléter : le dépôt et les règles de l'autre projet n'y sont plus.
+
 ## v0.42.0
 
 - **Une mise à jour installe toujours la toute dernière version.** Au moment où tu cliques, Todoom regarde s'il en est sorti une plus récente que celle annoncée, et installe directement celle-là, même s'il y en a plusieurs d'écart. Il revérifie aussi quand tu reviens sur l'application après une demi-heure, pour annoncer la bonne version. Sans réponse de GitHub, il installe la version qu'il connaît déjà.

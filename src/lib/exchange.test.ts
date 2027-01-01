@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Board, Card } from "../types";
 import { setLang } from "./i18n";
 import { boardCsv, boardMarkdown, exportFileName } from "./exporter";
@@ -24,6 +24,10 @@ const cards = [
   card({ id: "b", number: 1, order: 0, title: '=SOMME(A1) ; "guillemets"' }),
   card({ id: "z", number: 3, title: "Archivée", archivedAt: "x" }),
 ];
+
+// The dates of these cards are written without their year as long as it is the current one.
+beforeAll(() => void vi.useFakeTimers({ now: new Date(2026, 10, 22, 9), toFake: ["Date"] }));
+afterAll(() => void vi.useRealTimers());
 
 describe("export", () => {
   it("writes Markdown column by column, archived cards left out", () => {
