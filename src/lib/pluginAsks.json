@@ -1,0 +1,16 @@
+{
+  "info": {
+    "method": "GET",
+    "url": "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D={slug}&request%5Bfields%5D%5Bversions%5D=1&request%5Bfields%5D%5Bactive_installs%5D=1&request%5Bfields%5D%5Bcontributors%5D=0&request%5Bfields%5D%5Bbanners%5D=0"
+  },
+  "downloads": {
+    "method": "GET",
+    "url": "https://api.wordpress.org/stats/plugin/1.0/downloads.php?slug={slug}&limit=8"
+  },
+  "tags": {
+    "method": "PROPFIND",
+    "url": "https://plugins.svn.wordpress.org/{slug}/tags/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><creationdate/></prop></propfind>"
+  }
+}

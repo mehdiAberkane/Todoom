@@ -42,6 +42,11 @@
       "description": "The board's repository, as its web or clone address (https://github.com/owner/repo, https://gitlab.com/group/project). Its open pull requests / merge requests and their CI are shown beside the columns, read through the gh or glab tool of the computer.",
       "maxLength": 2000
     },
+    "plugin": {
+      "type": "string",
+      "description": "The board's plugin on WordPress.org, by its short name (password-policy, for https://wordpress.org/plugins/password-policy/). Its online version, installations and downloads are shown beside the columns, read once allowed on the computer.",
+      "maxLength": 2000
+    },
     "columns": {
       "type": "array",
       "description": "In display order.",

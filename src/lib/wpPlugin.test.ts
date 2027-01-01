@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import ASKS from "./pluginAsks.json";
+import { boardPlugins, forgetPlugins, newVersions, pluginNotices, readPlugin, watchedPlugins } from "./pluginWatch";
+import { DEFAULT_SETTINGS } from "./loadFolder";
+import { askPlugin, changesOf, compareVersions, isPluginSlug, parseDownloads, parsePlugin, parsePluginInfo, parseTags, plainText } from "./wpPlugin";
+import type { Board } from "../types";
+
+const INFO = JSON.stringify({
+  name: "Password &#8211; Policy",
+  slug: "password-policy",
+  version: "1.10.0",
+  last_updated: "2026-10-19 9:01pm GMT",
+  tested: "6.9",
+  active_installs: 10,
+  rating: 93,
+  num_ratings: 3,
+  support_threads: 4,
+  support_threads_resolved: 1,
+  homepage: "https://github.com/me/password-policy",
+  versions: { "1.9.0": "https://x/1.9.0.zip", "1.10.0": "https://x/1.10.0.zip", trunk: "https://x/trunk.zip" },
+  sections: { changelog: "<h4>1.10.0</h4><ul>\n<li>New <strong>rule</strong> &amp; fix</li>\n<li>Faster</li>\n</ul><h4>1.9.0</h4><p>Old</p>" },
+});
+const TAGS = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/password-policy/tags/</D:href><D:propstat><D:prop><lp1:creationdate>2026-10-19T21:01:00.5Z</lp1:creationdate></D:prop></D:propstat></D:response>
+<D:response xmlns:lp1="DAV:"><D:href>/password-policy/tags/1.9.0/</D:href><D:propstat><D:prop><lp1:creationdate>2026-09-01T10:00:00.123456Z</lp1:creationdate></D:prop></D:propstat></D:response></D:multistatus>`;
+
+const board = (id: string, plugin?: string, archivedAt: string | null = null) => ({ id, name: id, columns: [], labels: [], order: 1, archivedAt, createdAt: "", updatedAt: "", plugin }) as Board;
+
+describe("the plugin a board names (TOD-336)", () => {
+  it("is read from its page in any language, its SVN repository or its short name", () => {
+    for (const typed of ["https://fr.wordpress.org/plugins/password-policy/", "https://wordpress.org/plugins/password-policy/#developers", "pt-br.wordpress.org/plugins/password-policy", "https://plugins.svn.wordpress.org/password-policy/trunk/", " Password-Policy "]) {
+      expect(parsePlugin(typed), typed).toBe("password-policy");
+    }
+    for (const typed of ["", undefined, "https://github.com/me/x", "https://wordpress.org.evil.com/plugins/x/", "https://evil.com/?https://wordpress.org/plugins/x/", "https://wordpress.org/plugins/../", "a/b", "-x", "a b"]) {
+      expect(parsePlugin(typed), typed).toBeNull();
+    }
+    expect(isPluginSlug("x".repeat(101))).toBe(false);
+  });
+
+  it("is asked about on WordPress.org's own sites only", () => {
+    for (const ask of Object.values(ASKS)) expect(new URL(ask.url).host).toMatch(/^(api|plugins\.svn)\.wordpress\.org$/);
+  });
+});
+
+describe("what WordPress.org says (TOD-336)", () => {
+  it("is read with the dates of the tags and the downloads", () => {
+    const info = parsePluginInfo("password-policy", { info: INFO, tags: TAGS, downloads: '{"2026-12-31":"12","2026-12-30":"7","2027-01-01":"1"}' }, new Date("2027-01-01T08:00:00Z"));
+    expect(info).toEqual({
+      slug: "password-policy",
+      name: "Password – Policy",
+      version: "1.10.0",
+      updatedAt: "2026-10-19T21:01:00.000Z",
+      tested: "6.9",
+      installs: 10,
+      rating: 4.7,
+      ratings: 3,
+      support: { topics: 4, solved: 1 },
+      changes: "- New rule & fix\n- Faster",
+      versions: [
+        { version: "1.10.0", date: null },
+        { version: "1.9.0", date: "2026-09-01T10:00:00.123Z" },
+      ],
+      downloads: [
+        { day: "2026-12-30", count: 7 },
+        { day: "2026-12-31", count: 12 },
+      ],
+      repo: "https://github.com/me/password-policy",
+    });
+  });
+
+  it("does without what couldn't be read, but not without the plugin itself", async () => {
+    const info = await askPlugin("x", async (_slug, what) => {
+      if (what === "info") return JSON.stringify({ version: "1", versions: [] });
+      throw new Error("failed:HTTP 500");
+    });
+    expect(info).toMatchObject({ name: "x", version: "1", rating: null, repo: null, downloads: [], versions: [{ version: "1", date: null }] });
+    await expect(askPlugin("x", async () => Promise.reject(new Error("notfound")))).rejects.toThrow("notfound");
+    expect(() => parsePluginInfo("x", { info: '{"error":"?"}' })).toThrow();
+    expect(parseDownloads("[]", "2027-01-01")).toEqual([]);
+    expect(parseTags("<html>")).toEqual(new Map());
+  });
+
+  it("is plain text, never HTML", () => {
+    expect(plainText('<p onclick="x">A &lt;b&gt; <img src=x onerror=alert(1)>B</p><p>C&#0;</p>')).toBe("A <b> B\nC");
+    expect(plainText("<scr<script>ipt>x</script> 1 <2")).toBe("script>x 1 2");
+    expect(changesOf("<h4>Version 2.0 (May)</h4><p>Two</p><h4>1.0</h4><p>One</p>", "2.0")).toBe("Two");
+    expect(changesOf("<h4>1.0.1</h4><p>x</p>", "1.0")).toBe("");
+  });
+
+  it("sorts versions as numbers, a pre-release before its version", () => {
+    expect(["1.9", "1.10", "1.10-beta", "1.2.0"].sort(compareVersions)).toEqual(["1.2.0", "1.9", "1.10-beta", "1.10"]);
+    expect(compareVersions("v1.2", "1.2.0")).toBe(0);
+  });
+});
+
+describe("following the plugins (TOD-336)", () => {
+  beforeEach(forgetPlugins);
+  const info = (version: string) => parsePluginInfo("p", { info: JSON.stringify({ version, versions: {} }) });
+
+  it("reads each one once, and only those allowed here", () => {
+    const boards = [board("a", "https://wordpress.org/plugins/x/"), board("b", "x"), board("c", "y"), board("d", "z", "2026-01-01T00:00:00Z"), board("e", "http://no")];
+    expect(boardPlugins(boards)).toEqual(["x", "y"]);
+    expect(watchedPlugins(boards, { "wordpress:wordpress.org/x": true, "wordpress:wordpress.org/y": false })).toEqual(["x"]);
+  });
+
+  it("says a new version once, never the first look nor a version put back", () => {
+    const first = newVersions({}, [info("1.0")]);
+    expect(first.fresh).toEqual([]);
+    const next = newVersions(first.seen, [info("1.1")]);
+    expect(next.fresh.map((i) => i.version)).toEqual(["1.1"]);
+    expect(newVersions(next.seen, [info("1.1")]).fresh).toEqual([]);
+    expect(newVersions(next.seen, [info("1.0")]).fresh).toEqual([]);
+    expect(pluginNotices(next.fresh, DEFAULT_SETTINGS, "s")).toMatchObject([{ kind: "releasePublished", number: "1.1", url: "https://wordpress.org/plugins/p/" }]);
+  });
+
+  it("keeps the last answer when the site doesn't reply, but shows nothing of a refused one", async () => {
+    const good = { readPlugin: async () => JSON.stringify({ version: "1", versions: {} }) };
+    const fails = (code: string) => ({ readPlugin: () => Promise.reject(new Error(code)) });
+    expect((await readPlugin("p", 0, good)).info?.version).toBe("1");
+    expect(await readPlugin("p", 60_000, fails("failed:x"))).toMatchObject({ error: null });
+    expect(await readPlugin("p", -1, fails("failed:x"))).toMatchObject({ info: { version: "1" }, error: { code: "failed" } });
+    expect(await readPlugin("p", -1, fails("refusedrepo:wordpress.org/p"))).toMatchObject({ info: null, error: { code: "refusedrepo" } });
+  });
+});

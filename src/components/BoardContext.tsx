@@ -6,6 +6,7 @@ import { LIMITS } from "../lib/validate";
 import { Markdown } from "./Markdown";
 import { branchName, DEFAULT_BRANCH_FORMAT } from "../lib/dev";
 import { parseRepo, repoKey } from "../lib/reviews";
+import { parsePlugin, pluginKey } from "../lib/wpPlugin";
 import { backend } from "../lib/backend";
 import { mergeSetting, type MergeAction } from "../lib/reviewWatch";
 import { isClosedColumn } from "../lib/links";
@@ -30,6 +31,7 @@ export function BoardContext({
   const [preview, setPreview] = useState(false);
   const [format, setFormat] = useState(board.branchFormat ?? "");
   const [repo, setRepo] = useState(board.repo ?? "");
+  const [plugin, setPlugin] = useState(board.plugin ?? "");
   // When a card's PR/MR is merged (TOD-69): what to do, and to which column ("" : « A verifier »).
   const [mergeAction, setMergeAction] = useState<MergeAction>(board.onMerge?.action ?? "propose");
   const [mergeColumn, setMergeColumn] = useState(board.onMerge?.columnId ?? "");
@@ -45,18 +47,23 @@ export function BoardContext({
     const repoValue = repo.trim() || undefined;
     // Typed here by the user: this computer may read it, no question to ask (TOD-244).
     const typed = repoValue !== board.repo ? parseRepo(repoValue) : null;
-    if (typed) backend.setForgeRepos([repoKey(typed)], true).catch(() => {});
+    // Kept by its short name; what isn't one stays as typed, and the panel says so.
+    const pluginValue = parsePlugin(plugin) ?? (plugin.trim() || undefined);
+    const typedPlugin = pluginValue !== board.plugin ? parsePlugin(pluginValue) : null;
+    const typedKeys = [...(typed ? [repoKey(typed)] : []), ...(typedPlugin ? [pluginKey(typedPlugin)] : [])];
+    if (typedKeys.length) backend.setForgeRepos(typedKeys, true).catch(() => {});
     // The default (offer, to « A verifier ») is not written.
     const onMerge = mergeAction === "propose" && !mergeColumn ? undefined : { action: mergeAction, ...(mergeColumn ? { columnId: mergeColumn } : {}) };
     const mergeChanged = JSON.stringify(onMerge ?? null) !== JSON.stringify(board.onMerge ?? null);
     const dependencyChanged = reviewUnblocks !== (board.dependencyDoneAt === "review");
-    if (value !== (board.description ?? "") || branchFormat !== board.branchFormat || repoValue !== board.repo || mergeChanged || dependencyChanged) {
-      const { branchFormat: _old, repo: _oldRepo, onMerge: _oldMerge, dependencyDoneAt: _oldDeps, ...rest } = board;
+    if (value !== (board.description ?? "") || branchFormat !== board.branchFormat || repoValue !== board.repo || pluginValue !== board.plugin || mergeChanged || dependencyChanged) {
+      const { branchFormat: _old, repo: _oldRepo, plugin: _oldPlugin, onMerge: _oldMerge, dependencyDoneAt: _oldDeps, ...rest } = board;
       onSave({
         ...rest,
         description: value,
         ...(branchFormat ? { branchFormat } : {}),
         ...(repoValue ? { repo: repoValue } : {}),
+        ...(pluginValue ? { plugin: pluginValue } : {}),
         ...(onMerge ? { onMerge } : {}),
         ...(reviewUnblocks ? { dependencyDoneAt: "review" as const } : {}),
       });
@@ -138,6 +145,20 @@ export function BoardContext({
           <p className="hint">{mergeAction !== "none" && !mergeColumn && !defaultColumn ? t("context.onMergeNoColumn") : t("context.onMergeHint")}</p>
         </div>
       )}
+      <div className="branch-format">
+        <label>
+          {t("context.plugin")}
+          <input
+            value={plugin}
+            maxLength={LIMITS.url}
+            placeholder="https://wordpress.org/plugins/…/"
+            spellCheck={false}
+            className={plugin.trim() && !parsePlugin(plugin) ? "invalid" : ""}
+            onChange={(e) => setPlugin(e.target.value)}
+          />
+        </label>
+        <p className="hint">{plugin.trim() && !parsePlugin(plugin) ? t("context.pluginInvalid") : t("context.pluginHint")}</p>
+      </div>
       <div className="branch-format dependency-setting">
         <label className="check">
           <input type="checkbox" checked={reviewUnblocks} onChange={(e) => setReviewUnblocks(e.target.checked)} />

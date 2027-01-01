@@ -35,6 +35,7 @@ const COMMANDS: &[&str] = &[
     "remove_inbox",
     "list_reviews",
     "read_ci",
+    "read_plugin",
     "log_review_pass",
     "forge_hosts",
     "set_forge_host",

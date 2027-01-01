@@ -4070,6 +4070,8 @@ dependencies = [
  "libc",
  "log",
  "notify-debouncer-mini",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

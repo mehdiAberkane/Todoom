@@ -21,6 +21,10 @@ pub(crate) fn is_forge_host(host: &str) -> bool {
 
 /// owner/repo on GitHub, group/…/project on GitLab: plain names, never an option or "..".
 pub(crate) fn is_forge_path(forge: &str, path: &str) -> bool {
+    // A plugin of WordPress.org is allowed as a repository is, by its name alone (sites.rs).
+    if forge == "wordpress" {
+        return is_plugin_slug(path);
+    }
     let parts: Vec<&str> = path.split('/').collect();
     let count_ok = match forge {
         "github" => parts.len() == 2,

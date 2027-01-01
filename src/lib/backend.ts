@@ -7,6 +7,7 @@ import { t } from "./i18n";
 import { checkSnapshot, restorePlan, snapshotOf, type SnapshotCheck, type SnapshotInfo } from "./snapshots";
 import { isCold, moveInMap, moveToBoardInMap } from "./coldStorage";
 import type { InboxFile } from "./inbox";
+import { pluginKey, type PluginAsk } from "./wpPlugin";
 import { createHttpBackend, downloadExport } from "./httpBackend";
 
 import type { FileEntry, Loaded } from "../types";
@@ -83,6 +84,8 @@ export interface Backend {
   listReviews(forge: string, host: string, path: string): Promise<string>;
   /** The CI of a repository, as gh or glab answers: what can be asked is in ciArgs.ts. */
   readCi(forge: string, host: string, path: string, what: CiAsk, id?: string): Promise<string>;
+  /** What WordPress.org says of a plugin (pluginAsks.json), once allowed on this computer; read by wpPlugin.ts. */
+  readPlugin(slug: string, what: PluginAsk): Promise<string>;
   /** Writes how long a look at the repositories took in the app's log (TOD-251). */
   logReviewPass(repos: number, failed: number, ms: number): Promise<void>;
   /** Forge hosts allowed (true) or refused (false) on this computer, besides github.com and gitlab.com. */
@@ -156,6 +159,7 @@ const tauriBackend: Backend = {
   removeInbox: (name) => invoke("remove_inbox", { name }),
   listReviews: (forge, host, path) => invoke<string>("list_reviews", { forge, host, path }),
   readCi: (forge, host, path, what, id) => invoke<string>("read_ci", { forge, host, path, what, id: id ?? null }),
+  readPlugin: (slug, what) => invoke<string>("read_plugin", { slug, what }),
   logReviewPass: (repos, failed, ms) => invoke("log_review_pass", { repos, failed, ms: Math.round(ms) }),
   forgeHosts: () => invoke<Record<string, boolean>>("forge_hosts"),
   setForgeHost: (host, allowed) => invoke("set_forge_host", { host, allowed }),
@@ -432,6 +436,15 @@ const browserBackend: Backend = {
   listReviews: async (forge, host, path) => forgeOutput("todoom-reviews", forge, host, path),
   // The same for the CI (TOD-285): "forge:host/path", then "#run" for a run's jobs, "@workflow" for past runs.
   readCi: async (forge, host, path, what, id) => forgeOutput("todoom-ci", forge, host, path, what === "jobs" ? `#${id}` : what === "past" ? `@${id ?? ""}` : what === "branches" ? "!branches" : what === "approvals" ? `!approvals${id}` : ""),
+  // WordPress.org refuses a page's questions: a test puts its answers there, by "name#what".
+  readPlugin: async (slug, what) => {
+    const choice = readForgeRepos()?.[pluginKey(slug)];
+    if (choice !== true) throw new Error(`${choice === false ? "refusedrepo" : "unapprovedrepo"}:wordpress.org/${slug}`);
+    const output = (JSON.parse(localStorage.getItem("todoom-plugins") ?? "{}") as Record<string, string>)[`${slug}#${what}`];
+    if (output === undefined) throw new Error("desktop");
+    if (output.startsWith("error:")) throw new Error(output.slice(6));
+    return output;
+  },
   forgeHosts: async () => readForgeHosts(),
   setForgeHost: async (host, allowed) => localStorage.setItem(FORGE_HOSTS_KEY, JSON.stringify({ ...readForgeHosts(), [host]: allowed })),
   forgeRepos: async () => readForgeRepos(),

@@ -46,6 +46,8 @@ export interface Board {
   branchFormat?: string;
   /** The board's repository (https://github.com/owner/repo, https://gitlab.com/group/project): its open pull/merge requests are shown beside the columns. */
   repo?: string;
+  /** Its plugin on WordPress.org, by its short name (TOD-336): what is online is shown with the pull/merge requests. */
+  plugin?: string;
   /**
    * When a card's pull/merge request is merged (TOD-69): nothing, offer to move the
    * card, or move it; to columnId, else the column named « A verifier ». Absent: offer.

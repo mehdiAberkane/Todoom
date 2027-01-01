@@ -5,12 +5,14 @@ import type { AppSettings, Board, Card, CardComment, HistoryEvent } from "../typ
 import { prioritiesOf } from "../lib/priority";
 import { openBlockers, type Located } from "../lib/links";
 import { refOf } from "../lib/shortid";
-import { t, tn } from "../lib/i18n";
+import { locale, t, tn } from "../lib/i18n";
 import { CardBody } from "./CardTile";
 import { ReviewQueue } from "./ReviewQueue";
 import { DEFAULT_MY_WORK, projectSummaries, workColumns } from "../lib/myWorkView";
 import { formatDuration } from "../lib/timeline";
+import { usePlugins } from "../lib/pluginWatch";
 import type { Release, Review } from "../lib/reviews";
+import { parsePlugin } from "../lib/wpPlugin";
 
 export { DEFAULT_MY_WORK };
 
@@ -162,6 +164,7 @@ export function MyWork({
                 {p.failed > 0 && <span className="wait">{t("myWork.failed", { n: p.failed })}</span>}
                 {!p.doing && !p.review && !p.failed && <span className="muted">{t("myWork.nothing")}</span>}
               </span>
+              <PluginPill board={p.board} />
               {p.board.repo && (
                 <span className="project-prs">
                   {p.prs ? (
@@ -243,5 +246,19 @@ export function MyWork({
           ))}
       </div>
     </div>
+  );
+}
+
+/** The version of the board's plugin online on WordPress.org, and how many sites run it (TOD-336). */
+function PluginPill({ board }: { board: Board }) {
+  const plugins = usePlugins();
+  const slug = parsePlugin(board.plugin);
+  const info = slug ? plugins[slug]?.info : null;
+  if (!info) return null;
+  return (
+    <span className="project-prs" title={t("plugin.title")}>
+      WordPress.org {info.version}
+      <span className="muted">· {t("plugin.sites", { n: info.installs.toLocaleString(locale()) })}</span>
+    </span>
   );
 }
