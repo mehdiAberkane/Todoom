@@ -81,6 +81,7 @@ describe("what WordPress.org says (TOD-336)", () => {
 
   it("is plain text, never HTML", () => {
     expect(plainText('<p onclick="x">A &lt;b&gt; <img src=x onerror=alert(1)>B</p><p>C&#0;</p>')).toBe("A <b> B\nC");
+    expect(plainText("<scr<script>ipt>x</script> 1 <2")).toBe("script>x 1 2");
     expect(changesOf("<h4>Version 2.0 (May)</h4><p>Two</p><h4>1.0</h4><p>One</p>", "2.0")).toBe("Two");
     expect(changesOf("<h4>1.0.1</h4><p>x</p>", "1.0")).toBe("");
   });

@@ -60,14 +60,16 @@ const decode = (text: string) =>
     return code > 31 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : "";
   });
 
+/** Each « < » goes with what follows up to its « > », even one never closed: none is left. */
+const withoutTags = (html: string) =>
+  html
+    .split("<")
+    .map((part, i) => (i ? part.slice(part.indexOf(">") + 1) : part))
+    .join("");
+
 /** HTML as plain text: its lines and list items, no tag. Shown as text, never as HTML. */
 export const plainText = (html: string) =>
-  decode(
-    html
-      .replace(/<li[^>]*>/gi, "\n- ")
-      .replace(/<(?:br|\/p|\/li|\/h\d|\/ul|\/ol|\/div)\b[^>]*>/gi, "\n")
-      .replace(/<[^>]*>/g, ""),
-  )
+  decode(withoutTags(html.replace(/<li[^>]*>/gi, "\n- ").replace(/<(?:br|\/p|\/li|\/h\d|\/ul|\/ol|\/div)\b[^>]*>/gi, "\n")))
     .split("\n")
     .map((l) => l.replace(/[ \t\r]+/g, " ").trim())
     .filter((l, i, all) => l && l !== "-" && !(i && l === all[i - 1]))
