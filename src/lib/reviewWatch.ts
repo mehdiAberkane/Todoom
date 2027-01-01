@@ -40,10 +40,12 @@ export interface ReviewNotifySettings {
   releaseStarted: boolean;
   /** Published or failed. */
   releaseFinished: boolean;
+  /** A new question or review of a board's WordPress.org plugin (TOD-339); off unless asked for. */
+  pluginTopics: boolean;
 }
 
 /** The setting that lets an event through. */
-const settingOf = (kind: PrEvent["kind"]): Exclude<keyof ReviewNotifySettings, "enabled"> =>
+const settingOf = (kind: PrEvent["kind"]): Exclude<keyof ReviewNotifySettings, "enabled" | "pluginTopics"> =>
   kind === "releasePublished" || kind === "releaseFailed" ? "releaseFinished" : kind === "mainFailed" ? "ciFailed" : kind;
 
 /** A look every 2 minutes while something can happen soon. */
@@ -76,7 +78,7 @@ const TOGETHER_MS = 15_000;
 /** The repositories to look at now: each has its own time (nextLookDelay), a quiet one waits longer than a busy one (TOD-251). */
 export const dueLooks = (keys: string[], next: Record<string, number>, now: number): string[] => keys.filter((k) => (next[k] ?? 0) <= now + TOGETHER_MS);
 
-/** All on unless turned off in the settings. */
+/** All on unless turned off in the settings, the plugins' forums excepted. */
 export function reviewNotifySettings(settings: AppSettings): ReviewNotifySettings {
   const n = settings.reviewNotifications;
   return {
@@ -86,6 +88,7 @@ export function reviewNotifySettings(settings: AppSettings): ReviewNotifySetting
     merged: n?.merged ?? true,
     releaseStarted: n?.releaseStarted ?? true,
     releaseFinished: n?.releaseFinished ?? true,
+    pluginTopics: n?.pluginTopics ?? false,
   };
 }
 
@@ -162,7 +165,7 @@ export const announced = (events: PrEvent[], settings: AppSettings) => (notifica
 /** What a popup shows. */
 export interface PrNotice {
   id: string;
-  kind: PrEvent["kind"] | "more";
+  kind: PrEvent["kind"] | "pluginQuestion" | "pluginReview" | "more";
   repo: string;
   /** #12 on GitHub, !12 on GitLab. */
   number: string;

@@ -19,7 +19,7 @@ import { isAsleep } from "../lib/recurring";
 import { cardColor, prioritiesOf } from "../lib/priority";
 import { checklistDone, columnRole, inGroup, openBlockers, partProgress, takeColumn, type Located } from "../lib/links";
 import { mergedHistory } from "../lib/activity";
-import { linkedBack, placed, type NewCardExtras } from "../lib/newCard";
+import { clipTitle, linkedBack, placed, type NewCardExtras } from "../lib/newCard";
 import { finishedPerWeek } from "../lib/timeline";
 import type { CardComment, HistoryEvent } from "../types";
 import { cleanKey, nextNumber, refOf, withKey } from "../lib/shortid";
@@ -490,6 +490,15 @@ export function BoardView({
     const order = list.filter((c) => c.columnId === first?.id && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
     return actions.newCard(target, first?.id ?? "", text, order, nextNumber(list, target.archivedNumber));
   };
+  /** A card made of a question or a review of the board's plugin (TOD-339): at the bottom of the first column, then opened. */
+  const cardFromTopic = (title: string, description: string) => {
+    const first = board.columns[0];
+    if (!first) return;
+    const order = cards.filter((c) => c.columnId === first.id && !c.archivedAt).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+    const card = { ...actions.draftCard(board, first.id, clipTitle(title), order, nextNumber(cards, board.archivedNumber)), description };
+    actions.saveCard(card);
+    openFromBoard(card.id);
+  };
   const closeNewCard = () => {
     setNewCard(null);
     setNewCardBoardId(null);
@@ -951,6 +960,7 @@ export function BoardView({
           board={board}
           cards={cards}
           onOpenCard={openFromBoard}
+          onNewCard={cardFromTopic}
           onEditRepo={() => setShowContext(true)}
           onClose={toggleReviews}
         />

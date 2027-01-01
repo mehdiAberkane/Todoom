@@ -180,7 +180,7 @@ const SETTINGS: Check[] = [
   ["language", nullable((v) => v === "fr" || v === "en")],
   ["myWorkColumns", listOf(isString)],
   ["notifications", optional(shaped([["enabled", optional(isBoolean)], ["cards", optional(isBoolean)], ["columns", listOf(isString)], ["due", optional(isBoolean)]]))],
-  ["reviewNotifications", optional(shaped([["enabled", optional(isBoolean)], ["opened", optional(isBoolean)], ["ciFailed", optional(isBoolean)], ["merged", optional(isBoolean)], ["releaseStarted", optional(isBoolean)], ["releaseFinished", optional(isBoolean)]]))],
+  ["reviewNotifications", optional(shaped([["enabled", optional(isBoolean)], ["opened", optional(isBoolean)], ["ciFailed", optional(isBoolean)], ["merged", optional(isBoolean)], ["releaseStarted", optional(isBoolean)], ["releaseFinished", optional(isBoolean)], ["pluginTopics", optional(isBoolean)]]))],
   ["boardTemplate", optional(isString)],
   ["theme", optional((v) => v === "dark" || v === "light" || v === "system")],
   // Any palette id: one written by a newer version is shown as the base one, never refused.

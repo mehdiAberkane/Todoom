@@ -120,7 +120,7 @@ export function PrPopupWindow({ demo }: { demo?: PopupNotice[] }) {
             title={t("prPopup.open")}
           >
             <div className="pr-notice-head">
-              <span className="pr-kind">{n.kind.startsWith("release") ? "🏷" : "⑂"} {t(`prPopup.${n.kind}`)}</span>
+              <span className="pr-kind">{n.kind.startsWith("release") ? "🏷" : n.kind.startsWith("plugin") ? "💬" : "⑂"} {t(`prPopup.${n.kind}`)}</span>
               <span className="pr-repo">{n.repo}</span>
               <button
                 className="pr-close"

@@ -52,6 +52,21 @@ export interface PluginInfo {
   repo: string | null;
   /** What its SVN repository holds, to tell a version left half published (TOD-337); null when it wasn't read. */
   svn: SvnState | null;
+  /** The latest questions of its support forum and the latest reviews (TOD-339), written by anyone; null when they weren't read. */
+  questions: PluginTopic[] | null;
+  reviews: PluginTopic[] | null;
+}
+
+export interface PluginTopic {
+  title: string;
+  /** On wordpress.org, always. */
+  url: string;
+  author: string;
+  date: string | null;
+  /** Out of 5, for a review. */
+  stars: number | null;
+  /** Its beginning, as plain text. */
+  text: string;
 }
 
 export interface SvnState {
@@ -189,8 +204,37 @@ export function parsePluginInfo(slug: string, answers: { info: string } & { [wha
     versions,
     downloads,
     repo: [raw.repository_url, home].find((u): u is string => typeof u === "string" && /^https:\/\/(github\.com|gitlab\.[^/]+)\//i.test(u) && !!parseRepo(u)) ?? null,
+    questions: answers.support ? parseTopics(answers.support) : null,
+    reviews: answers.reviews ? parseTopics(answers.reviews) : null,
     svn: answers.readme && answers.tags ? svnState(answers.readme, answers.readmeDate ?? "", tags) : null,
   };
+}
+
+const MAX_TOPICS = 10;
+
+/** The topics of a forum's RSS feed, latest first. What doesn't lead to a topic of wordpress.org is left out. */
+export function parseTopics(rss: string): PluginTopic[] {
+  const topics: PluginTopic[] = [];
+  for (const [, item] of rss.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)) {
+    const tag = (name: string) => {
+      const inner = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(item)?.[1].trim() ?? "";
+      return /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner)?.[1] ?? inner;
+    };
+    const url = /^https:\/\/(?:[a-z-]+\.)?wordpress\.org\/support\/topic\/[\w%-]+\/?$/.exec(decode(tag("link")))?.[0];
+    if (!url) continue;
+    // « [Plugin] The title (5 stars) »
+    const [, title, stars] = /^(?:\[[^\]]*\] )?(.*?)(?: \((\d) stars?\))?$/.exec(line(tag("title"), 300)) ?? [];
+    const date = Date.parse(tag("pubDate"));
+    topics.push({
+      title: title || url,
+      url,
+      author: line(tag("dc:creator"), 100),
+      date: Number.isNaN(date) ? null : new Date(date).toISOString(),
+      stars: stars ? Number(stars) : null,
+      text: plainText(tag("description")).replace(/^Replies: \d+\n?/, "").replace(/^Rating: \d stars?\n?/, "").slice(0, 500),
+    });
+  }
+  return topics.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")).slice(0, MAX_TOPICS);
 }
 
 /** The version a tag names: « 1.4.0 », « v1.4 », « release-1.4.0 », « <slug>-1.4.0 »; null for a pre-release or anything else. */
@@ -238,11 +282,12 @@ export function publishProblems(info: PluginInfo, tag?: GitTag | null, now = Dat
   return out;
 }
 
-export type PluginAsk = "info" | "downloads" | "tags" | "readme" | "readmeDate";
+export type PluginAsk = "info" | "downloads" | "tags" | "readme" | "readmeDate" | "support" | "reviews";
 
 /** Everything about a plugin: a refusal or a failure of `info` is thrown, the others are done without. */
 export async function askPlugin(slug: string, ask: (slug: string, what: PluginAsk) => Promise<string>): Promise<PluginInfo> {
   const info = await ask(slug, "info");
-  const [downloads, tags, readme, readmeDate] = await Promise.all((["downloads", "tags", "readme", "readmeDate"] as const).map((what) => ask(slug, what).catch(() => null)));
-  return parsePluginInfo(slug, { info, downloads, tags, readme, readmeDate });
+  const others = ["downloads", "tags", "readme", "readmeDate", "support", "reviews"] as const;
+  const said = await Promise.all(others.map(async (what) => [what, await ask(slug, what).catch(() => null)] as const));
+  return parsePluginInfo(slug, { info, ...Object.fromEntries(said) });
 }

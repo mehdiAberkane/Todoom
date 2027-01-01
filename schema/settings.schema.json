@@ -94,6 +94,10 @@
         "releaseFinished": {
           "type": "boolean",
           "description": "A release was published, or its build failed."
+        },
+        "pluginTopics": {
+          "type": "boolean",
+          "description": "A new question or review of a board's WordPress.org plugin. Default false."
         }
       }
     },
